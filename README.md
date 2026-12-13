@@ -17,6 +17,7 @@ Reine Frontend-Web-Applikation für die lokale IT-Portfolio-Kapazitätsplanung a
   - Filter nach Team/Rolle und Portfolio-Layer, Szenario-Vergleich (**Original CSV-Stand** vs. **Simuliertes Szenario**) und KPI-Karten.
   - Gestapeltes Balkendiagramm (Recharts) nach Portfolio-Layer mit Netto-Kapazitätslinie und Überlastungs-Warnungen (`> 100 %`).
   - Sortierbare Projekt-Steuerungstabelle mit Status-Toggle (**Aktiv/Pausiert**), monatlicher Verschiebung (`-1M` / `+1M`), Abhängigkeitskonflikt-Warnungen und **CSV-Export der Entscheidungsliste** zur manuellen Pflege in Jira.
+  - Vollständiger **Szenario-Export und -Import als JSON-Datei** (inkl. aller Simulationseinstellungen und Team-Kapazitäten) zum dauerhaften Archivieren oder Teilen verschiedener Planungsstände.
 
 ## Tech-Stack
 

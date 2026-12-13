@@ -3,6 +3,7 @@ import {
   BarChart3,
   Download,
   FileSpreadsheet,
+  FolderOpen,
   Play,
   ShieldCheck,
   Sliders,
@@ -13,22 +14,40 @@ import { triggerTextDownload } from '../utils/csvExporter';
 
 interface EmptyStateLandingProps {
   onFileSelected: (file: File) => void;
+  onScenarioFileSelected: (file: File) => void;
   onLoadDemo: () => void;
+}
+
+function isJsonFile(file: File): boolean {
+  return (
+    file.name.toLowerCase().endsWith('.json') ||
+    file.type === 'application/json'
+  );
 }
 
 export const EmptyStateLanding: React.FC<EmptyStateLandingProps> = ({
   onFileSelected,
+  onScenarioFileSelected,
   onLoadDemo
 }) => {
   const [isDragging, setIsDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const scenarioInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleSelectedFile = (file: File) => {
+    if (isJsonFile(file)) {
+      onScenarioFileSelected(file);
+    } else {
+      onFileSelected(file);
+    }
+  };
 
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setIsDragging(false);
     const file = e.dataTransfer.files?.[0];
     if (file) {
-      onFileSelected(file);
+      handleSelectedFile(file);
     }
   };
 
@@ -75,11 +94,11 @@ export const EmptyStateLanding: React.FC<EmptyStateLandingProps> = ({
             <input
               ref={inputRef}
               type="file"
-              accept=".csv,text/csv"
+              accept=".csv,.json,text/csv,application/json"
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];
-                if (file) onFileSelected(file);
+                if (file) handleSelectedFile(file);
                 e.target.value = '';
               }}
             />
@@ -87,7 +106,7 @@ export const EmptyStateLanding: React.FC<EmptyStateLandingProps> = ({
               <Upload className="w-7 h-7" />
             </div>
             <p className="text-base font-semibold text-slate-800">
-              Jira-Structure-CSV hier ablegen oder Datei auswählen
+              Jira-Structure-CSV oder gespeichertes Szenario (.json) hier ablegen
             </p>
             <p className="mt-1.5 text-sm text-slate-500">
               Automatische Erkennung von Trennzeichen (<code>;</code> /{' '}
@@ -115,6 +134,25 @@ export const EmptyStateLanding: React.FC<EmptyStateLandingProps> = ({
               >
                 <Download className="w-4 h-4 text-slate-500" />
                 Beispiel-CSV herunterladen
+              </button>
+              <input
+                ref={scenarioInputRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) onScenarioFileSelected(file);
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => scenarioInputRef.current?.click()}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium text-sm transition-colors"
+              >
+                <FolderOpen className="w-4 h-4 text-slate-500" />
+                Szenario laden (JSON)
               </button>
             </div>
             <span className="text-xs text-slate-400">

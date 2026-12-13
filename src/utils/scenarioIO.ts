@@ -1,0 +1,362 @@
+import {
+  PORTFOLIO_LAYERS,
+  PortfolioLayer,
+  Project,
+  ScenarioSnapshot,
+  ScenarioView,
+  TeamCapacity
+} from '../types/portfolio';
+import { triggerTextDownload } from './csvExporter';
+
+export const SCENARIO_FORMAT = 'portfolio-capacity-simulator-scenario' as const;
+
+export type ScenarioParseResult =
+  | { ok: true; data: ScenarioSnapshot }
+  | { ok: false; error: string };
+
+function sanitizeSlug(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/\.[^.]+$/, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
+}
+
+export function exportScenarioJson(params: {
+  datasetName: string;
+  isDemo: boolean;
+  horizonMonths: 12 | 15 | 18;
+  projects: Project[];
+  teamCapacities: TeamCapacity[];
+  selectedTeam: string;
+  selectedLayer: PortfolioLayer | 'ALL';
+  scenarioView: ScenarioView;
+}): string {
+  const snapshot: ScenarioSnapshot = {
+    format: SCENARIO_FORMAT,
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    datasetName: params.datasetName,
+    isDemo: params.isDemo,
+    horizonMonths: params.horizonMonths,
+    selectedTeam: params.selectedTeam,
+    selectedLayer: params.selectedLayer,
+    scenarioView: params.scenarioView,
+    projects: params.projects,
+    teamCapacities: params.teamCapacities
+  };
+
+  const json = JSON.stringify(snapshot, null, 2);
+  const today = new Date().toISOString().slice(0, 10);
+  const slug = sanitizeSlug(params.datasetName);
+  const filename = slug
+    ? `portfolio-szenario-${slug}-${today}.json`
+    : `portfolio-szenario-${today}.json`;
+
+  triggerTextDownload(json, filename, 'application/json;charset=utf-8;');
+  return filename;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function asOptionalNonEmptyString(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function asNullableDateString(value: unknown): string | null {
+  return asOptionalNonEmptyString(value) ?? null;
+}
+
+function asTrimmedStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const result: string[] = [];
+  for (let i = 0; i < value.length; i += 1) {
+    const item = value[i];
+    if (typeof item === 'string') {
+      const trimmed = item.trim();
+      if (trimmed.length > 0) {
+        result.push(trimmed);
+      }
+    }
+  }
+  return result;
+}
+
+function clampPct(value: number): number {
+  if (value < 0) return 0;
+  if (value > 100) return 100;
+  return value;
+}
+
+export function parseScenarioJson(
+  rawText: string,
+  fallbackFileName?: string
+): ScenarioParseResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    return {
+      ok: false,
+      error: 'Die Datei enthält kein gültiges JSON-Format.'
+    };
+  }
+
+  if (!isRecord(parsed)) {
+    return {
+      ok: false,
+      error: 'Die JSON-Datei hat eine ungültige Struktur.'
+    };
+  }
+
+  if (parsed.format !== undefined && parsed.format !== SCENARIO_FORMAT) {
+    return {
+      ok: false,
+      error:
+        'Unbekanntes Dateiformat. Bitte eine gespeicherte Portfolio-Szenario-JSON-Datei auswählen.'
+    };
+  }
+
+  if (!Array.isArray(parsed.projects) || parsed.projects.length === 0) {
+    return {
+      ok: false,
+      error: 'Die Szenario-Datei enthält keine Projekte.'
+    };
+  }
+
+  if (!Array.isArray(parsed.teamCapacities)) {
+    return {
+      ok: false,
+      error: 'Die Szenario-Datei enthält keine gültigen Team-Kapazitäten.'
+    };
+  }
+
+  const normalizedProjects: Project[] = [];
+  for (let idx = 0; idx < parsed.projects.length; idx += 1) {
+    const rawProject = parsed.projects[idx];
+    if (!isRecord(rawProject)) {
+      return {
+        ok: false,
+        error:
+          'Mindestens ein Projekt in der JSON-Datei ist unvollständig oder ungültig.'
+      };
+    }
+
+    const rawTitle = asOptionalNonEmptyString(rawProject.title);
+    const rawKey = asOptionalNonEmptyString(rawProject.key);
+    const effortDays = rawProject.effortDays;
+
+    if (
+      (!rawTitle && !rawKey) ||
+      typeof effortDays !== 'number' ||
+      !isFinite(effortDays) ||
+      effortDays < 0
+    ) {
+      return {
+        ok: false,
+        error:
+          'Mindestens ein Projekt in der JSON-Datei ist unvollständig oder ungültig.'
+      };
+    }
+
+    const id = asOptionalNonEmptyString(rawProject.id) ?? `proj-${idx}`;
+    const key = rawKey ?? asOptionalNonEmptyString(rawProject.id) ?? `ITEM-${idx + 1}`;
+    const title = rawTitle ?? key;
+    const issueType = asOptionalNonEmptyString(rawProject.issueType);
+
+    const rawLayer = rawProject.layer;
+    const layer: PortfolioLayer =
+      typeof rawLayer === 'string' &&
+      PORTFOLIO_LAYERS.includes(rawLayer as PortfolioLayer)
+        ? (rawLayer as PortfolioLayer)
+        : 'Grow';
+
+    const parsedTeams = asTrimmedStringArray(rawProject.teams);
+    const teams = parsedTeams.length > 0 ? parsedTeams : ['Unassigned'];
+
+    const multiTeamMode =
+      rawProject.multiTeamMode === 'single' ? 'single' : 'split';
+    const pinnedTeam = asOptionalNonEmptyString(rawProject.pinnedTeam);
+
+    const originalStartDate = asNullableDateString(rawProject.originalStartDate);
+    const originalEndDate = asNullableDateString(rawProject.originalEndDate);
+    const startDate = asNullableDateString(rawProject.startDate);
+    const endDate = asNullableDateString(rawProject.endDate);
+
+    const score =
+      typeof rawProject.score === 'number' && isFinite(rawProject.score)
+        ? rawProject.score
+        : null;
+
+    const dependencies = asTrimmedStringArray(rawProject.dependencies);
+
+    const originalStatus =
+      rawProject.originalStatus === 'paused' ? 'paused' : 'active';
+    const status = rawProject.status === 'paused' ? 'paused' : 'active';
+
+    const shiftMonths =
+      typeof rawProject.shiftMonths === 'number' && isFinite(rawProject.shiftMonths)
+        ? rawProject.shiftMonths
+        : 0;
+
+    const wasUnscheduled = Boolean(rawProject.wasUnscheduled);
+
+    normalizedProjects.push({
+      id,
+      key,
+      title,
+      issueType,
+      layer,
+      teams,
+      multiTeamMode,
+      pinnedTeam,
+      originalStartDate,
+      originalEndDate,
+      startDate,
+      endDate,
+      effortDays,
+      score,
+      dependencies,
+      originalStatus,
+      status,
+      shiftMonths,
+      wasUnscheduled
+    });
+  }
+
+  const normalizedTeams: TeamCapacity[] = [];
+  const knownTeamNames = new Set<string>();
+
+  for (let i = 0; i < parsed.teamCapacities.length; i += 1) {
+    const rawTeam = parsed.teamCapacities[i];
+    if (!isRecord(rawTeam)) {
+      return {
+        ok: false,
+        error: 'Mindestens ein Team-Eintrag in der JSON-Datei ist ungültig.'
+      };
+    }
+
+    const teamName = asOptionalNonEmptyString(rawTeam.teamName);
+    const gross = rawTeam.grossCapacityPerMonth;
+    const runPct = rawTeam.runCompliancePct;
+    const techPct = rawTeam.techDebtPct;
+
+    if (
+      !teamName ||
+      typeof gross !== 'number' ||
+      !isFinite(gross) ||
+      gross < 0 ||
+      typeof runPct !== 'number' ||
+      !isFinite(runPct) ||
+      runPct < 0 ||
+      typeof techPct !== 'number' ||
+      !isFinite(techPct) ||
+      techPct < 0
+    ) {
+      return {
+        ok: false,
+        error: 'Mindestens ein Team-Eintrag in der JSON-Datei ist ungültig.'
+      };
+    }
+
+    if (!knownTeamNames.has(teamName)) {
+      knownTeamNames.add(teamName);
+      normalizedTeams.push({
+        teamName,
+        grossCapacityPerMonth: gross,
+        runCompliancePct: clampPct(runPct),
+        techDebtPct: clampPct(techPct)
+      });
+    }
+  }
+
+  // Ensure every team referenced by projects exists in teamCapacities
+  for (let i = 0; i < normalizedProjects.length; i += 1) {
+    const project = normalizedProjects[i];
+    for (let j = 0; j < project.teams.length; j += 1) {
+      const tName = project.teams[j];
+      if (!knownTeamNames.has(tName)) {
+        knownTeamNames.add(tName);
+        normalizedTeams.push({
+          teamName: tName,
+          grossCapacityPerMonth: 100,
+          runCompliancePct: 25,
+          techDebtPct: 15
+        });
+      }
+    }
+  }
+
+  const rawHorizon = parsed.horizonMonths;
+  const horizonMonths: 12 | 15 | 18 =
+    rawHorizon === 12 || rawHorizon === 15 || rawHorizon === 18 ? rawHorizon : 15;
+
+  const fallbackDatasetName = fallbackFileName
+    ? fallbackFileName.replace(/\.json$/i, '').trim()
+    : '';
+  const datasetName =
+    asOptionalNonEmptyString(parsed.datasetName) ??
+    (fallbackDatasetName || 'Geladenes Szenario');
+
+  const isDemo = Boolean(parsed.isDemo);
+
+  const rawSelectedTeam = parsed.selectedTeam;
+  const selectedTeam =
+    typeof rawSelectedTeam === 'string' &&
+    (rawSelectedTeam === 'ALL' || knownTeamNames.has(rawSelectedTeam))
+      ? rawSelectedTeam
+      : 'ALL';
+
+  const rawSelectedLayer = parsed.selectedLayer;
+  const selectedLayer: PortfolioLayer | 'ALL' =
+    typeof rawSelectedLayer === 'string' &&
+    (rawSelectedLayer === 'ALL' ||
+      PORTFOLIO_LAYERS.includes(rawSelectedLayer as PortfolioLayer))
+      ? (rawSelectedLayer as PortfolioLayer | 'ALL')
+      : 'ALL';
+
+  const scenarioView: ScenarioView =
+    parsed.scenarioView === 'original' ? 'original' : 'simulated';
+
+  const exportedAt =
+    asOptionalNonEmptyString(parsed.exportedAt) ?? new Date().toISOString();
+
+  return {
+    ok: true,
+    data: {
+      format: SCENARIO_FORMAT,
+      version: 1,
+      exportedAt,
+      datasetName,
+      isDemo,
+      horizonMonths,
+      selectedTeam,
+      selectedLayer,
+      scenarioView,
+      projects: normalizedProjects,
+      teamCapacities: normalizedTeams
+    }
+  };
+}
+
+export function readScenarioFile(file: File): Promise<ScenarioParseResult> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = typeof reader.result === 'string' ? reader.result : '';
+      resolve(parseScenarioJson(text, file.name));
+    };
+    reader.onerror = () => {
+      resolve({
+        ok: false,
+        error: 'Die Datei konnte nicht gelesen werden.'
+      });
+    };
+    reader.readAsText(file, 'utf-8');
+  });
+}

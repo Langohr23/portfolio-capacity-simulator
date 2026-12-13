@@ -112,6 +112,14 @@ export interface PersistedState {
   teamCapacities: TeamCapacity[];
 }
 
+export interface ScenarioSnapshot extends PersistedState {
+  format: 'portfolio-capacity-simulator-scenario';
+  exportedAt: string; // ISO timestamp
+  selectedTeam?: string;
+  selectedLayer?: PortfolioLayer | 'ALL';
+  scenarioView?: ScenarioView;
+}
+
 export const PORTFOLIO_LAYERS: PortfolioLayer[] = [
   'Mandatory/Compliance',
   'Grow',

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import { CapacityChart } from './components/CapacityChart';
 import { CsvImportModal } from './components/CsvImportModal';
 import { EmptyStateLanding } from './components/EmptyStateLanding';
@@ -22,6 +23,7 @@ import {
   isProjectModified
 } from './utils/capacityEngine';
 import { exportDecisionListCsv } from './utils/csvExporter';
+import { exportScenarioJson, readScenarioFile } from './utils/scenarioIO';
 import {
   addMonthsISO,
   generateMonthHorizon,
@@ -57,6 +59,18 @@ export function App() {
   const [csvModalOpen, setCsvModalOpen] = useState(false);
   const [pendingCsvFile, setPendingCsvFile] = useState<File | null>(null);
   const [teamModalOpen, setTeamModalOpen] = useState(false);
+  const [notification, setNotification] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!notification || notification.type !== 'success') return;
+    const timer = window.setTimeout(() => {
+      setNotification(null);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [notification]);
 
   // Persist to LocalStorage whenever portfolio state changes
   useEffect(() => {
@@ -209,6 +223,51 @@ export function App() {
     setScenarioView('simulated');
   };
 
+  const handleExportScenario = () => {
+    const filename = exportScenarioJson({
+      datasetName,
+      isDemo,
+      horizonMonths,
+      projects,
+      teamCapacities,
+      selectedTeam,
+      selectedLayer,
+      scenarioView
+    });
+    setNotification({
+      type: 'success',
+      message: `Szenario gespeichert: ${filename}`
+    });
+  };
+
+  const handleImportScenarioFile = async (file: File) => {
+    const result = await readScenarioFile(file);
+    if (!result.ok) {
+      setNotification({
+        type: 'error',
+        message: result.error
+      });
+      return;
+    }
+
+    const loaded = result.data;
+    setProjects(loaded.projects);
+    setTeamCapacities(loaded.teamCapacities);
+    setDatasetName(loaded.datasetName);
+    setIsDemo(loaded.isDemo);
+    setHorizonMonths(loaded.horizonMonths);
+    setSelectedTeam(loaded.selectedTeam ?? 'ALL');
+    setSelectedLayer(loaded.selectedLayer ?? 'ALL');
+    setScenarioView(loaded.scenarioView ?? 'simulated');
+    setCsvModalOpen(false);
+    setPendingCsvFile(null);
+    setTeamModalOpen(false);
+    setNotification({
+      type: 'success',
+      message: `Szenario geladen: ${loaded.datasetName} (${loaded.projects.length} Projekte)`
+    });
+  };
+
   const hasChanges = useMemo(
     () => projects.some(isProjectModified),
     [projects]
@@ -297,6 +356,7 @@ export function App() {
       {projects.length === 0 ? (
         <EmptyStateLanding
           onFileSelected={handleLandingFileSelected}
+          onScenarioFileSelected={handleImportScenarioFile}
           onLoadDemo={handleLoadDemo}
         />
       ) : (
@@ -318,6 +378,8 @@ export function App() {
             onOpenCsvImport={handleOpenCsvModal}
             onOpenTeamModal={() => setTeamModalOpen(true)}
             onExportCsv={() => exportDecisionListCsv(projects, conflictsMap)}
+            onExportScenario={handleExportScenario}
+            onImportScenarioFile={handleImportScenarioFile}
             onLoadDemo={handleLoadDemo}
           />
 
@@ -372,6 +434,34 @@ export function App() {
         onClose={() => setTeamModalOpen(false)}
         onSave={setTeamCapacities}
       />
+
+      {notification && (
+        <div className="fixed top-4 right-4 z-50 max-w-md">
+          <div
+            role="status"
+            className={`flex items-start gap-2.5 px-4 py-3 rounded-xl shadow-lg border text-xs font-medium ${
+              notification.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : 'bg-rose-50 border-rose-200 text-rose-900'
+            }`}
+          >
+            {notification.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            )}
+            <span className="flex-1 leading-relaxed">{notification.message}</span>
+            <button
+              type="button"
+              onClick={() => setNotification(null)}
+              className="text-slate-400 hover:text-slate-700 transition-colors"
+              aria-label="Meldung schließen"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
