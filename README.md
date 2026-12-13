@@ -39,4 +39,27 @@ Für einen Produktions-Build:
 npm run build
 ```
 
+## Einzelne Offline-HTML-Datei bauen (Single-File)
+
+Um die komplette App ohne Webserver als eigenständige, per Doppelklick startbare HTML-Datei zu erzeugen:
+
+```powershell
+npm run build:singlefile
+```
+
+Das Ergebnis liegt anschließend unter `dist/portfolio-capacity-simulator.html` (CSS und JS vollständig eingebettet, 100 % offline nutzbar).
+
+## Automatische GitHub Releases
+
+Der Workflow [release.yml](.github/workflows/release.yml) baut `dist/portfolio-capacity-simulator.html` automatisch auf GitHub Actions und hängt die Datei direkt an ein GitHub Release an:
+
+- **Per Git-Tag:**
+
+  ```powershell
+  git tag v1.0.0
+  git push origin v1.0.0
+  ```
+
+- **Manuell:** In GitHub unter **Actions → Release Single-File HTML → Run workflow** auslösen.
+
 > **Hinweis zur Node-Kompatibilität:** Die Dev-Dependencies (`vite@2.9.18`, `typescript@4.9.5`, `tailwindcss@3.3.3`, `@types/node@14.18.63`) sind aktuell auf Kompatibilität mit **Node `v14.15.0`** gepinnt. Bei einem Umstieg auf eine aktuelle Node-LTS-Version können diese Pakete bei Bedarf aktualisiert werden.
