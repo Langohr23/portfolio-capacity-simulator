@@ -1,0 +1,235 @@
+import React from 'react';
+import {
+  Download,
+  Layers,
+  RotateCcw,
+  Sliders,
+  Upload,
+  Users
+} from 'lucide-react';
+import {
+  PORTFOLIO_LAYERS,
+  PortfolioLayer,
+  ScenarioView,
+  TeamCapacity
+} from '../types/portfolio';
+import { getNetCapacity } from '../utils/capacityEngine';
+
+interface TopControlBarProps {
+  datasetName: string;
+  isDemo: boolean;
+  teamCapacities: TeamCapacity[];
+  selectedTeam: string;
+  onSelectTeam: (team: string) => void;
+  selectedLayer: PortfolioLayer | 'ALL';
+  onSelectLayer: (layer: PortfolioLayer | 'ALL') => void;
+  horizonMonths: 12 | 15 | 18;
+  onChangeHorizon: (months: 12 | 15 | 18) => void;
+  scenarioView: ScenarioView;
+  onChangeScenarioView: (view: ScenarioView) => void;
+  hasChanges: boolean;
+  onResetSimulation: () => void;
+  onOpenCsvImport: () => void;
+  onOpenTeamModal: () => void;
+  onExportCsv: () => void;
+  onLoadDemo: () => void;
+}
+
+export const TopControlBar: React.FC<TopControlBarProps> = ({
+  datasetName,
+  isDemo,
+  teamCapacities,
+  selectedTeam,
+  onSelectTeam,
+  selectedLayer,
+  onSelectLayer,
+  horizonMonths,
+  onChangeHorizon,
+  scenarioView,
+  onChangeScenarioView,
+  hasChanges,
+  onResetSimulation,
+  onOpenCsvImport,
+  onOpenTeamModal,
+  onExportCsv,
+  onLoadDemo
+}) => {
+  return (
+    <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
+        {/* Top Row: Brand & Primary Actions */}
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pb-3.5 border-b border-slate-100">
+          <div className="flex items-center gap-3 flex-wrap">
+            <div className="w-9 h-9 rounded-lg bg-slate-900 text-white flex items-center justify-center font-bold text-sm tracking-tight">
+              PCS
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-lg font-bold text-slate-900 tracking-tight">
+                  Portfolio Capacity Simulator
+                </h1>
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${
+                    isDemo
+                      ? 'bg-violet-50 text-violet-700 border-violet-200'
+                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  }`}
+                >
+                  {datasetName}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500">
+                Lokale IT-Portfolio-Kapazitätsplanung · Read-Only gegenüber Jira
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {!isDemo && (
+              <button
+                type="button"
+                onClick={onLoadDemo}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium transition-colors"
+                title="Beispieldaten laden"
+              >
+                Beispiel-Portfolio
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onOpenCsvImport}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
+            >
+              <Upload className="w-3.5 h-3.5 text-slate-500" />
+              Neue CSV importieren
+            </button>
+            <button
+              type="button"
+              onClick={onOpenTeamModal}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
+            >
+              <Sliders className="w-3.5 h-3.5 text-slate-500" />
+              Kapazitäten bearbeiten
+            </button>
+            <button
+              type="button"
+              onClick={onExportCsv}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-sm transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Entscheidungsliste exportieren (CSV)
+            </button>
+          </div>
+        </div>
+
+        {/* Bottom Row: Filters & Scenario Switch */}
+        <div className="pt-3 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
+          {/* Left: Team, Layer, Horizon */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+              <Users className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              <label htmlFor="team-filter" className="text-xs font-medium text-slate-500">
+                Team:
+              </label>
+              <select
+                id="team-filter"
+                value={selectedTeam}
+                onChange={(e) => onSelectTeam(e.target.value)}
+                className="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none pr-1"
+              >
+                <option value="ALL">Alle Teams (Gesamtportfolio)</option>
+                {teamCapacities.map((team) => (
+                  <option key={team.teamName} value={team.teamName}>
+                    {team.teamName} ({getNetCapacity(team)} PT Netto/Mon.)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+              <Layers className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              <label htmlFor="layer-filter" className="text-xs font-medium text-slate-500">
+                Layer:
+              </label>
+              <select
+                id="layer-filter"
+                value={selectedLayer}
+                onChange={(e) =>
+                  onSelectLayer(e.target.value as PortfolioLayer | 'ALL')
+                }
+                className="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none pr-1"
+              >
+                <option value="ALL">Alle Portfolio-Layer</option>
+                {PORTFOLIO_LAYERS.map((layer) => (
+                  <option key={layer} value={layer}>
+                    {layer}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+              {([12, 15, 18] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => onChangeHorizon(m)}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                    horizonMonths === m
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {m} Mon.
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Right: Scenario Comparison & Reset */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+              <button
+                type="button"
+                onClick={() => onChangeScenarioView('original')}
+                className={`px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+                  scenarioView === 'original'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Original (CSV-Stand)
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeScenarioView('simulated')}
+                className={`px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+                  scenarioView === 'simulated'
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Simuliertes Szenario
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={!hasChanges}
+              onClick={onResetSimulation}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+                hasChanges
+                  ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                  : 'border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed'
+              }`}
+              title="Alle Verschiebungen und Pausierungen auf den CSV-Ausgangsstand zurücksetzen"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Simulation zurücksetzen
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+  );
+};

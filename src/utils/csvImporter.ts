@@ -1,0 +1,589 @@
+import Papa from 'papaparse';
+import {
+  ColumnMapping,
+  EffortUnit,
+  MappingFieldKey,
+  MultiTeamStrategy,
+  PortfolioLayer,
+  Project,
+  TeamCapacity
+} from '../types/portfolio';
+import {
+  addMonthsISO,
+  daysInMonth,
+  getCurrentMonthStart,
+  parseFlexibleDate,
+  toIsoDate
+} from './dateUtils';
+
+export interface ParsedCsvResult {
+  headers: string[];
+  rows: Record<string, string>[];
+  detectedDelimiter: ';' | ',';
+}
+
+export function detectDelimiter(text: string): ';' | ',' {
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0)
+    .slice(0, 10);
+
+  let semicolons = 0;
+  let commas = 0;
+
+  for (const line of lines) {
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        inQuotes = !inQuotes;
+      } else if (!inQuotes) {
+        if (ch === ';') semicolons++;
+        if (ch === ',') commas++;
+      }
+    }
+  }
+
+  return semicolons >= commas ? ';' : ',';
+}
+
+export function parseCsvRaw(
+  text: string,
+  overrideDelimiter?: ';' | ','
+): ParsedCsvResult {
+  const cleanText = text.replace(/^\uFEFF/, '');
+  const detectedDelimiter = overrideDelimiter ?? detectDelimiter(cleanText);
+
+  const result = Papa.parse<Record<string, string>>(cleanText, {
+    header: true,
+    delimiter: detectedDelimiter,
+    skipEmptyLines: 'greedy',
+    transformHeader: (header) => header.trim()
+  });
+
+  const headers = (result.meta.fields || []).filter((h) => h.length > 0);
+  const rows = (result.data || []).filter((row) =>
+    Object.values(row).some((v) => String(v ?? '').trim() !== '')
+  );
+
+  return {
+    headers,
+    rows,
+    detectedDelimiter
+  };
+}
+
+/**
+ * Removes leading spaces, non-breaking spaces, tabs, and Jira Structure tree prefixes
+ * (e.g. "  ├─ ", "└─ ", "|-- ", "> ") from exported titles.
+ */
+export function cleanStructureTitle(raw: string): string {
+  if (!raw) return '';
+  return raw
+    .replace(/^[\s\u00A0\u200B\t|├└│─\-+•>]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Parses numbers formatted in German (1.200,5 / 45,5) or English (1,200.5 / 45.5).
+ */
+export function parseLocaleNumber(raw: string | number | null | undefined): number {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) ? raw : 0;
+  }
+  if (!raw) return 0;
+  let cleaned = String(raw)
+    .trim()
+    .replace(/[^\d.,-]/g, '');
+  if (!cleaned) return 0;
+
+  const hasComma = cleaned.includes(',');
+  const hasDot = cleaned.includes('.');
+
+  if (hasComma && hasDot) {
+    // Whichever appears last is the decimal separator
+    if (cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.')) {
+      cleaned = cleaned.replace(/\./g, '').replace(',', '.');
+    } else {
+      cleaned = cleaned.replace(/,/g, '');
+    }
+  } else if (hasComma) {
+    // e.g. "120,5" or "1,200"
+    const parts = cleaned.split(',');
+    if (parts.length === 2 && parts[1].length === 3 && parts[0].length >= 1) {
+      // Ambiguous thousands separator like "1,200" vs decimal "1,250" -> if >3 digits or <=2 decimals treat accordingly;
+      // In Jira DE exports decimals are usually 1-2 digits; assume comma is decimal unless exact 3-digit integer > 0 with no decimal context
+      cleaned = cleaned.replace(',', '.');
+    } else {
+      cleaned = cleaned.replace(',', '.');
+    }
+  }
+
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
+}
+
+export function convertEffortToDays(rawValue: number, unit: EffortUnit): number {
+  if (!Number.isFinite(rawValue) || rawValue <= 0) return 0;
+  let days = rawValue;
+  if (unit === 'hours') {
+    days = rawValue / 8;
+  } else if (unit === 'seconds') {
+    days = rawValue / 28800;
+  }
+  return Math.round(days * 10) / 10;
+}
+
+export function normalizeLayer(raw: string | undefined | null): PortfolioLayer {
+  const val = (raw || '').trim().toLowerCase();
+  if (!val) return 'Grow';
+
+  if (
+    val.includes('mandat') ||
+    val.includes('complian') ||
+    val.includes('regulat') ||
+    val.includes('pflicht') ||
+    val.includes('nis2') ||
+    val.includes('dora') ||
+    val.includes('audit') ||
+    val.includes('legal')
+  ) {
+    return 'Mandatory/Compliance';
+  }
+  if (
+    val.includes('tech') ||
+    val.includes('debt') ||
+    val.includes('schuld') ||
+    val.includes('legacy') ||
+    val.includes('refactor') ||
+    val.includes('wartung')
+  ) {
+    return 'TechDebt';
+  }
+  if (
+    val.includes('trans') ||
+    val.includes('modern') ||
+    val.includes('innov') ||
+    val.includes('platt') ||
+    val.includes('cloud') ||
+    val.includes('strateg')
+  ) {
+    return 'Transform';
+  }
+  if (val.includes('grow') || val.includes('wachs') || val.includes('busi')) {
+    return 'Grow';
+  }
+
+  return 'Grow';
+}
+
+const FIELD_ALIASES: Record<MappingFieldKey, string[]> = {
+  key: [
+    'key',
+    'issue key',
+    'vorgangsschlüssel',
+    'vorgangsschluessel',
+    'schlüssel',
+    'schluessel',
+    'id',
+    'jira key',
+    'ticket'
+  ],
+  title: [
+    'summary',
+    'zusammenfassung',
+    'title',
+    'titel',
+    'name',
+    'thema',
+    'projekt',
+    'project',
+    'vorgang'
+  ],
+  issueType: [
+    'issue type',
+    'issuetype',
+    'vorgangstyp',
+    'typ',
+    'type',
+    'ebene',
+    'level'
+  ],
+  layer: [
+    'layer',
+    'portfolio layer',
+    'portfolio-layer',
+    'kategorie',
+    'category',
+    'investment category',
+    'portfolio kategorie',
+    'bucket',
+    'strategic theme'
+  ],
+  team: [
+    'team',
+    'teams',
+    'engpass',
+    'engpass-rolle',
+    'rolle',
+    'squad',
+    'department',
+    'abteilung',
+    'delivery team',
+    'komponente',
+    'component'
+  ],
+  startDate: [
+    'start date',
+    'startdate',
+    'startdatum',
+    'start',
+    'beginn',
+    'planned start',
+    'geplanter start',
+    'target start',
+    'from'
+  ],
+  endDate: [
+    'end date',
+    'enddate',
+    'enddatum',
+    'ende',
+    'due date',
+    'duedate',
+    'fälligkeitsdatum',
+    'faelligkeitsdatum',
+    'target end',
+    'planned end',
+    'geplantes ende',
+    'bis'
+  ],
+  effort: [
+    'effort',
+    'aufwand',
+    'estimate',
+    'original estimate',
+    'ursprüngliche schätzung',
+    'ursprungliche schatzung',
+    'schätzung',
+    'personentage',
+    'pt',
+    'story points',
+    'days',
+    'remaining estimate',
+    'time spent'
+  ],
+  score: [
+    'score',
+    'priority score',
+    'prioritäts-score',
+    'prioritaets-score',
+    'priorität',
+    'prioritaet',
+    'wsjf',
+    'rank',
+    'wert',
+    'prio'
+  ],
+  dependencies: [
+    'dependencies',
+    'dependency',
+    'abhängigkeiten',
+    'abhaengigkeiten',
+    'blocker',
+    'blocked by',
+    'blockiert durch',
+    'linked issues',
+    'verknüpfte vorgänge',
+    'predecessor'
+  ]
+};
+
+function normalizeHeader(str: string): string {
+  return str
+    .toLowerCase()
+    .replace(/ä/g, 'ae')
+    .replace(/ö/g, 'oe')
+    .replace(/ü/g, 'ue')
+    .replace(/ß/g, 'ss')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function levenshtein(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  const dp: number[][] = Array.from({ length: m + 1 }, () =>
+    Array(n + 1).fill(0)
+  );
+  for (let i = 0; i <= m; i++) dp[i][0] = i;
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(
+        dp[i - 1][j] + 1,
+        dp[i][j - 1] + 1,
+        dp[i - 1][j - 1] + cost
+      );
+    }
+  }
+  return dp[m][n];
+}
+
+function scoreHeaderMatch(header: string, aliases: string[]): number {
+  const h = normalizeHeader(header);
+  if (!h) return 0;
+  let best = 0;
+
+  for (const rawAlias of aliases) {
+    const alias = normalizeHeader(rawAlias);
+    if (h === alias) return 100;
+    if (h.includes(alias) || alias.includes(h)) {
+      const ratio = Math.min(h.length, alias.length) / Math.max(h.length, alias.length);
+      best = Math.max(best, 72 + Math.round(ratio * 22));
+    }
+    const maxLen = Math.max(h.length, alias.length);
+    if (maxLen >= 4) {
+      const dist = levenshtein(h, alias);
+      const sim = 1 - dist / maxLen;
+      if (sim >= 0.65) {
+        best = Math.max(best, Math.round(sim * 80));
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * Automatically maps CSV headers to portfolio target fields via fuzzy matching.
+ * Each CSV column can be assigned to at most one target field.
+ */
+export function autoMapColumns(headers: string[]): ColumnMapping {
+  const mapping: ColumnMapping = {
+    key: null,
+    title: null,
+    issueType: null,
+    layer: null,
+    team: null,
+    startDate: null,
+    endDate: null,
+    effort: null,
+    score: null,
+    dependencies: null
+  };
+
+  const candidates: Array<{
+    field: MappingFieldKey;
+    header: string;
+    score: number;
+  }> = [];
+
+  (Object.keys(FIELD_ALIASES) as MappingFieldKey[]).forEach((field) => {
+    headers.forEach((header) => {
+      const score = scoreHeaderMatch(header, FIELD_ALIASES[field]);
+      if (score >= 55) {
+        candidates.push({ field, header, score });
+      }
+    });
+  });
+
+  candidates.sort((a, b) => b.score - a.score);
+  const usedHeaders = new Set<string>();
+
+  for (const c of candidates) {
+    if (mapping[c.field] === null && !usedHeaders.has(c.header)) {
+      mapping[c.field] = c.header;
+      usedHeaders.add(c.header);
+    }
+  }
+
+  return mapping;
+}
+
+export function extractDistinctIssueTypes(
+  rows: Record<string, string>[],
+  issueTypeColumn: string | null
+): Array<{ type: string; count: number }> {
+  if (!issueTypeColumn) return [];
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const val = (row[issueTypeColumn] || '').trim() || '(Leer)';
+    counts.set(val, (counts.get(val) || 0) + 1);
+  }
+  return Array.from(counts.entries())
+    .map(([type, count]) => ({ type, count }))
+    .sort((a, b) => b.count - a.count);
+}
+
+export interface BuildProjectsOptions {
+  effortUnit: EffortUnit;
+  multiTeamStrategy: MultiTeamStrategy;
+  allowedIssueTypes: string[] | null;
+}
+
+export function buildProjectsFromCsv(
+  rows: Record<string, string>[],
+  mapping: ColumnMapping,
+  options: BuildProjectsOptions,
+  existingCapacities: TeamCapacity[] = []
+): { projects: Project[]; teams: TeamCapacity[] } {
+  const existingMap = new Map(
+    existingCapacities.map((t) => [t.teamName.toLowerCase(), t])
+  );
+  const discoveredTeamNames = new Set<string>();
+  const projects: Project[] = [];
+
+  rows.forEach((row, index) => {
+    if (mapping.issueType && options.allowedIssueTypes) {
+      const rowType = (row[mapping.issueType] || '').trim() || '(Leer)';
+      if (!options.allowedIssueTypes.includes(rowType)) {
+        return;
+      }
+    }
+
+    const rawTitle = mapping.title ? row[mapping.title] || '' : '';
+    const title = cleanStructureTitle(rawTitle) || `Unbenanntes Vorhaben ${index + 1}`;
+    const rawKey = mapping.key ? (row[mapping.key] || '').trim() : '';
+    const key = rawKey || `PRJ-${index + 1}`;
+
+    const rawTeam = mapping.team ? (row[mapping.team] || '').trim() : '';
+    let teams = rawTeam
+      ? rawTeam
+          .split(/[,;/]+/)
+          .map((t) => t.trim())
+          .filter(Boolean)
+      : ['Allgemein'];
+
+    if (teams.length === 0) {
+      teams = ['Allgemein'];
+    }
+    if (options.multiTeamStrategy === 'first' && teams.length > 1) {
+      teams = [teams[0]];
+    }
+    teams.forEach((t) => discoveredTeamNames.add(t));
+
+    const parsedStart = mapping.startDate
+      ? parseFlexibleDate(row[mapping.startDate])
+      : null;
+    const parsedEnd = mapping.endDate
+      ? parseFlexibleDate(row[mapping.endDate])
+      : null;
+
+    const validRange =
+      parsedStart !== null && parsedEnd !== null && parsedEnd >= parsedStart;
+
+    const startDate = validRange ? parsedStart : null;
+    const endDate = validRange ? parsedEnd : null;
+
+    const rawEffort = mapping.effort ? parseLocaleNumber(row[mapping.effort]) : 0;
+    const effortDays = convertEffortToDays(rawEffort, options.effortUnit);
+
+    let score: number | null = null;
+    if (mapping.score && row[mapping.score]) {
+      const num = parseLocaleNumber(row[mapping.score]);
+      if (num > 0) {
+        score = Math.min(100, Math.max(1, Math.round(num)));
+      }
+    }
+
+    const rawDeps = mapping.dependencies ? row[mapping.dependencies] || '' : '';
+    const dependencies = rawDeps
+      .split(/[\s,;]+/)
+      .map((d) => d.trim().toUpperCase())
+      .filter((d) => d.length > 0 && d !== key.toUpperCase());
+
+    const layer = mapping.layer
+      ? normalizeLayer(row[mapping.layer])
+      : 'Grow';
+
+    const issueType = mapping.issueType
+      ? (row[mapping.issueType] || '').trim() || undefined
+      : undefined;
+
+    projects.push({
+      id: `${key}-${index}-${Math.random().toString(36).slice(2, 6)}`,
+      key,
+      title,
+      issueType,
+      layer,
+      teams,
+      multiTeamMode: 'split',
+      originalStartDate: startDate,
+      originalEndDate: endDate,
+      startDate,
+      endDate,
+      effortDays,
+      score,
+      dependencies,
+      originalStatus: 'active',
+      status: 'active',
+      shiftMonths: 0,
+      wasUnscheduled: !validRange
+    });
+  });
+
+  // Ensure discovered teams + preserve any custom existing teams
+  const mergedTeamsMap = new Map<string, TeamCapacity>();
+  discoveredTeamNames.forEach((name) => {
+    const existing = existingMap.get(name.toLowerCase());
+    if (existing) {
+      mergedTeamsMap.set(name.toLowerCase(), { ...existing, teamName: name });
+    } else {
+      mergedTeamsMap.set(name.toLowerCase(), {
+        teamName: name,
+        grossCapacityPerMonth: 70,
+        runCompliancePct: 25,
+        techDebtPct: 15
+      });
+    }
+  });
+
+  existingCapacities.forEach((cap) => {
+    if (!mergedTeamsMap.has(cap.teamName.toLowerCase())) {
+      mergedTeamsMap.set(cap.teamName.toLowerCase(), cap);
+    }
+  });
+
+  return {
+    projects,
+    teams: Array.from(mergedTeamsMap.values()).sort((a, b) =>
+      a.teamName.localeCompare(b.teamName, 'de')
+    )
+  };
+}
+
+/**
+ * Generates a realistic semicolon-delimited Jira Structure CSV sample
+ * (with indented Structure titles, DD.MM.YYYY dates, and Sub-tasks to showcase filtering).
+ */
+export function generateSampleJiraCsv(): string {
+  const { year, month } = getCurrentMonthStart();
+  const mIso = (offset: number, day: number) => {
+    const base = toIsoDate(year, month, 1);
+    const shifted = addMonthsISO(base, offset);
+    const [y, m] = shifted.split('-');
+    const clampedDay = Math.min(day, daysInMonth(Number(y), Number(m)));
+    const dd = String(clampedDay).padStart(2, '0');
+    return `${dd}.${m}.${y}`;
+  };
+
+  const lines = [
+    'Vorgangsschlüssel;Zusammenfassung;Vorgangstyp;Portfolio-Layer;Team;Startdatum;Enddatum;Aufwand (PT);Prioritäts-Score;Abhängigkeiten',
+    `SEC-101;NIS2 Audit & Governance Readiness;Initiative;Mandatory/Compliance;Security Engineering;${mIso(0, 1)};${mIso(3, 28)};140;96;`,
+    `SEC-101-1;  ├─ Gap-Analyse Kritische Systeme;Sub-task;Mandatory/Compliance;Security Engineering;${mIso(0, 1)};${mIso(1, 28)};45;85;`,
+    `CLD-201;Zero-Trust Identity & SSO Rollout;Initiative;Mandatory/Compliance;Security Engineering, Cloud & Platform;${mIso(0, 15)};${mIso(4, 30)};210;92;`,
+    `CLD-202;Kubernetes Multi-Region Migration;Initiative;Transform;Cloud & Platform;${mIso(1, 1)};${mIso(5, 30)};195;84;CLD-201`,
+    `ERP-301;SAP S/4HANA Schnittstellen-Modernisierung;Epic;Transform;Core ERP & Integration;${mIso(1, 1)};${mIso(6, 30)};220;88;`,
+    `DAT-401;Self-Service Analytics Lakehouse;Initiative;Grow;Data & AI Engineering;${mIso(2, 1)};${mIso(7, 31)};185;79;CLD-202`,
+    `ERP-302;  ├─ Legacy Middleware Ablösung;Epic;TechDebt;Core ERP & Integration;${mIso(0, 1)};${mIso(2, 30)};90;71;`,
+    `DAT-402;GenAI Service-Desk Copilot;Epic;Grow;Data & AI Engineering, Cloud & Platform;${mIso(4, 1)};${mIso(8, 30)};130;81;DAT-401`,
+    `SEC-102;Automated Secrets & Vault Rotation;Epic;TechDebt;Security Engineering;${mIso(3, 1)};${mIso(5, 30)};65;74;CLD-201`,
+    `CLD-203;FinOps Cost Governance Automation;Epic;TechDebt;Cloud & Platform;${mIso(6, 1)};${mIso(8, 30)};75;66;`,
+    `ERP-303;B2B Partner API Portal v2;Initiative;Grow;Core ERP & Integration;; ;150;76;ERP-301`
+  ];
+
+  return '\uFEFF' + lines.join('\r\n');
+}

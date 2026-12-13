@@ -1,0 +1,222 @@
+import { MonthBucket } from '../types/portfolio';
+
+const MONTH_NAMES_DE = [
+  'Jan',
+  'Feb',
+  'Mär',
+  'Apr',
+  'Mai',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Okt',
+  'Nov',
+  'Dez'
+];
+
+const MS_PER_DAY = 86_400_000;
+
+export function daysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+export function isValidCalendarDate(
+  year: number,
+  month: number,
+  day: number
+): boolean {
+  if (
+    !Number.isInteger(year) ||
+    !Number.isInteger(month) ||
+    !Number.isInteger(day)
+  ) {
+    return false;
+  }
+  if (year < 1990 || year > 2100 || month < 1 || month > 12 || day < 1) {
+    return false;
+  }
+  return day <= daysInMonth(year, month);
+}
+
+export function toIsoDate(year: number, month: number, day: number): string {
+  const y = String(year).padStart(4, '0');
+  const m = String(month).padStart(2, '0');
+  const d = String(day).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function parseIsoParts(
+  iso: string
+): { year: number; month: number; day: number } | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (!isValidCalendarDate(year, month, day)) return null;
+  return { year, month, day };
+}
+
+/**
+ * Parses German (DD.MM.YYYY, D.M.YYYY) and ISO/English (YYYY-MM-DD, YYYY/MM/DD, ISO timestamps)
+ * date strings and returns canonical YYYY-MM-DD or null if invalid/empty.
+ */
+export function parseFlexibleDate(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = String(raw).trim();
+  if (!trimmed || trimmed === '-' || trimmed.toLowerCase() === 'null') {
+    return null;
+  }
+
+  // Strip optional time portion after space or 'T' if date part is recognizable
+  const deMatch = /^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\s.*)?$/.exec(trimmed);
+  if (deMatch) {
+    const day = Number(deMatch[1]);
+    const month = Number(deMatch[2]);
+    const year = Number(deMatch[3]);
+    return isValidCalendarDate(year, month, day)
+      ? toIsoDate(year, month, day)
+      : null;
+  }
+
+  const isoMatch = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s].*)?$/.exec(
+    trimmed
+  );
+  if (isoMatch) {
+    const year = Number(isoMatch[1]);
+    const month = Number(isoMatch[2]);
+    const day = Number(isoMatch[3]);
+    return isValidCalendarDate(year, month, day)
+      ? toIsoDate(year, month, day)
+      : null;
+  }
+
+  return null;
+}
+
+export function formatDateDE(iso: string | null | undefined): string {
+  if (!iso) return 'Ungeplant';
+  const parts = parseIsoParts(iso);
+  if (!parts) return 'Ungeplant';
+  return `${String(parts.day).padStart(2, '0')}.${String(parts.month).padStart(
+    2,
+    '0'
+  )}.${parts.year}`;
+}
+
+export function formatDateShortDE(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const parts = parseIsoParts(iso);
+  if (!parts) return '—';
+  const yy = String(parts.year).slice(-2);
+  return `${String(parts.day).padStart(2, '0')}.${String(parts.month).padStart(
+    2,
+    '0'
+  )}.${yy}`;
+}
+
+export function isoToUtcMs(iso: string): number {
+  const parts = parseIsoParts(iso);
+  if (!parts) return NaN;
+  return Date.UTC(parts.year, parts.month - 1, parts.day);
+}
+
+export function diffDaysInclusive(startIso: string, endIso: string): number {
+  const s = isoToUtcMs(startIso);
+  const e = isoToUtcMs(endIso);
+  if (Number.isNaN(s) || Number.isNaN(e) || e < s) return 0;
+  return Math.floor((e - s) / MS_PER_DAY) + 1;
+}
+
+/**
+ * Adds deltaMonths to an ISO date, clamping day to the target month's max days.
+ */
+export function addMonthsISO(iso: string, deltaMonths: number): string {
+  const parts = parseIsoParts(iso);
+  if (!parts) return iso;
+  const zeroBasedMonth = parts.month - 1 + deltaMonths;
+  const targetYear = parts.year + Math.floor(zeroBasedMonth / 12);
+  const normalizedMonth = ((zeroBasedMonth % 12) + 12) % 12 + 1;
+  const maxDay = daysInMonth(targetYear, normalizedMonth);
+  const clampedDay = Math.min(parts.day, maxDay);
+  return toIsoDate(targetYear, normalizedMonth, clampedDay);
+}
+
+export function makeMonthBucket(year: number, month: number): MonthBucket {
+  const mm = String(month).padStart(2, '0');
+  const shortLabel = MONTH_NAMES_DE[month - 1] || mm;
+  const yy = String(year).slice(-2);
+  const maxDay = daysInMonth(year, month);
+  return {
+    key: `${year}-${mm}`,
+    label: `${shortLabel} ${yy}`,
+    shortLabel,
+    year,
+    month,
+    startIso: toIsoDate(year, month, 1),
+    endIso: toIsoDate(year, month, maxDay)
+  };
+}
+
+export function generateMonthHorizon(
+  startYear: number,
+  startMonth: number,
+  count: number
+): MonthBucket[] {
+  const buckets: MonthBucket[] = [];
+  for (let i = 0; i < count; i++) {
+    const totalMonths = startMonth - 1 + i;
+    const year = startYear + Math.floor(totalMonths / 12);
+    const month = (totalMonths % 12) + 1;
+    buckets.push(makeMonthBucket(year, month));
+  }
+  return buckets;
+}
+
+export function getCurrentMonthStart(): { year: number; month: number } {
+  const now = new Date();
+  return {
+    year: now.getFullYear(),
+    month: now.getMonth() + 1
+  };
+}
+
+/**
+ * Identifies the next full upcoming quarter inside the active planning horizon
+ * (e.g. if horizon starts Dec 2026, next full quarter is Q1 2027: Jan–Mär).
+ */
+export function getNextQuarterInfo(months: MonthBucket[]): {
+  quarterLabel: string;
+  rangeText: string;
+  monthKeys: string[];
+} {
+  if (months.length === 0) {
+    return { quarterLabel: 'Q1', rangeText: '—', monthKeys: [] };
+  }
+
+  for (let i = 0; i < months.length; i++) {
+    const m = months[i];
+    const isQuarterStart = m.month === 1 || m.month === 4 || m.month === 7 || m.month === 10;
+    if (isQuarterStart && i + 2 < months.length) {
+      const m2 = months[i + 1];
+      const m3 = months[i + 2];
+      if (m2.month === m.month + 1 && m3.month === m.month + 2) {
+        const qNum = Math.floor((m.month - 1) / 3) + 1;
+        return {
+          quarterLabel: `Q${qNum} ${String(m.year).slice(-2)}`,
+          rangeText: `${m.shortLabel}–${m3.shortLabel} ${m.year}`,
+          monthKeys: [m.key, m2.key, m3.key]
+        };
+      }
+    }
+  }
+
+  // Fallback: first 3 months of horizon
+  const slice = months.slice(0, Math.min(3, months.length));
+  return {
+    quarterLabel: 'Nächste 3 Mon.',
+    rangeText: `${slice[0].shortLabel}–${slice[slice.length - 1].shortLabel}`,
+    monthKeys: slice.map((s) => s.key)
+  };
+}

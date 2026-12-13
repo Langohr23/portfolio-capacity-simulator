@@ -1,0 +1,185 @@
+import React from 'react';
+import {
+  AlertTriangle,
+  BatteryCharging,
+  GitBranch,
+  PauseCircle
+} from 'lucide-react';
+import { PortfolioKpis, ScenarioView } from '../types/portfolio';
+
+interface KpiCardsProps {
+  kpis: PortfolioKpis;
+  scenarioView: ScenarioView;
+}
+
+export const KpiCards: React.FC<KpiCardsProps> = ({ kpis, scenarioView }) => {
+  const isOriginalView = scenarioView === 'original';
+  const displayedOverload = isOriginalView
+    ? kpis.originalOverloadedMonthsCount
+    : kpis.overloadedMonthsCount;
+
+  const overloadDelta =
+    kpis.overloadedMonthsCount - kpis.originalOverloadedMonthsCount;
+
+  const displayedFreeQuarter = isOriginalView
+    ? kpis.originalFreeQuarterCapacityPt
+    : kpis.freeQuarterCapacityPt;
+
+  const quarterDelta =
+    Math.round(
+      (kpis.freeQuarterCapacityPt - kpis.originalFreeQuarterCapacityPt) * 10
+    ) / 10;
+
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* KPI 1: Überlastete Monate */}
+      <div
+        className={`rounded-xl border p-4 bg-white shadow-xs ${
+          displayedOverload > 0 ? 'border-red-200' : 'border-emerald-200'
+        }`}
+      >
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Überlastete Monate
+          </span>
+          <div
+            className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+              displayedOverload > 0
+                ? 'bg-red-50 text-red-600'
+                : 'bg-emerald-50 text-emerald-600'
+            }`}
+          >
+            <AlertTriangle className="w-4 h-4" />
+          </div>
+        </div>
+        <div className="flex items-baseline gap-2.5">
+          <span
+            className={`text-2xl font-bold tabular-nums ${
+              displayedOverload > 0 ? 'text-red-600' : 'text-emerald-600'
+            }`}
+          >
+            {displayedOverload}
+          </span>
+          <span className="text-xs text-slate-500 tabular-nums">
+            Peak {kpis.maxUtilizationPct}%
+          </span>
+        </div>
+        <p className="mt-1.5 text-xs text-slate-500 tabular-nums">
+          {isOriginalView ? (
+            'CSV-Ausgangsstand'
+          ) : overloadDelta === 0 ? (
+            `Unverändert ggü. Original (${kpis.originalOverloadedMonthsCount})`
+          ) : overloadDelta < 0 ? (
+            <span className="text-emerald-700 font-medium">
+              {overloadDelta} Mon. weniger als Original (
+              {kpis.originalOverloadedMonthsCount})
+            </span>
+          ) : (
+            <span className="text-red-600 font-medium">
+              +{overloadDelta} Mon. mehr als Original (
+              {kpis.originalOverloadedMonthsCount})
+            </span>
+          )}
+        </p>
+      </div>
+
+      {/* KPI 2: Freie Kapazität nächstes Quartal */}
+      <div className="rounded-xl border border-slate-200 p-4 bg-white shadow-xs">
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Freie Kapazität {kpis.quarterLabel}
+          </span>
+          <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+            <BatteryCharging className="w-4 h-4" />
+          </div>
+        </div>
+        <div className="flex items-baseline gap-2">
+          <span
+            className={`text-2xl font-bold tabular-nums ${
+              displayedFreeQuarter < 0 ? 'text-red-600' : 'text-slate-900'
+            }`}
+          >
+            {displayedFreeQuarter > 0 ? `+${displayedFreeQuarter}` : displayedFreeQuarter} PT
+          </span>
+          <span className="text-xs text-slate-500">{kpis.quarterRangeText}</span>
+        </div>
+        <p className="mt-1.5 text-xs text-slate-500 tabular-nums">
+          {isOriginalView
+            ? 'Verfügbarer Netto-Puffer im Quartal'
+            : quarterDelta === 0
+            ? `Original: ${kpis.originalFreeQuarterCapacityPt} PT`
+            : quarterDelta > 0
+            ? `+${quarterDelta} PT Entlastung ggü. Original`
+            : `${quarterDelta} PT Mehrbelastung ggü. Original`}
+        </p>
+      </div>
+
+      {/* KPI 3: Pausierte Projekte */}
+      <div className="rounded-xl border border-slate-200 p-4 bg-white shadow-xs">
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Pausierte Projekte
+          </span>
+          <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
+            <PauseCircle className="w-4 h-4" />
+          </div>
+        </div>
+        <div className="flex items-baseline gap-2">
+          <span className="text-2xl font-bold text-slate-900 tabular-nums">
+            {kpis.pausedProjectsCount}
+          </span>
+          <span className="text-xs text-slate-500 tabular-nums">
+            {kpis.freedEffortPt} PT freigesetzt
+          </span>
+        </div>
+        <p className="mt-1.5 text-xs text-slate-500">
+          {kpis.pausedProjectsCount === 0
+            ? 'Alle eingeplanten Initiativen aktiv'
+            : 'Entlastet Kapazität direkt im Chart'}
+        </p>
+      </div>
+
+      {/* KPI 4: Änderungen & Abhängigkeitskonflikte */}
+      <div
+        className={`rounded-xl border p-4 bg-white shadow-xs ${
+          kpis.totalConflictsCount > 0 ? 'border-amber-300' : 'border-slate-200'
+        }`}
+      >
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Änderungen &amp; Konflikte
+          </span>
+          <div
+            className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+              kpis.totalConflictsCount > 0
+                ? 'bg-amber-50 text-amber-600'
+                : 'bg-slate-100 text-slate-600'
+            }`}
+          >
+            <GitBranch className="w-4 h-4" />
+          </div>
+        </div>
+        <div className="flex items-baseline gap-2.5">
+          <span className="text-2xl font-bold text-slate-900 tabular-nums">
+            {kpis.modifiedProjectsCount}
+          </span>
+          <span className="text-xs text-slate-500">
+            Simulierte Anpassungen
+          </span>
+        </div>
+        <p className="mt-1.5 text-xs tabular-nums">
+          {kpis.totalConflictsCount > 0 ? (
+            <span className="text-amber-700 font-semibold">
+              {kpis.totalConflictsCount} Abhängigkeits-Konflikt
+              {kpis.totalConflictsCount > 1 ? 'e' : ''} erkannt
+            </span>
+          ) : (
+            <span className="text-emerald-700 font-medium">
+              Keine Abhängigkeitskonflikte
+            </span>
+          )}
+        </p>
+      </div>
+    </div>
+  );
+};

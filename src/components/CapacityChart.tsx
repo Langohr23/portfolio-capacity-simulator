@@ -1,0 +1,366 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Bar,
+  CartesianGrid,
+  ComposedChart,
+  LabelList,
+  Line,
+  ReferenceArea,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis
+} from 'recharts';
+import { AlertCircle } from 'lucide-react';
+import {
+  LAYER_CONFIG,
+  MonthlyCapacityPoint,
+  PORTFOLIO_LAYERS,
+  ScenarioView
+} from '../types/portfolio';
+
+interface CapacityChartProps {
+  data: MonthlyCapacityPoint[];
+  scenarioView: ScenarioView;
+  selectedTeam: string;
+  hasChanges: boolean;
+}
+
+interface CustomTooltipProps {
+  active?: boolean;
+  payload?: Array<{ payload: MonthlyCapacityPoint }>;
+  scenarioView: ScenarioView;
+}
+
+const CustomChartTooltip: React.FC<CustomTooltipProps> = ({
+  active,
+  payload,
+  scenarioView
+}) => {
+  if (!active || !payload || payload.length === 0) return null;
+  const point = payload[0].payload;
+
+  return (
+    <div className="bg-white/95 backdrop-blur-sm border border-slate-200 rounded-xl shadow-lg p-3.5 min-w-[230px] text-xs">
+      <div className="flex items-center justify-between gap-4 pb-2 mb-2 border-b border-slate-100">
+        <span className="font-bold text-slate-900 text-sm">{point.label}</span>
+        <span
+          className={`px-2 py-0.5 rounded-full font-semibold tabular-nums ${
+            point.isOverloaded
+              ? 'bg-red-100 text-red-700'
+              : 'bg-emerald-100 text-emerald-700'
+          }`}
+        >
+          {point.utilizationPct}% Auslastung
+        </span>
+      </div>
+
+      <div className="space-y-1.5">
+        {PORTFOLIO_LAYERS.map((layer) => {
+          const val = point[layer];
+          const cfg = LAYER_CONFIG[layer];
+          return (
+            <div key={layer} className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-1.5 text-slate-600">
+                <span
+                  className="w-2.5 h-2.5 rounded-sm inline-block shrink-0"
+                  style={{ backgroundColor: cfg.color }}
+                />
+                <span>{cfg.shortLabel}</span>
+              </div>
+              <span className="font-semibold text-slate-800 tabular-nums">
+                {val.toFixed(1)} PT
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="mt-2.5 pt-2 border-t border-slate-100 space-y-1 tabular-nums">
+        <div className="flex items-center justify-between font-bold text-slate-900">
+          <span>Gesamtbedarf</span>
+          <span>{point.totalDemand.toFixed(1)} PT</span>
+        </div>
+        <div className="flex items-center justify-between text-slate-600">
+          <span>Netto-Kapazität</span>
+          <span>{point.netCapacity.toFixed(1)} PT</span>
+        </div>
+        {scenarioView === 'simulated' &&
+          point.originalTotalDemand !== undefined &&
+          Math.abs(point.originalTotalDemand - point.totalDemand) > 0.1 && (
+            <div className="flex items-center justify-between text-slate-400">
+              <span>Original (CSV)</span>
+              <span>{point.originalTotalDemand.toFixed(1)} PT</span>
+            </div>
+          )}
+        {point.isOverloaded && (
+          <div className="mt-1 pt-1 border-t border-red-100 flex items-center justify-between text-red-600 font-semibold">
+            <span>Überlastung</span>
+            <span>+{point.overloadDelta.toFixed(1)} PT</span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const CapacityChart: React.FC<CapacityChartProps> = ({
+  data,
+  scenarioView,
+  selectedTeam,
+  hasChanges
+}) => {
+  const [showOriginalLine, setShowOriginalLine] = useState(true);
+
+  const netCapacity = data[0]?.netCapacity ?? 0;
+  const overloadedMonths = useMemo(
+    () => data.filter((d) => d.isOverloaded),
+    [data]
+  );
+
+  // Add a 0-value anchor key so LabelList can render overload badges right above each stacked bar
+  const chartData = useMemo(
+    () =>
+      data.map((d) => ({
+        ...d,
+        overloadAnchor: 0
+      })),
+    [data]
+  );
+
+  const maxY = useMemo(() => {
+    const maxDemand = data.reduce(
+      (max, d) =>
+        Math.max(max, d.totalDemand, d.originalTotalDemand ?? 0),
+      0
+    );
+    return Math.ceil(Math.max(maxDemand, netCapacity) * 1.18) || 100;
+  }, [data, netCapacity]);
+
+  return (
+    <section className="bg-white rounded-xl border border-slate-200 shadow-xs p-5">
+      {/* Chart Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+        <div>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h2 className="text-base font-bold text-slate-900">
+              Monatliche Kapazitätsauslastung
+            </h2>
+            <span className="text-xs px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
+              {selectedTeam === 'ALL' ? 'Alle Teams' : selectedTeam} · Netto{' '}
+              <span className="tabular-nums font-semibold">{netCapacity} PT</span>
+              /Mon.
+            </span>
+          </div>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Lineare Verteilung aktiver Projekte auf überlappende Monate nach
+            Portfolio-Layer ({scenarioView === 'original' ? 'Original CSV-Stand' : 'Simuliertes Szenario'})
+          </p>
+        </div>
+
+        {/* Legend & Original Toggle */}
+        <div className="flex flex-wrap items-center gap-3">
+          {scenarioView === 'simulated' && hasChanges && (
+            <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1">
+              <input
+                type="checkbox"
+                checked={showOriginalLine}
+                onChange={(e) => setShowOriginalLine(e.target.checked)}
+                className="rounded border-slate-300 text-slate-700 focus:ring-0"
+              />
+              Original-Linie anzeigen
+            </label>
+          )}
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            {PORTFOLIO_LAYERS.map((layer) => (
+              <div key={layer} className="flex items-center gap-1.5 text-slate-600">
+                <span
+                  className="w-2.5 h-2.5 rounded-sm inline-block"
+                  style={{ backgroundColor: LAYER_CONFIG[layer].color }}
+                />
+                <span>{LAYER_CONFIG[layer].shortLabel}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Overload Warning Banner */}
+      {overloadedMonths.length > 0 && (
+        <div className="mb-4 px-3.5 py-2.5 rounded-lg bg-red-50 border border-red-200 flex items-start sm:items-center gap-2.5 text-xs text-red-800">
+          <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5 sm:mt-0" />
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="font-semibold">
+              Kapazitätsüberlastung (&gt;100 %) in {overloadedMonths.length}{' '}
+              {overloadedMonths.length === 1 ? 'Monat' : 'Monaten'}:
+            </span>
+            {overloadedMonths.map((m) => (
+              <span
+                key={m.monthKey}
+                className="inline-flex items-center px-1.5 py-0.5 rounded bg-red-100 text-red-800 font-semibold tabular-nums"
+              >
+                {m.label} ({m.utilizationPct}%, +{m.overloadDelta} PT)
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Recharts Visualization */}
+      <div className="w-full h-[350px]">
+        <ResponsiveContainer width="100%" height="100%">
+          <ComposedChart
+            data={chartData}
+            margin={{ top: 24, right: 16, left: 0, bottom: 4 }}
+          >
+            <CartesianGrid
+              strokeDasharray="3 3"
+              vertical={false}
+              stroke="#e2e8f0"
+            />
+
+            {overloadedMonths.map((m) => (
+              <ReferenceArea
+                key={`over-${m.monthKey}`}
+                x1={m.label}
+                x2={m.label}
+                fill="#fee2e2"
+                fillOpacity={0.6}
+                ifOverflow="extendDomain"
+              />
+            ))}
+
+            <XAxis
+              dataKey="label"
+              tick={{ fill: '#475569', fontSize: 11 }}
+              axisLine={{ stroke: '#cbd5e1' }}
+              tickLine={false}
+            />
+            <YAxis
+              domain={[0, maxY]}
+              tick={{ fill: '#475569', fontSize: 11 }}
+              axisLine={false}
+              tickLine={false}
+              unit=" PT"
+              width={58}
+            />
+
+            <Tooltip
+              content={<CustomChartTooltip scenarioView={scenarioView} />}
+              cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}
+            />
+
+            {netCapacity > 0 && (
+              <ReferenceLine
+                y={netCapacity}
+                stroke="#dc2626"
+                strokeWidth={2}
+                strokeDasharray="5 4"
+                label={{
+                  value: `Netto-Kapazität: ${netCapacity} PT`,
+                  position: 'insideTopRight',
+                  fill: '#b91c1c',
+                  fontSize: 11,
+                  fontWeight: 600
+                }}
+              />
+            )}
+
+            <Bar
+              dataKey="Mandatory/Compliance"
+              stackId="demand"
+              fill={LAYER_CONFIG['Mandatory/Compliance'].color}
+              maxBarSize={44}
+            />
+            <Bar
+              dataKey="Grow"
+              stackId="demand"
+              fill={LAYER_CONFIG.Grow.color}
+              maxBarSize={44}
+            />
+            <Bar
+              dataKey="Transform"
+              stackId="demand"
+              fill={LAYER_CONFIG.Transform.color}
+              maxBarSize={44}
+            />
+            <Bar
+              dataKey="TechDebt"
+              stackId="demand"
+              fill={LAYER_CONFIG.TechDebt.color}
+              maxBarSize={44}
+              radius={[4, 4, 0, 0]}
+            />
+
+            {/* Zero-height top stack bar solely for crisp overload % badges above any layer */}
+            <Bar
+              dataKey="overloadAnchor"
+              stackId="demand"
+              fill="transparent"
+              maxBarSize={44}
+              isAnimationActive={false}
+            >
+              <LabelList
+                dataKey="utilizationPct"
+                position="top"
+                content={(props: {
+                  x?: number | string;
+                  y?: number | string;
+                  width?: number | string;
+                  index?: number;
+                }) => {
+                  const idx = props.index;
+                  if (idx === undefined || !chartData[idx]?.isOverloaded) {
+                    return null;
+                  }
+                  const x = Number(props.x ?? 0);
+                  const y = Number(props.y ?? 0);
+                  const width = Number(props.width ?? 0);
+                  const pct = chartData[idx].utilizationPct;
+                  const labelText = pct >= 999 ? '>999%' : `${pct}%`;
+
+                  return (
+                    <g transform={`translate(${x + width / 2}, ${Math.max(12, y - 8)})`}>
+                      <rect
+                        x={-22}
+                        y={-12}
+                        width={44}
+                        height={16}
+                        rx={8}
+                        fill="#dc2626"
+                      />
+                      <text
+                        x={0}
+                        y={-1}
+                        textAnchor="middle"
+                        fill="#ffffff"
+                        fontSize={10}
+                        fontWeight={700}
+                      >
+                        {labelText}
+                      </text>
+                    </g>
+                  );
+                }}
+              />
+            </Bar>
+
+            {scenarioView === 'simulated' && hasChanges && showOriginalLine && (
+              <Line
+                type="monotone"
+                dataKey="originalTotalDemand"
+                name="Original (CSV)"
+                stroke="#64748b"
+                strokeWidth={2}
+                strokeDasharray="4 4"
+                dot={{ r: 2.5, fill: '#64748b' }}
+                activeDot={{ r: 4 }}
+              />
+            )}
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+    </section>
+  );
+};

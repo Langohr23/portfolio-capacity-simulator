@@ -1,0 +1,186 @@
+import React, { useState } from 'react';
+import { CalendarPlus, ChevronDown, ChevronUp, Inbox } from 'lucide-react';
+import { LAYER_CONFIG, MonthBucket, Project } from '../types/portfolio';
+import { addMonthsISO, daysInMonth } from '../utils/dateUtils';
+
+interface UnscheduledBacklogProps {
+  projects: Project[];
+  months: MonthBucket[];
+  onScheduleProject: (projectId: string, startIso: string, endIso: string) => void;
+}
+
+export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
+  projects,
+  months,
+  onScheduleProject
+}) => {
+  const [expanded, setExpanded] = useState(true);
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [selectedStartKey, setSelectedStartKey] = useState<string>(
+    months[0]?.key || ''
+  );
+  const [durationMonths, setDurationMonths] = useState<number>(3);
+
+  if (projects.length === 0) {
+    return null;
+  }
+
+  const openScheduler = (project: Project) => {
+    setActiveProjectId(project.id);
+    setSelectedStartKey(months[Math.min(2, months.length - 1)]?.key || months[0]?.key || '');
+    const suggestedDuration = Math.min(
+      6,
+      Math.max(1, Math.round(project.effortDays / 35))
+    );
+    setDurationMonths(suggestedDuration);
+  };
+
+  const confirmSchedule = (projectId: string) => {
+    const startBucket =
+      months.find((m) => m.key === selectedStartKey) || months[0];
+    if (!startBucket) return;
+    const endMonthStart = addMonthsISO(startBucket.startIso, durationMonths - 1);
+    const [ey, em] = endMonthStart.split('-').map(Number);
+    const endIso = `${String(ey).padStart(4, '0')}-${String(em).padStart(
+      2,
+      '0'
+    )}-${String(daysInMonth(ey, em)).padStart(2, '0')}`;
+
+    onScheduleProject(projectId, startBucket.startIso, endIso);
+    setActiveProjectId(null);
+  };
+
+  return (
+    <section className="bg-white rounded-xl border border-amber-200 shadow-xs overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        className="w-full px-5 py-3.5 bg-amber-50/70 hover:bg-amber-50 flex items-center justify-between gap-3 text-left transition-colors"
+      >
+        <div className="flex items-center gap-2.5">
+          <div className="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
+            <Inbox className="w-4 h-4" />
+          </div>
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">
+              Unscheduled / Backlog ({projects.length})
+            </h3>
+            <p className="text-xs text-slate-600">
+              Projekte ohne gültiges Start-/Enddatum — per Klick direkt in den
+              Simulations-Horizont einplanen.
+            </p>
+          </div>
+        </div>
+        {expanded ? (
+          <ChevronUp className="w-4 h-4 text-slate-500" />
+        ) : (
+          <ChevronDown className="w-4 h-4 text-slate-500" />
+        )}
+      </button>
+
+      {expanded && (
+        <div className="divide-y divide-slate-100">
+          {projects.map((p) => {
+            const layerCfg = LAYER_CONFIG[p.layer];
+            const isScheduling = activeProjectId === p.id;
+            const monthlyPt =
+              durationMonths > 0
+                ? Math.round((p.effortDays / durationMonths) * 10) / 10
+                : p.effortDays;
+
+            return (
+              <div
+                key={p.id}
+                className="px-5 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3"
+              >
+                <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                  <span className="font-mono text-xs font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
+                    {p.key}
+                  </span>
+                  <span className="text-sm font-semibold text-slate-900 truncate">
+                    {p.title}
+                  </span>
+                  <span
+                    className={`text-[11px] font-medium px-2 py-0.5 rounded-full border ${layerCfg.bgClass} ${layerCfg.textClass} ${layerCfg.borderClass}`}
+                  >
+                    {layerCfg.shortLabel}
+                  </span>
+                  <span className="text-xs text-slate-500">
+                    {p.teams.join(', ')}
+                  </span>
+                  <span className="text-xs font-semibold text-slate-700 tabular-nums">
+                    {p.effortDays} PT
+                  </span>
+                  {p.score !== null && (
+                    <span className="text-xs text-slate-500 tabular-nums">
+                      Score {p.score}
+                    </span>
+                  )}
+                </div>
+
+                {!isScheduling ? (
+                  <button
+                    type="button"
+                    onClick={() => openScheduler(p)}
+                    className="inline-flex items-center gap-1.5 self-start lg:self-auto px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors shrink-0"
+                  >
+                    <CalendarPlus className="w-3.5 h-3.5" />
+                    Einplanen
+                  </button>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg p-2">
+                    <label className="text-xs text-slate-600 font-medium">
+                      Start:
+                      <select
+                        value={selectedStartKey}
+                        onChange={(e) => setSelectedStartKey(e.target.value)}
+                        className="ml-1.5 px-2 py-1 rounded border border-slate-300 bg-white text-xs font-semibold text-slate-800"
+                      >
+                        {months.map((m) => (
+                          <option key={m.key} value={m.key}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="text-xs text-slate-600 font-medium">
+                      Dauer:
+                      <select
+                        value={durationMonths}
+                        onChange={(e) => setDurationMonths(Number(e.target.value))}
+                        className="ml-1.5 px-2 py-1 rounded border border-slate-300 bg-white text-xs font-semibold text-slate-800"
+                      >
+                        {[1, 2, 3, 4, 5, 6, 9, 12].map((d) => (
+                          <option key={d} value={d}>
+                            {d} {d === 1 ? 'Monat' : 'Monate'}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <span className="text-xs text-slate-500 tabular-nums px-1">
+                      ≈ {monthlyPt} PT/Mon.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => confirmSchedule(p.id)}
+                      className="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+                    >
+                      Übernehmen
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveProjectId(null)}
+                      className="px-2 py-1 rounded text-slate-600 hover:bg-slate-200 text-xs"
+                    >
+                      Abbrechen
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+};

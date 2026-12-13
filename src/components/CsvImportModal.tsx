@@ -1,0 +1,701 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Download,
+  FileSpreadsheet,
+  Upload,
+  X
+} from 'lucide-react';
+import {
+  ColumnMapping,
+  EffortUnit,
+  MappingFieldKey,
+  MultiTeamStrategy,
+  Project,
+  TeamCapacity
+} from '../types/portfolio';
+import {
+  autoMapColumns,
+  buildProjectsFromCsv,
+  convertEffortToDays,
+  extractDistinctIssueTypes,
+  generateSampleJiraCsv,
+  parseCsvRaw,
+  parseLocaleNumber
+} from '../utils/csvImporter';
+import { triggerTextDownload } from '../utils/csvExporter';
+
+interface CsvImportModalProps {
+  isOpen: boolean;
+  initialFile: File | null;
+  existingTeamCapacities: TeamCapacity[];
+  onClose: () => void;
+  onImportComplete: (result: {
+    projects: Project[];
+    teams: TeamCapacity[];
+    fileName: string;
+  }) => void;
+}
+
+const TARGET_FIELDS: Array<{
+  key: MappingFieldKey;
+  label: string;
+  required?: boolean;
+  hint: string;
+}> = [
+  { key: 'key', label: 'Key', hint: 'z.B. Vorgangsschlüssel, Key' },
+  {
+    key: 'title',
+    label: 'Title / Summary',
+    required: true,
+    hint: 'Einrückungen werden bereinigt'
+  },
+  {
+    key: 'issueType',
+    label: 'IssueType (optional)',
+    hint: 'Filtert Initiatives/Epics gegen Sub-Tasks'
+  },
+  {
+    key: 'layer',
+    label: 'Layer',
+    hint: 'Compliance, Grow, Transform, TechDebt'
+  },
+  {
+    key: 'team',
+    label: 'Team / Rolle',
+    hint: 'Kommagetrennte Teams möglich'
+  },
+  {
+    key: 'startDate',
+    label: 'StartDate',
+    hint: 'DD.MM.YYYY oder YYYY-MM-DD'
+  },
+  {
+    key: 'endDate',
+    label: 'EndDate',
+    hint: 'DD.MM.YYYY oder YYYY-MM-DD'
+  },
+  {
+    key: 'effort',
+    label: 'Effort (Aufwand)',
+    hint: 'PT, Stunden oder Jira-Sekunden'
+  },
+  {
+    key: 'score',
+    label: 'Score (1–100, optional)',
+    hint: 'Prioritäts-Score / WSJF'
+  },
+  {
+    key: 'dependencies',
+    label: 'Dependencies (optional)',
+    hint: 'Blocker-Keys, z.B. SEC-101'
+  }
+];
+
+export const CsvImportModal: React.FC<CsvImportModalProps> = ({
+  isOpen,
+  initialFile,
+  existingTeamCapacities,
+  onClose,
+  onImportComplete
+}) => {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [rawText, setRawText] = useState<string>('');
+  const [fileName, setFileName] = useState<string>('');
+  const [delimiter, setDelimiter] = useState<';' | ','>(';');
+  const [headers, setHeaders] = useState<string[]>([]);
+  const [rows, setRows] = useState<Record<string, string>[]>([]);
+  const [mapping, setMapping] = useState<ColumnMapping>({
+    key: null,
+    title: null,
+    issueType: null,
+    layer: null,
+    team: null,
+    startDate: null,
+    endDate: null,
+    effort: null,
+    score: null,
+    dependencies: null
+  });
+  const [effortUnit, setEffortUnit] = useState<EffortUnit>('days');
+  const [multiTeamStrategy, setMultiTeamStrategy] =
+    useState<MultiTeamStrategy>('split');
+  const [selectedIssueTypes, setSelectedIssueTypes] = useState<string[]>([]);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const processCsvText = (
+    text: string,
+    name: string,
+    overrideDelim?: ';' | ','
+  ) => {
+    try {
+      const parsed = parseCsvRaw(text, overrideDelim);
+      if (parsed.headers.length === 0 || parsed.rows.length === 0) {
+        setErrorMsg(
+          'Die CSV-Datei enthält keine gültigen Spaltenüberschriften oder Datenzeilen.'
+        );
+        return;
+      }
+      setErrorMsg(null);
+      setRawText(text);
+      setFileName(name);
+      setDelimiter(parsed.detectedDelimiter);
+      setHeaders(parsed.headers);
+      setRows(parsed.rows);
+
+      const autoMap = autoMapColumns(parsed.headers);
+      setMapping(autoMap);
+
+      // Guess effort unit from header name
+      const effortHeader = (autoMap.effort || '').toLowerCase();
+      if (effortHeader.includes('sek') || effortHeader.includes('sec')) {
+        setEffortUnit('seconds');
+      } else if (
+        effortHeader.includes('std') ||
+        effortHeader.includes('hour') ||
+        effortHeader.includes('(h)')
+      ) {
+        setEffortUnit('hours');
+      } else {
+        setEffortUnit('days');
+      }
+
+      // Initialize IssueType filter (exclude Sub-task/Unteraufgabe by default if higher types exist)
+      const types = extractDistinctIssueTypes(parsed.rows, autoMap.issueType);
+      if (types.length > 0) {
+        const nonSubTasks = types
+          .map((t) => t.type)
+          .filter((t) => {
+            const low = t.toLowerCase();
+            return (
+              !low.includes('sub-task') &&
+              !low.includes('subtask') &&
+              !low.includes('unteraufgabe')
+            );
+          });
+        setSelectedIssueTypes(
+          nonSubTasks.length > 0 ? nonSubTasks : types.map((t) => t.type)
+        );
+      } else {
+        setSelectedIssueTypes([]);
+      }
+    } catch {
+      setErrorMsg('Fehler beim Lesen der CSV-Datei.');
+    }
+  };
+
+  const readFile = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = typeof reader.result === 'string' ? reader.result : '';
+      processCsvText(text, file.name);
+    };
+    reader.readAsText(file, 'UTF-8');
+  };
+
+  useEffect(() => {
+    if (isOpen && initialFile) {
+      readFile(initialFile);
+    } else if (isOpen && !initialFile && !rawText) {
+      setErrorMsg(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, initialFile]);
+
+  const handleDelimiterSwitch = (newDelim: ';' | ',') => {
+    if (!rawText) return;
+    processCsvText(rawText, fileName, newDelim);
+  };
+
+  const distinctIssueTypes = useMemo(
+    () => extractDistinctIssueTypes(rows, mapping.issueType),
+    [rows, mapping.issueType]
+  );
+
+  useEffect(() => {
+    if (distinctIssueTypes.length > 0) {
+      const nonSubTasks = distinctIssueTypes
+        .map((t) => t.type)
+        .filter((t) => {
+          const low = t.toLowerCase();
+          return (
+            !low.includes('sub-task') &&
+            !low.includes('subtask') &&
+            !low.includes('unteraufgabe')
+          );
+        });
+      setSelectedIssueTypes(
+        nonSubTasks.length > 0
+          ? nonSubTasks
+          : distinctIssueTypes.map((t) => t.type)
+      );
+    } else {
+      setSelectedIssueTypes([]);
+    }
+  }, [distinctIssueTypes]);
+
+  const previewBuild = useMemo(() => {
+    if (rows.length === 0 || !mapping.title) {
+      return { total: 0, scheduled: 0, unscheduled: 0, teamsCount: 0 };
+    }
+    const res = buildProjectsFromCsv(
+      rows,
+      mapping,
+      {
+        effortUnit,
+        multiTeamStrategy,
+        allowedIssueTypes:
+          mapping.issueType && selectedIssueTypes.length > 0
+            ? selectedIssueTypes
+            : null
+      },
+      existingTeamCapacities
+    );
+    const scheduled = res.projects.filter(
+      (p) => p.startDate && p.endDate
+    ).length;
+    return {
+      total: res.projects.length,
+      scheduled,
+      unscheduled: res.projects.length - scheduled,
+      teamsCount: res.teams.length
+    };
+  }, [
+    rows,
+    mapping,
+    effortUnit,
+    multiTeamStrategy,
+    selectedIssueTypes,
+    existingTeamCapacities
+  ]);
+
+  const sampleEffortPreview = useMemo(() => {
+    if (!mapping.effort || rows.length === 0) return null;
+    const raw = rows[0][mapping.effort];
+    const num = parseLocaleNumber(raw);
+    const converted = convertEffortToDays(num, effortUnit);
+    return { raw: raw || '0', converted };
+  }, [mapping.effort, rows, effortUnit]);
+
+  const handleConfirmImport = () => {
+    if (!mapping.title) {
+      setErrorMsg('Bitte ordnen Sie mindestens die Spalte „Title / Summary“ zu.');
+      return;
+    }
+    const res = buildProjectsFromCsv(
+      rows,
+      mapping,
+      {
+        effortUnit,
+        multiTeamStrategy,
+        allowedIssueTypes:
+          mapping.issueType && distinctIssueTypes.length > 0
+            ? selectedIssueTypes
+            : null
+      },
+      existingTeamCapacities
+    );
+    if (res.projects.length === 0) {
+      setErrorMsg(
+        'Keine Projekte für den Import übrig (prüfen Sie ggf. den IssueType-Filter).'
+      );
+      return;
+    }
+    onImportComplete({
+      projects: res.projects,
+      teams: res.teams,
+      fileName: fileName || 'Jira-Import.csv'
+    });
+  };
+
+  if (!isOpen) return null;
+
+  const previewRows = rows.slice(0, 5);
+  const reverseMappedHeader = new Map<string, string>();
+  (Object.keys(mapping) as MappingFieldKey[]).forEach((k) => {
+    const col = mapping[k];
+    if (col) reverseMappedHeader.set(col, k);
+  });
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+        {/* Modal Header */}
+        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+              <FileSpreadsheet className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                Jira-Structure-CSV importieren &amp; Spalten zuordnen
+              </h2>
+              <p className="text-xs text-slate-500">
+                {fileName
+                  ? `Geladene Datei: ${fileName} (${rows.length} Zeilen)`
+                  : 'CSV-Datei hochladen oder per Drag-and-Drop ablegen'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Modal Body */}
+        <div className="p-6 overflow-y-auto space-y-6">
+          {/* Dropzone (always accessible to replace file) */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDragging(false);
+              const f = e.dataTransfer.files?.[0];
+              if (f) readFile(f);
+            }}
+            className={`rounded-xl border-2 border-dashed p-5 flex flex-col sm:flex-row items-center justify-between gap-4 transition-colors ${
+              isDragging
+                ? 'border-blue-500 bg-blue-50'
+                : 'border-slate-300 bg-slate-50/60'
+            }`}
+          >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".csv,text/csv"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) readFile(f);
+                e.target.value = '';
+              }}
+            />
+            <div className="flex items-center gap-3">
+              <Upload className="w-5 h-5 text-blue-600 shrink-0" />
+              <div className="text-xs">
+                <p className="font-semibold text-slate-800">
+                  {rows.length > 0
+                    ? 'Andere CSV-Datei auswählen oder hierher ziehen'
+                    : 'Jira-Structure-CSV-Datei hier ablegen'}
+                </p>
+                <p className="text-slate-500">
+                  Unterstützt Semikolon (<code>;</code>) und Komma (<code>,</code>),
+                  UTF-8 &amp; ISO-Datumsformate.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  triggerTextDownload(
+                    generateSampleJiraCsv(),
+                    'jira-structure-beispiel.csv'
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Beispiel-CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+              >
+                Datei wählen
+              </button>
+            </div>
+          </div>
+
+          {errorMsg && (
+            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          {rows.length > 0 && (
+            <>
+              {/* Delimiter & Effort Unit & Multi-Team Options */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                  <label className="block text-xs font-bold text-slate-800 mb-2">
+                    Erkanntes Trennzeichen
+                  </label>
+                  <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => handleDelimiterSwitch(';')}
+                      className={`px-3 py-1 rounded-md font-medium ${
+                        delimiter === ';'
+                          ? 'bg-slate-900 text-white'
+                          : 'text-slate-600'
+                      }`}
+                    >
+                      Semikolon (;)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDelimiterSwitch(',')}
+                      className={`px-3 py-1 rounded-md font-medium ${
+                        delimiter === ','
+                          ? 'bg-slate-900 text-white'
+                          : 'text-slate-600'
+                      }`}
+                    >
+                      Komma (,)
+                    </button>
+                  </div>
+                </div>
+
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                  <label className="block text-xs font-bold text-slate-800 mb-2">
+                    Aufwand-Einheit (Effort)
+                  </label>
+                  <select
+                    value={effortUnit}
+                    onChange={(e) => setEffortUnit(e.target.value as EffortUnit)}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800"
+                  >
+                    <option value="days">Personentage (PT)</option>
+                    <option value="hours">Stunden (÷ 8)</option>
+                    <option value="seconds">Jira Sekunden (÷ 28.800)</option>
+                  </select>
+                  {sampleEffortPreview && (
+                    <p className="mt-1.5 text-[11px] text-slate-500 tabular-nums">
+                      Beispiel Zeile 1: „{sampleEffortPreview.raw}“ →{' '}
+                      <span className="font-semibold text-slate-800">
+                        {sampleEffortPreview.converted} PT
+                      </span>
+                    </p>
+                  )}
+                </div>
+
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                  <label className="block text-xs font-bold text-slate-800 mb-2">
+                    Mehrere Teams in einer Zelle
+                  </label>
+                  <select
+                    value={multiTeamStrategy}
+                    onChange={(e) =>
+                      setMultiTeamStrategy(e.target.value as MultiTeamStrategy)
+                    }
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800"
+                  >
+                    <option value="split">
+                      Aufwand gleichmäßig aufteilen
+                    </option>
+                    <option value="first">
+                      Nur erstes genanntes Team zuordnen
+                    </option>
+                  </select>
+                  <p className="mt-1.5 text-[11px] text-slate-500">
+                    Kann später pro Zeile angepasst werden.
+                  </p>
+                </div>
+              </div>
+
+              {/* Column Mapping Grid */}
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2.5">
+                  Spalten-Zuordnung (Fuzzy-Auto-Mapping)
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                  {TARGET_FIELDS.map((field) => {
+                    const value = mapping[field.key] || '';
+                    return (
+                      <div
+                        key={field.key}
+                        className={`rounded-lg border p-2.5 ${
+                          value
+                            ? 'border-emerald-200 bg-emerald-50/30'
+                            : field.required
+                            ? 'border-red-200 bg-red-50/40'
+                            : 'border-slate-200 bg-white'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="text-xs font-bold text-slate-800">
+                            {field.label}
+                          </span>
+                          {value && (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                          )}
+                        </div>
+                        <select
+                          value={value}
+                          onChange={(e) =>
+                            setMapping((prev) => ({
+                              ...prev,
+                              [field.key]: e.target.value || null
+                            }))
+                          }
+                          className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-blue-500"
+                        >
+                          <option value="">— Nicht zugeordnet —</option>
+                          {headers.map((h) => (
+                            <option key={h} value={h}>
+                              {h}
+                            </option>
+                          ))}
+                        </select>
+                        <p className="mt-1 text-[10px] text-slate-500 truncate">
+                          {field.hint}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* IssueType Filter */}
+              {distinctIssueTypes.length > 0 && (
+                <div className="bg-blue-50/60 border border-blue-200 rounded-xl p-3.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-2">
+                    <div>
+                      <h4 className="text-xs font-bold text-slate-900">
+                        Vorgangstyp-Filter (Doppelzählungen durch Sub-Tasks vermeiden)
+                      </h4>
+                      <p className="text-[11px] text-slate-600">
+                        Wählen Sie, welche Jira-Ebenen importiert werden sollen.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {distinctIssueTypes.map(({ type, count }) => {
+                      const checked = selectedIssueTypes.includes(type);
+                      return (
+                        <label
+                          key={type}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs cursor-pointer select-none ${
+                            checked
+                              ? 'bg-white border-blue-400 text-slate-900 font-semibold'
+                              : 'bg-slate-100 border-slate-200 text-slate-500'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedIssueTypes((prev) => [...prev, type]);
+                              } else {
+                                setSelectedIssueTypes((prev) =>
+                                  prev.filter((t) => t !== type)
+                                );
+                              }
+                            }}
+                            className="rounded border-slate-300 text-blue-600"
+                          />
+                          <span>{type}</span>
+                          <span className="text-[11px] text-slate-400 tabular-nums">
+                            ({count})
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* 5-Row Raw Preview */}
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
+                  Vorschau (erste {previewRows.length} Zeilen der CSV)
+                </h3>
+                <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-slate-100 border-b border-slate-200">
+                        {headers.map((h) => {
+                          const mappedTarget = reverseMappedHeader.get(h);
+                          return (
+                            <th
+                              key={h}
+                              className="py-2 px-3 font-semibold text-slate-700 whitespace-nowrap"
+                            >
+                              <div>{h}</div>
+                              {mappedTarget && (
+                                <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded bg-blue-100 text-blue-800 text-[10px] font-bold">
+                                  → {mappedTarget}
+                                </span>
+                              )}
+                            </th>
+                          );
+                        })}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {previewRows.map((row, rIdx) => (
+                        <tr key={rIdx} className="hover:bg-slate-50">
+                          {headers.map((h) => (
+                            <td
+                              key={h}
+                              className="py-2 px-3 text-slate-600 whitespace-nowrap max-w-[220px] truncate"
+                            >
+                              {row[h] || '—'}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Modal Footer */}
+        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="text-xs text-slate-600 tabular-nums">
+            {rows.length > 0 ? (
+              <span>
+                Import-Ergebnis:{' '}
+                <strong className="text-slate-900">{previewBuild.total}</strong>{' '}
+                Projekte ({previewBuild.scheduled} eingeplant,{' '}
+                {previewBuild.unscheduled} Backlog) ·{' '}
+                <strong className="text-slate-900">
+                  {previewBuild.teamsCount}
+                </strong>{' '}
+                Teams erkannt
+              </span>
+            ) : (
+              'Wählen Sie eine CSV-Datei aus, um das Spalten-Mapping zu starten.'
+            )}
+          </div>
+          <div className="flex items-center gap-2.5 self-end sm:self-auto">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
+            >
+              Abbrechen
+            </button>
+            <button
+              type="button"
+              disabled={rows.length === 0 || !mapping.title}
+              onClick={handleConfirmImport}
+              className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-sm"
+            >
+              {previewBuild.total > 0
+                ? `${previewBuild.total} Projekte importieren`
+                : 'Importieren'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

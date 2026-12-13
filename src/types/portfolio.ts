@@ -1,0 +1,165 @@
+export type PortfolioLayer =
+  | 'Mandatory/Compliance'
+  | 'Grow'
+  | 'Transform'
+  | 'TechDebt';
+
+export type EffortUnit = 'days' | 'hours' | 'seconds';
+
+export type MultiTeamStrategy = 'split' | 'first';
+
+export type ScenarioView = 'simulated' | 'original';
+
+export type ProjectStatus = 'active' | 'paused';
+
+export interface Project {
+  id: string;
+  key: string;
+  title: string;
+  issueType?: string;
+  layer: PortfolioLayer;
+  teams: string[];
+  multiTeamMode: 'split' | 'single';
+  pinnedTeam?: string;
+  originalStartDate: string | null;
+  originalEndDate: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  effortDays: number;
+  score: number | null;
+  dependencies: string[];
+  originalStatus: ProjectStatus;
+  status: ProjectStatus;
+  shiftMonths: number;
+  wasUnscheduled: boolean;
+}
+
+export interface TeamCapacity {
+  teamName: string;
+  grossCapacityPerMonth: number;
+  runCompliancePct: number;
+  techDebtPct: number;
+}
+
+export type MappingFieldKey =
+  | 'key'
+  | 'title'
+  | 'issueType'
+  | 'layer'
+  | 'team'
+  | 'startDate'
+  | 'endDate'
+  | 'effort'
+  | 'score'
+  | 'dependencies';
+
+export type ColumnMapping = Record<MappingFieldKey, string | null>;
+
+export interface MonthBucket {
+  key: string; // YYYY-MM
+  label: string; // e.g. "Jan 27"
+  shortLabel: string; // e.g. "Jan"
+  year: number;
+  month: number; // 1..12
+  startIso: string; // YYYY-MM-DD
+  endIso: string; // YYYY-MM-DD
+}
+
+export interface MonthlyCapacityPoint {
+  monthKey: string;
+  label: string;
+  shortLabel: string;
+  year: number;
+  month: number;
+  'Mandatory/Compliance': number;
+  Grow: number;
+  Transform: number;
+  TechDebt: number;
+  totalDemand: number;
+  netCapacity: number;
+  utilizationPct: number;
+  isOverloaded: boolean;
+  overloadDelta: number;
+  originalTotalDemand?: number;
+}
+
+export interface DependencyConflict {
+  blockerKey: string;
+  reason: string;
+  severity: 'error' | 'warning';
+}
+
+export interface PortfolioKpis {
+  overloadedMonthsCount: number;
+  originalOverloadedMonthsCount: number;
+  maxUtilizationPct: number;
+  freeQuarterCapacityPt: number;
+  originalFreeQuarterCapacityPt: number;
+  quarterLabel: string;
+  quarterRangeText: string;
+  pausedProjectsCount: number;
+  freedEffortPt: number;
+  modifiedProjectsCount: number;
+  totalConflictsCount: number;
+}
+
+export interface PersistedState {
+  version: number;
+  datasetName: string;
+  isDemo: boolean;
+  horizonMonths: 12 | 15 | 18;
+  projects: Project[];
+  teamCapacities: TeamCapacity[];
+}
+
+export const PORTFOLIO_LAYERS: PortfolioLayer[] = [
+  'Mandatory/Compliance',
+  'Grow',
+  'Transform',
+  'TechDebt'
+];
+
+export const LAYER_CONFIG: Record<
+  PortfolioLayer,
+  {
+    label: string;
+    shortLabel: string;
+    color: string;
+    bgClass: string;
+    textClass: string;
+    borderClass: string;
+  }
+> = {
+  'Mandatory/Compliance': {
+    label: 'Mandatory / Compliance',
+    shortLabel: 'Compliance',
+    color: '#334155',
+    bgClass: 'bg-slate-100',
+    textClass: 'text-slate-800',
+    borderClass: 'border-slate-300'
+  },
+  Grow: {
+    label: 'Grow',
+    shortLabel: 'Grow',
+    color: '#2563eb',
+    bgClass: 'bg-blue-50',
+    textClass: 'text-blue-700',
+    borderClass: 'border-blue-200'
+  },
+  Transform: {
+    label: 'Transform',
+    shortLabel: 'Transform',
+    color: '#7c3aed',
+    bgClass: 'bg-violet-50',
+    textClass: 'text-violet-700',
+    borderClass: 'border-violet-200'
+  },
+  TechDebt: {
+    label: 'TechDebt',
+    shortLabel: 'TechDebt',
+    color: '#0d9488',
+    bgClass: 'bg-teal-50',
+    textClass: 'text-teal-700',
+    borderClass: 'border-teal-200'
+  }
+};
