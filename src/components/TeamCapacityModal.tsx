@@ -1,5 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Sliders, Trash2, UserPlus, Users, X } from 'lucide-react';
+import {
+  AlertCircle,
+  Plus,
+  Sliders,
+  Trash2,
+  UserPlus,
+  Users,
+  X
+} from 'lucide-react';
 import { PersonCapacity, TeamCapacity } from '../types/portfolio';
 import {
   getNetCapacity,
@@ -7,17 +15,23 @@ import {
   round1
 } from '../utils/capacityEngine';
 
+interface TeamDraftItem extends TeamCapacity {
+  keyId: string;
+  originalTeamName: string | null;
+}
+
 interface TeamCapacityModalProps {
   isOpen: boolean;
   teams: TeamCapacity[];
   people: PersonCapacity[];
-  referencedTeamNames: string[];
+  projectCountByTeam: Record<string, number>;
   assignedPersonIds: string[];
   initialTab?: 'people' | 'teams';
   onClose: () => void;
   onSave: (
     updatedTeams: TeamCapacity[],
-    updatedPeople: PersonCapacity[]
+    updatedPeople: PersonCapacity[],
+    teamRenames: Record<string, string>
   ) => void;
 }
 
@@ -45,18 +59,19 @@ export const TeamCapacityModal: React.FC<TeamCapacityModalProps> = ({
   isOpen,
   teams,
   people,
-  referencedTeamNames,
+  projectCountByTeam,
   assignedPersonIds,
   initialTab = 'people',
   onClose,
   onSave
 }) => {
   const [activeTab, setActiveTab] = useState<'people' | 'teams'>(initialTab);
-  const [draftTeams, setDraftTeams] = useState<TeamCapacity[]>([]);
+  const [draftTeams, setDraftTeams] = useState<TeamDraftItem[]>([]);
   const [draftPeople, setDraftPeople] = useState<PersonCapacity[]>([]);
   const [skillsTextMap, setSkillsTextMap] = useState<Record<string, string>>(
     {}
   );
+  const [validationError, setValidationError] = useState<string | null>(null);
 
   // Add Team inputs
   const [newTeamName, setNewTeamName] = useState('');
@@ -70,7 +85,11 @@ export const TeamCapacityModal: React.FC<TeamCapacityModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setActiveTab(initialTab);
-      const copiedTeams = teams.map((t) => ({ ...t }));
+      const copiedTeams: TeamDraftItem[] = teams.map((t, idx) => ({
+        ...t,
+        keyId: `team-${idx}-${t.teamName}`,
+        originalTeamName: t.teamName
+      }));
       const copiedPeople = people.map((p) => ({
         ...p,
         skills: [...p.skills]
@@ -83,6 +102,7 @@ export const TeamCapacityModal: React.FC<TeamCapacityModalProps> = ({
         sMap[p.id] = p.skills.join(', ');
       });
       setSkillsTextMap(sMap);
+      setValidationError(null);
 
       setNewTeamName('');
       setNewPersonName('');
@@ -94,10 +114,30 @@ export const TeamCapacityModal: React.FC<TeamCapacityModalProps> = ({
 
   if (!isOpen) return null;
 
-  const updateTeam = (idx: number, patch: Partial<TeamCapacity>) => {
+  const updateTeam = (keyId: string, patch: Partial<TeamDraftItem>) => {
+    setValidationError(null);
     setDraftTeams((prev) =>
-      prev.map((item, i) => (i === idx ? { ...item, ...patch } : item))
+      prev.map((item) => (item.keyId === keyId ? { ...item, ...patch } : item))
     );
+  };
+
+  const handleRenameTeam = (keyId: string, oldName: string, newName: string) => {
+    setValidationError(null);
+    setDraftTeams((prev) =>
+      prev.map((item) =>
+        item.keyId === keyId ? { ...item, teamName: newName } : item
+      )
+    );
+    if (oldName !== newName) {
+      setDraftPeople((prev) =>
+        prev.map((p) =>
+          p.teamName === oldName ? { ...p, teamName: newName } : p
+        )
+      );
+      if (newPersonTeam === oldName) {
+        setNewPersonTeam(newName);
+      }
+    }
   };
 
   const handleAddTeam = () => {
@@ -106,11 +146,16 @@ export const TeamCapacityModal: React.FC<TeamCapacityModalProps> = ({
     if (
       draftTeams.some((t) => t.teamName.toLowerCase() === trimmed.toLowerCase())
     ) {
+      setValidationError(`Das Team „${trimmed}“ existiert bereits.`);
       return;
     }
+    setValidationError(null);
+    const keyId = `team-new-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     setDraftTeams((prev) => [
       ...prev,
       {
+        keyId,
+        originalTeamName: null,
         teamName: trimmed,
         grossCapacityPerMonth: 60,
         runCompliancePct: 25,
@@ -123,8 +168,9 @@ export const TeamCapacityModal: React.FC<TeamCapacityModalProps> = ({
     setNewTeamName('');
   };
 
-  const handleDeleteTeam = (idx: number) => {
-    setDraftTeams((prev) => prev.filter((_, i) => i !== idx));
+  const handleDeleteTeam = (keyId: string) => {
+    setValidationError(null);
+    setDraftTeams((prev) => prev.filter((t) => t.keyId !== keyId));
   };
 
   const updatePerson = (id: string, patch: Partial<PersonCapacity>) => {
@@ -175,6 +221,8 @@ export const TeamCapacityModal: React.FC<TeamCapacityModalProps> = ({
       setDraftTeams((prev) => [
         ...prev,
         {
+          keyId: `team-auto-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          originalTeamName: null,
           teamName,
           grossCapacityPerMonth: newPersonGross,
           runCompliancePct: 25,
@@ -192,22 +240,61 @@ export const TeamCapacityModal: React.FC<TeamCapacityModalProps> = ({
   };
 
   const handleSaveAll = () => {
+    const seenNames = new Set<string>();
+    const teamRenames: Record<string, string> = {};
+
+    for (const t of draftTeams) {
+      const trimmed = t.teamName.trim();
+      if (!trimmed) {
+        setValidationError('Team-Namen dürfen nicht leer sein.');
+        setActiveTab('teams');
+        return;
+      }
+      const low = trimmed.toLowerCase();
+      if (seenNames.has(low)) {
+        setValidationError(`Doppelter Team-Name: „${trimmed}“`);
+        setActiveTab('teams');
+        return;
+      }
+      seenNames.add(low);
+      if (t.originalTeamName && t.originalTeamName !== trimmed) {
+        teamRenames[t.originalTeamName] = trimmed;
+      }
+    }
+
+    const syncedPeople: PersonCapacity[] = draftPeople.map((p) => ({
+      ...p,
+      name: p.name.trim() || 'Unbenannt',
+      teamName: p.teamName.trim() || 'Allgemein'
+    }));
+
     // Sync team grossCapacityPerMonth when a team has members so stored team baselines stay accurate
-    const teamNamesSet = new Set(draftTeams.map((t) => t.teamName));
-    const syncedTeams = draftTeams.map((team) => {
-      const members = draftPeople.filter((p) => p.teamName === team.teamName);
-      if (members.length === 0) return team;
+    const teamNamesSet = new Set<string>();
+    const syncedTeams: TeamCapacity[] = draftTeams.map((team) => {
+      const trimmedName = team.teamName.trim();
+      teamNamesSet.add(trimmedName);
+      const members = syncedPeople.filter((p) => p.teamName === trimmedName);
+      if (members.length === 0) {
+        return {
+          teamName: trimmedName,
+          grossCapacityPerMonth: team.grossCapacityPerMonth,
+          runCompliancePct: team.runCompliancePct,
+          techDebtPct: team.techDebtPct
+        };
+      }
       const grossSum = round1(
         members.reduce((s, p) => s + p.grossCapacityPerMonth, 0)
       );
       return {
-        ...team,
-        grossCapacityPerMonth: grossSum
+        teamName: trimmedName,
+        grossCapacityPerMonth: grossSum,
+        runCompliancePct: team.runCompliancePct,
+        techDebtPct: team.techDebtPct
       };
     });
 
-    // Also ensure any person's teamName exists in syncedTeams
-    draftPeople.forEach((p) => {
+    // Ensure any person's teamName exists in syncedTeams
+    syncedPeople.forEach((p) => {
       if (!teamNamesSet.has(p.teamName)) {
         teamNamesSet.add(p.teamName);
         syncedTeams.push({
@@ -219,13 +306,10 @@ export const TeamCapacityModal: React.FC<TeamCapacityModalProps> = ({
       }
     });
 
-    onSave(syncedTeams, draftPeople);
+    onSave(syncedTeams, syncedPeople, teamRenames);
     onClose();
   };
 
-  const referencedTeamSet = new Set(
-    referencedTeamNames.map((n) => n.toLowerCase())
-  );
   const assignedPersonSet = new Set(assignedPersonIds);
 
   const availableTeamNames = Array.from(
@@ -233,7 +317,7 @@ export const TeamCapacityModal: React.FC<TeamCapacityModalProps> = ({
       ...draftTeams.map((t) => t.teamName),
       ...draftPeople.map((p) => p.teamName)
     ])
-  ).filter(Boolean);
+  ).filter((name) => name.trim().length > 0);
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
@@ -294,6 +378,13 @@ export const TeamCapacityModal: React.FC<TeamCapacityModalProps> = ({
 
         {/* Body */}
         <div className="p-6 overflow-y-auto space-y-4">
+          {validationError && (
+            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{validationError}</span>
+            </div>
+          )}
+
           {activeTab === 'people' ? (
             <>
               <div className="overflow-x-auto border border-slate-200 rounded-xl">
@@ -537,7 +628,9 @@ export const TeamCapacityModal: React.FC<TeamCapacityModalProps> = ({
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                      <th className="py-2.5 px-4">Team / Engpass-Rolle</th>
+                      <th className="py-2.5 px-4 min-w-[230px]">
+                        Team / Engpass-Rolle
+                      </th>
                       <th className="py-2.5 px-3 w-32">Brutto (PT/Mon.)</th>
                       <th className="py-2.5 px-3 w-32">
                         Run &amp; Compliance %
@@ -550,11 +643,14 @@ export const TeamCapacityModal: React.FC<TeamCapacityModalProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {draftTeams.map((team, idx) => {
+                    {draftTeams.map((team) => {
                       const members = draftPeople.filter(
                         (p) => p.teamName === team.teamName
                       );
                       const hasMembers = members.length > 0;
+                      const projectCount = team.originalTeamName
+                        ? projectCountByTeam[team.originalTeamName] || 0
+                        : 0;
                       const derivedGross = round1(
                         members.reduce((s, p) => s + p.grossCapacityPerMonth, 0)
                       );
@@ -570,20 +666,43 @@ export const TeamCapacityModal: React.FC<TeamCapacityModalProps> = ({
                           ? Math.round((1 - net / displayGross) * 100)
                           : 0
                         : Math.min(100, team.runCompliancePct + team.techDebtPct);
-                      const isReferenced =
-                        hasMembers ||
-                        referencedTeamSet.has(team.teamName.toLowerCase());
+                      const isLocked = hasMembers || projectCount > 0;
+
+                      const deleteTitle =
+                        hasMembers && projectCount > 0
+                          ? 'Team hat noch zugeordnete Personen und Projekte'
+                          : hasMembers
+                          ? 'Team hat noch zugeordnete Personen (erst im Tab „Personen“ umhängen oder entfernen)'
+                          : projectCount > 0
+                          ? 'Team wird noch von Projekten verwendet (Projekte erst umhängen oder Team umbenennen)'
+                          : 'Team entfernen';
 
                       return (
                         <tr
-                          key={team.teamName}
+                          key={team.keyId}
                           className="hover:bg-slate-50/60"
                         >
                           <td className="py-3 px-4">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-semibold text-slate-900">
-                                {team.teamName}
-                              </span>
+                            <input
+                              type="text"
+                              value={team.teamName}
+                              onChange={(e) =>
+                                handleRenameTeam(
+                                  team.keyId,
+                                  team.teamName,
+                                  e.target.value
+                                )
+                              }
+                              className="w-full max-w-[260px] px-2.5 py-1 rounded-lg border border-slate-300 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-500"
+                              title="Team-Namen bearbeiten (aktualisiert zugeordnete Projekte & Personen beim Speichern)"
+                            />
+                            <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                              {projectCount > 0 && (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-medium">
+                                  {projectCount}{' '}
+                                  {projectCount === 1 ? 'Projekt' : 'Projekte'}
+                                </span>
+                              )}
                               {hasMembers && (
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-semibold">
                                   Aus {members.length}{' '}
@@ -633,7 +752,7 @@ export const TeamCapacityModal: React.FC<TeamCapacityModalProps> = ({
                               disabled={hasMembers}
                               value={displayGross}
                               onChange={(e) =>
-                                updateTeam(idx, {
+                                updateTeam(team.keyId, {
                                   grossCapacityPerMonth: Math.max(
                                     0,
                                     Number(e.target.value) || 0
@@ -665,7 +784,7 @@ export const TeamCapacityModal: React.FC<TeamCapacityModalProps> = ({
                                 step={5}
                                 value={team.runCompliancePct}
                                 onChange={(e) =>
-                                  updateTeam(idx, {
+                                  updateTeam(team.keyId, {
                                     runCompliancePct: Math.min(
                                       100,
                                       Math.max(0, Number(e.target.value) || 0)
@@ -689,7 +808,7 @@ export const TeamCapacityModal: React.FC<TeamCapacityModalProps> = ({
                                 step={5}
                                 value={team.techDebtPct}
                                 onChange={(e) =>
-                                  updateTeam(idx, {
+                                  updateTeam(team.keyId, {
                                     techDebtPct: Math.min(
                                       100,
                                       Math.max(0, Number(e.target.value) || 0)
@@ -714,18 +833,14 @@ export const TeamCapacityModal: React.FC<TeamCapacityModalProps> = ({
                           <td className="py-3 px-3 text-right">
                             <button
                               type="button"
-                              disabled={isReferenced}
-                              onClick={() => handleDeleteTeam(idx)}
+                              disabled={isLocked}
+                              onClick={() => handleDeleteTeam(team.keyId)}
                               className={`p-1.5 rounded-lg ${
-                                isReferenced
+                                isLocked
                                   ? 'text-slate-300 cursor-not-allowed'
                                   : 'text-slate-400 hover:text-red-600 hover:bg-red-50'
                               }`}
-                              title={
-                                isReferenced
-                                  ? 'Team wird noch von Projekten oder Personen verwendet'
-                                  : 'Team entfernen'
-                              }
+                              title={deleteTitle}
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>

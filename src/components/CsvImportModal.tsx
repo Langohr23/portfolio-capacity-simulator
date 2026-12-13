@@ -30,6 +30,7 @@ import { triggerTextDownload } from '../utils/csvExporter';
 interface CsvImportModalProps {
   isOpen: boolean;
   initialFile: File | null;
+  isDemo: boolean;
   existingTeamCapacities: TeamCapacity[];
   existingPeople: PersonCapacity[];
   onClose: () => void;
@@ -104,6 +105,7 @@ const TARGET_FIELDS: Array<{
 export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   isOpen,
   initialFile,
+  isDemo,
   existingTeamCapacities,
   existingPeople,
   onClose,
@@ -133,6 +135,8 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   const [multiTeamStrategy, setMultiTeamStrategy] =
     useState<MultiTeamStrategy>('split');
   const [selectedIssueTypes, setSelectedIssueTypes] = useState<string[]>([]);
+  const [keepUnreferencedExisting, setKeepUnreferencedExisting] =
+    useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const processCsvText = (
@@ -206,6 +210,9 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   };
 
   useEffect(() => {
+    if (isOpen) {
+      setKeepUnreferencedExisting(false);
+    }
     if (isOpen && initialFile) {
       readFile(initialFile);
     } else if (isOpen && !initialFile && !rawText) {
@@ -246,6 +253,15 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     }
   }, [distinctIssueTypes]);
 
+  const effectiveExistingTeams = useMemo(
+    () => (isDemo ? [] : existingTeamCapacities),
+    [isDemo, existingTeamCapacities]
+  );
+  const effectiveExistingPeople = useMemo(
+    () => (isDemo ? [] : existingPeople),
+    [isDemo, existingPeople]
+  );
+
   const previewBuild = useMemo(() => {
     if (rows.length === 0 || !mapping.title) {
       return { total: 0, scheduled: 0, unscheduled: 0, teamsCount: 0, peopleCount: 0 };
@@ -259,10 +275,11 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
         allowedIssueTypes:
           mapping.issueType && selectedIssueTypes.length > 0
             ? selectedIssueTypes
-            : null
+            : null,
+        keepUnreferencedExisting: !isDemo && keepUnreferencedExisting
       },
-      existingTeamCapacities,
-      existingPeople
+      effectiveExistingTeams,
+      effectiveExistingPeople
     );
     const scheduled = res.projects.filter(
       (p) => p.startDate && p.endDate
@@ -280,8 +297,10 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     effortUnit,
     multiTeamStrategy,
     selectedIssueTypes,
-    existingTeamCapacities,
-    existingPeople
+    isDemo,
+    keepUnreferencedExisting,
+    effectiveExistingTeams,
+    effectiveExistingPeople
   ]);
 
   const sampleEffortPreview = useMemo(() => {
@@ -306,10 +325,11 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
         allowedIssueTypes:
           mapping.issueType && distinctIssueTypes.length > 0
             ? selectedIssueTypes
-            : null
+            : null,
+        keepUnreferencedExisting: !isDemo && keepUnreferencedExisting
       },
-      existingTeamCapacities,
-      existingPeople
+      effectiveExistingTeams,
+      effectiveExistingPeople
     );
     if (res.projects.length === 0) {
       setErrorMsg(
@@ -520,6 +540,24 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                   </p>
                 </div>
               </div>
+
+              {!isDemo &&
+                (existingTeamCapacities.length > 0 ||
+                  existingPeople.length > 0) && (
+                  <label className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-700 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={keepUnreferencedExisting}
+                      onChange={(e) =>
+                        setKeepUnreferencedExisting(e.target.checked)
+                      }
+                      className="rounded border-slate-300 text-blue-600"
+                    />
+                    <span>
+                      Nicht in dieser CSV enthaltene Teams &amp; Personen behalten
+                    </span>
+                  </label>
+                )}
 
               {/* Column Mapping Grid */}
               <div>

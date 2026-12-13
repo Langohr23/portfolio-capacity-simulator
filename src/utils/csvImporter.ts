@@ -439,6 +439,7 @@ export interface BuildProjectsOptions {
   effortUnit: EffortUnit;
   multiTeamStrategy: MultiTeamStrategy;
   allowedIssueTypes: string[] | null;
+  keepUnreferencedExisting?: boolean;
 }
 
 function slugifyPersonId(name: string, index: number): string {
@@ -464,13 +465,14 @@ export function buildProjectsFromCsv(
   const existingMap = new Map(
     existingCapacities.map((t) => [t.teamName.toLowerCase(), t])
   );
-  const peopleByName = new Map<string, PersonCapacity>();
+  const existingPeopleMap = new Map<string, PersonCapacity>();
   const usedPersonIds = new Set<string>();
   existingPeople.forEach((p) => {
-    peopleByName.set(p.name.toLowerCase(), { ...p });
+    existingPeopleMap.set(p.name.toLowerCase(), { ...p, skills: [...p.skills] });
     usedPersonIds.add(p.id);
   });
 
+  const peopleByName = new Map<string, PersonCapacity>();
   const discoveredTeamNames = new Set<string>();
   const projects: Project[] = [];
 
@@ -568,22 +570,34 @@ export function buildProjectsFromCsv(
         const low = aName.toLowerCase();
         let person = peopleByName.get(low);
         if (!person) {
-          let candidateId = slugifyPersonId(aName, peopleByName.size + 1);
-          let suffix = 2;
-          while (usedPersonIds.has(candidateId)) {
-            candidateId = `${slugifyPersonId(aName, peopleByName.size + 1)}-${suffix}`;
-            suffix += 1;
+          const existing = existingPeopleMap.get(low);
+          if (existing) {
+            const targetTeam = discoveredTeamNames.has(existing.teamName)
+              ? existing.teamName
+              : teams[0] || existing.teamName || 'Allgemein';
+            person = {
+              ...existing,
+              teamName: targetTeam,
+              skills: [...existing.skills]
+            };
+          } else {
+            let candidateId = slugifyPersonId(aName, peopleByName.size + 1);
+            let suffix = 2;
+            while (usedPersonIds.has(candidateId)) {
+              candidateId = `${slugifyPersonId(aName, peopleByName.size + 1)}-${suffix}`;
+              suffix += 1;
+            }
+            usedPersonIds.add(candidateId);
+            person = {
+              id: candidateId,
+              name: aName,
+              teamName: teams[0] || 'Allgemein',
+              skills: [],
+              grossCapacityPerMonth: 20,
+              runCompliancePct: 25,
+              techDebtPct: 15
+            };
           }
-          usedPersonIds.add(candidateId);
-          person = {
-            id: candidateId,
-            name: aName,
-            teamName: teams[0] || 'Allgemein',
-            skills: [],
-            grossCapacityPerMonth: 20,
-            runCompliancePct: 25,
-            techDebtPct: 15
-          };
           peopleByName.set(low, person);
         }
         assignedIds.push(person.id);
@@ -627,7 +641,10 @@ export function buildProjectsFromCsv(
     });
   });
 
-  // Ensure discovered teams + preserve any custom existing teams
+  // Ensure discovered teams + preserve existing teams/people only when matching or explicitly kept
+  const discoveredTeamSetLower = new Set<string>();
+  discoveredTeamNames.forEach((name) => discoveredTeamSetLower.add(name.toLowerCase()));
+
   const mergedTeamsMap = new Map<string, TeamCapacity>();
   discoveredTeamNames.forEach((name) => {
     const existing = existingMap.get(name.toLowerCase());
@@ -643,11 +660,42 @@ export function buildProjectsFromCsv(
     }
   });
 
-  existingCapacities.forEach((cap) => {
-    if (!mergedTeamsMap.has(cap.teamName.toLowerCase())) {
-      mergedTeamsMap.set(cap.teamName.toLowerCase(), cap);
+  // Keep existing people whose team is present in this CSV (e.g. re-importing updated CSV without Assignee column)
+  existingPeople.forEach((p) => {
+    const lowName = p.name.toLowerCase();
+    if (
+      !peopleByName.has(lowName) &&
+      discoveredTeamSetLower.has(p.teamName.toLowerCase())
+    ) {
+      peopleByName.set(lowName, { ...p, skills: [...p.skills] });
     }
   });
+
+  if (options.keepUnreferencedExisting) {
+    existingCapacities.forEach((cap) => {
+      if (!mergedTeamsMap.has(cap.teamName.toLowerCase())) {
+        mergedTeamsMap.set(cap.teamName.toLowerCase(), cap);
+      }
+    });
+    existingPeople.forEach((p) => {
+      const lowName = p.name.toLowerCase();
+      if (!peopleByName.has(lowName)) {
+        peopleByName.set(lowName, { ...p, skills: [...p.skills] });
+        if (!mergedTeamsMap.has(p.teamName.toLowerCase())) {
+          const existingCap = existingMap.get(p.teamName.toLowerCase());
+          mergedTeamsMap.set(
+            p.teamName.toLowerCase(),
+            existingCap ?? {
+              teamName: p.teamName,
+              grossCapacityPerMonth: p.grossCapacityPerMonth,
+              runCompliancePct: p.runCompliancePct,
+              techDebtPct: p.techDebtPct
+            }
+          );
+        }
+      }
+    });
+  }
 
   return {
     projects,

@@ -276,19 +276,28 @@ export function App() {
   const handleSaveProjectAssignments = (
     projectId: string,
     assignments: ProjectAssignment[],
-    updatedEffortDays?: number
+    updatedEffortDays?: number,
+    updatedTeams?: string[]
   ) => {
     setProjects((prev) =>
-      prev.map((p) =>
-        p.id === projectId
-          ? {
-              ...p,
-              assignments: assignments.map((a) => ({ ...a })),
-              effortDays:
-                updatedEffortDays !== undefined ? updatedEffortDays : p.effortDays
-            }
-          : p
-      )
+      prev.map((p) => {
+        if (p.id !== projectId) return p;
+        const nextTeams =
+          updatedTeams && updatedTeams.length > 0 ? updatedTeams : p.teams;
+        const keepPin =
+          p.pinnedTeam && nextTeams.includes(p.pinnedTeam)
+            ? p.pinnedTeam
+            : undefined;
+        return {
+          ...p,
+          teams: nextTeams,
+          multiTeamMode: keepPin ? p.multiTeamMode : 'split',
+          pinnedTeam: keepPin,
+          assignments: assignments.map((a) => ({ ...a })),
+          effortDays:
+            updatedEffortDays !== undefined ? updatedEffortDays : p.effortDays
+        };
+      })
     );
   };
 
@@ -316,10 +325,45 @@ export function App() {
 
   const handleSaveCapacities = (
     updatedTeams: TeamCapacity[],
-    updatedPeople: PersonCapacity[]
+    updatedPeople: PersonCapacity[],
+    teamRenames: Record<string, string>
   ) => {
     setTeamCapacities(updatedTeams);
     setPeople(updatedPeople);
+
+    if (Object.keys(teamRenames).length > 0) {
+      setProjects((prev) =>
+        prev.map((p) => {
+          const nextTeams: string[] = [];
+          p.teams.forEach((t) => {
+            const renamed = teamRenames[t] ?? t;
+            if (!nextTeams.includes(renamed)) {
+              nextTeams.push(renamed);
+            }
+          });
+          const nextPinned = p.pinnedTeam
+            ? teamRenames[p.pinnedTeam] ?? p.pinnedTeam
+            : undefined;
+          return {
+            ...p,
+            teams: nextTeams,
+            pinnedTeam: nextPinned
+          };
+        })
+      );
+    }
+
+    if (selectedTeam !== 'ALL') {
+      const renamedSelected = teamRenames[selectedTeam] ?? selectedTeam;
+      if (updatedTeams.some((t) => t.teamName === renamedSelected)) {
+        if (renamedSelected !== selectedTeam) {
+          setSelectedTeam(renamedSelected);
+        }
+      } else {
+        setSelectedTeam('ALL');
+      }
+    }
+
     if (
       selectedPersonId !== 'ALL' &&
       selectedPersonId !== 'UNASSIGNED' &&
@@ -554,12 +598,15 @@ export function App() {
     }).length;
   }, [projects, selectedLayer, selectedTeam, scenarioView]);
 
-  const referencedTeamNames = useMemo(() => {
-    const set = new Set<string>();
-    projects.forEach((p) => p.teams.forEach((t) => set.add(t)));
-    people.forEach((p) => set.add(p.teamName));
-    return Array.from(set);
-  }, [projects, people]);
+  const projectCountByTeam = useMemo(() => {
+    const counts: Record<string, number> = {};
+    projects.forEach((p) => {
+      p.teams.forEach((t) => {
+        counts[t] = (counts[t] || 0) + 1;
+      });
+    });
+    return counts;
+  }, [projects]);
 
   const assignedPersonIds = useMemo(() => {
     const set = new Set<string>();
@@ -684,6 +731,7 @@ export function App() {
       <CsvImportModal
         isOpen={csvModalOpen}
         initialFile={pendingCsvFile}
+        isDemo={isDemo}
         existingTeamCapacities={teamCapacities}
         existingPeople={people}
         onClose={() => {
@@ -697,7 +745,7 @@ export function App() {
         isOpen={teamModalOpen}
         teams={teamCapacities}
         people={people}
-        referencedTeamNames={referencedTeamNames}
+        projectCountByTeam={projectCountByTeam}
         assignedPersonIds={assignedPersonIds}
         initialTab={capacityModalTab}
         onClose={() => setTeamModalOpen(false)}
