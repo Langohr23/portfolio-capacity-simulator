@@ -16,7 +16,17 @@ export function loadPersistedState(): PersistedState | null {
     ) {
       return null;
     }
-    return parsed;
+    return {
+      ...parsed,
+      people: Array.isArray(parsed.people) ? parsed.people : [],
+      projects: parsed.projects.map((p) => ({
+        ...p,
+        originalAssignments: Array.isArray(p.originalAssignments)
+          ? p.originalAssignments
+          : [],
+        assignments: Array.isArray(p.assignments) ? p.assignments : []
+      }))
+    };
   } catch {
     return null;
   }

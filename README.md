@@ -9,9 +9,10 @@ Reine Frontend-Web-Applikation für die lokale IT-Portfolio-Kapazitätsplanung a
   - 5-Zeilen-Vorschau und automatisches Fuzzy-Spalten-Mapping (`Key`, `Title` inkl. Einrückungs-Bereinigung, `IssueType`, `Layer`, `Team`, `StartDate`, `EndDate`, `Effort`, `Score`, `Dependencies`) mit manueller Korrektur.
   - `IssueType`-Filter gegen Doppelzählungen durch Sub-Tasks sowie Einheiten-Umrechnung (`Personentage (PT)`, `Stunden ÷ 8`, `Jira Sekunden ÷ 28.800`).
   - Integriertes **Beispiel-Portfolio** (15 IT- & Security-Projekte) sowie Download einer Beispiel-CSV.
-- **Kapazitäts-Konfiguration & Berechnung**
-  - Automatische Team-Erkennung und manuelle Ergänzung weiterer Teams/Engpass-Rollen.
-  - Konfigurierbare Brutto-Kapazität (PT/Monat) sowie prozentuale Abzüge für **Run & Compliance** (Standard: 25 %) und **Technical Debt** (Standard: 15 %).
+- **Kapazitäts-Konfiguration & Personenplanung**
+  - Planung auf **Personen- und Teamebene**: Einzelpersonen mit individueller Monats-Kapazität (Brutto-PT, Run & Compliance %, TechDebt %) und Spezialthemen/Skills pflegen; Team-Kapazitäten berechnen sich automatisch aus den zugeordneten Personen.
+  - Multi-Personen-Zuweisung pro Projekt mit individuellen PT-Anteilen (auch teamübergreifend) sowie CSV-Import von `Bearbeiter`/`Assignee`-Spalten.
+  - Monatliche **Personen-Auslastungs-Heatmap** zum sofortigen Erkennen von Spezialisten-Engpässen (`> 100 %`).
   - Lineare Verteilung des Aufwands aktiver Projekte auf überlappende Monate (12, 15 oder 18 Monate Horizont); ungeplante Themen landen im **Unscheduled / Backlog** und lassen sich per Klick einplanen.
 - **Interaktives Dashboard & Export**
   - Filter nach Team/Rolle und Portfolio-Layer, Szenario-Vergleich (**Original CSV-Stand** vs. **Simuliertes Szenario**) und KPI-Karten.

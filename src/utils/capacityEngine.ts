@@ -3,9 +3,13 @@ import {
   MonthBucket,
   MonthlyCapacityPoint,
   PORTFOLIO_LAYERS,
+  PersonCapacity,
+  PersonLoadSummary,
+  PersonMonthLoad,
   PortfolioKpis,
   PortfolioLayer,
   Project,
+  ProjectAssignment,
   ScenarioView,
   TeamCapacity
 } from '../types/portfolio';
@@ -27,6 +31,28 @@ export function getNetCapacity(team: TeamCapacity): number {
   return Math.max(0, round1(team.grossCapacityPerMonth * (1 - combinedDeduction / 100)));
 }
 
+export function getPersonNetCapacity(person: PersonCapacity): number {
+  const combinedDeduction = Math.min(
+    100,
+    Math.max(0, person.runCompliancePct + person.techDebtPct)
+  );
+  return Math.max(
+    0,
+    round1(person.grossCapacityPerMonth * (1 - combinedDeduction / 100))
+  );
+}
+
+export function getEffectiveTeamNetCapacity(
+  team: TeamCapacity,
+  people: PersonCapacity[]
+): number {
+  const members = people.filter((p) => p.teamName === team.teamName);
+  if (members.length > 0) {
+    return round1(members.reduce((sum, p) => sum + getPersonNetCapacity(p), 0));
+  }
+  return getNetCapacity(team);
+}
+
 export function getEffectiveTeams(project: Project): string[] {
   if (
     project.multiTeamMode === 'single' &&
@@ -36,6 +62,58 @@ export function getEffectiveTeams(project: Project): string[] {
     return [project.pinnedTeam];
   }
   return project.teams.length > 0 ? project.teams : ['Allgemein'];
+}
+
+export function getProjectAssignmentsForMode(
+  project: Project,
+  mode: ScenarioView
+): ProjectAssignment[] {
+  const list =
+    mode === 'original' ? project.originalAssignments : project.assignments;
+  return Array.isArray(list) ? list : [];
+}
+
+export function getAssignedEffortSum(assignments: ProjectAssignment[]): number {
+  return round1(
+    assignments.reduce((sum, a) => sum + Math.max(0, a.effortDays || 0), 0)
+  );
+}
+
+export function getUnassignedProjectEffort(
+  project: Project,
+  mode: ScenarioView
+): number {
+  const assigned = getAssignedEffortSum(
+    getProjectAssignmentsForMode(project, mode)
+  );
+  return Math.max(0, round1(project.effortDays - assigned));
+}
+
+export function areAssignmentsEqual(
+  a: ProjectAssignment[] | undefined,
+  b: ProjectAssignment[] | undefined
+): boolean {
+  const normalize = (list: ProjectAssignment[] | undefined) => {
+    const map = new Map<string, number>();
+    if (!Array.isArray(list)) return map;
+    for (const item of list) {
+      const val = round1(Math.max(0, item.effortDays || 0));
+      if (val > 0) {
+        map.set(item.personId, round1((map.get(item.personId) || 0) + val));
+      }
+    }
+    return map;
+  };
+  const mapA = normalize(a);
+  const mapB = normalize(b);
+  if (mapA.size !== mapB.size) return false;
+  let equal = true;
+  mapA.forEach((val, key) => {
+    if (Math.abs((mapB.get(key) || 0) - val) > 0.05) {
+      equal = false;
+    }
+  });
+  return equal;
 }
 
 export function getProjectEffortForTeamFilter(
@@ -49,17 +127,94 @@ export function getProjectEffortForTeamFilter(
   return project.effortDays / effectiveTeams.length;
 }
 
-export function getTeamNetCapacityForFilter(
-  teamCapacities: TeamCapacity[],
-  teamFilter: string
+export function getProjectEffortForFilter(
+  project: Project,
+  people: PersonCapacity[],
+  teamFilter: string,
+  personFilter: string,
+  mode: ScenarioView
 ): number {
-  if (teamFilter === 'ALL') {
+  const assignments = getProjectAssignmentsForMode(project, mode);
+  const assignedSum = getAssignedEffortSum(assignments);
+
+  if (personFilter !== 'ALL' && personFilter !== 'UNASSIGNED') {
     return round1(
-      teamCapacities.reduce((sum, team) => sum + getNetCapacity(team), 0)
+      assignments
+        .filter((a) => a.personId === personFilter && a.effortDays > 0)
+        .reduce((sum, a) => sum + a.effortDays, 0)
     );
   }
+
+  if (personFilter === 'UNASSIGNED') {
+    const unassigned = Math.max(0, round1(project.effortDays - assignedSum));
+    if (unassigned <= 0) return 0;
+    if (teamFilter === 'ALL') return unassigned;
+    const effTeams = getEffectiveTeams(project);
+    return effTeams.includes(teamFilter)
+      ? round1(unassigned / effTeams.length)
+      : 0;
+  }
+
+  // personFilter === 'ALL'
+  if (teamFilter === 'ALL') {
+    return Math.max(project.effortDays, assignedSum);
+  }
+
+  if (assignments.length > 0) {
+    const personTeamMap = new Map<string, string>();
+    people.forEach((p) => personTeamMap.set(p.id, p.teamName));
+
+    let total = 0;
+    for (const a of assignments) {
+      if (a.effortDays > 0 && personTeamMap.get(a.personId) === teamFilter) {
+        total += a.effortDays;
+      }
+    }
+
+    const unassigned = Math.max(0, round1(project.effortDays - assignedSum));
+    if (unassigned > 0) {
+      const effTeams = getEffectiveTeams(project);
+      if (effTeams.includes(teamFilter)) {
+        total += unassigned / effTeams.length;
+      }
+    }
+    return round1(total);
+  }
+
+  return getProjectEffortForTeamFilter(project, teamFilter);
+}
+
+export function getTeamNetCapacityForFilter(
+  teamCapacities: TeamCapacity[],
+  teamFilter: string,
+  people: PersonCapacity[] = [],
+  personFilter: string = 'ALL'
+): number {
+  if (personFilter !== 'ALL' && personFilter !== 'UNASSIGNED') {
+    const person = people.find((p) => p.id === personFilter);
+    return person ? getPersonNetCapacity(person) : 0;
+  }
+
+  if (teamFilter === 'ALL') {
+    const knownTeams = new Set(teamCapacities.map((t) => t.teamName));
+    const teamSum = teamCapacities.reduce(
+      (sum, team) => sum + getEffectiveTeamNetCapacity(team, people),
+      0
+    );
+    const orphanPeopleSum = people
+      .filter((p) => !knownTeams.has(p.teamName))
+      .reduce((sum, p) => sum + getPersonNetCapacity(p), 0);
+    return round1(teamSum + orphanPeopleSum);
+  }
+
   const found = teamCapacities.find((t) => t.teamName === teamFilter);
-  return found ? getNetCapacity(found) : 0;
+  if (found) {
+    return getEffectiveTeamNetCapacity(found, people);
+  }
+  const teamMembers = people.filter((p) => p.teamName === teamFilter);
+  return teamMembers.length > 0
+    ? round1(teamMembers.reduce((sum, p) => sum + getPersonNetCapacity(p), 0))
+    : 0;
 }
 
 export function getProjectDatesForMode(
@@ -94,9 +249,16 @@ export function calculateMonthlySeries(
   months: MonthBucket[],
   teamFilter: string,
   layerFilter: PortfolioLayer | 'ALL',
-  mode: ScenarioView
+  mode: ScenarioView,
+  people: PersonCapacity[] = [],
+  personFilter: string = 'ALL'
 ): MonthlyCapacityPoint[] {
-  const netCapacity = getTeamNetCapacityForFilter(teamCapacities, teamFilter);
+  const netCapacity = getTeamNetCapacityForFilter(
+    teamCapacities,
+    teamFilter,
+    people,
+    personFilter
+  );
 
   const buckets: MonthlyCapacityPoint[] = months.map((m) => ({
     monthKey: m.key,
@@ -130,7 +292,13 @@ export function calculateMonthlySeries(
       continue;
     }
 
-    const applicableEffort = getProjectEffortForTeamFilter(project, teamFilter);
+    const applicableEffort = getProjectEffortForFilter(
+      project,
+      people,
+      teamFilter,
+      personFilter,
+      mode
+    );
     if (applicableEffort <= 0) {
       continue;
     }
@@ -249,8 +417,120 @@ export function isProjectModified(project: Project): boolean {
     project.shiftMonths !== 0 ||
     project.startDate !== project.originalStartDate ||
     project.endDate !== project.originalEndDate ||
-    project.multiTeamMode === 'single'
+    project.multiTeamMode === 'single' ||
+    !areAssignmentsEqual(project.assignments, project.originalAssignments)
   );
+}
+
+export function calculatePersonLoadSummaries(
+  projects: Project[],
+  people: PersonCapacity[],
+  months: MonthBucket[],
+  layerFilter: PortfolioLayer | 'ALL',
+  mode: ScenarioView,
+  teamFilter: string
+): PersonLoadSummary[] {
+  const filteredPeople =
+    teamFilter === 'ALL'
+      ? people
+      : people.filter((p) => p.teamName === teamFilter);
+
+  const summaries: PersonLoadSummary[] = filteredPeople.map((person) => {
+    const netCapacity = getPersonNetCapacity(person);
+    const monthlyDemand = months.map(() => 0);
+    let activeProjectsCount = 0;
+    let totalAssignedEffortPt = 0;
+
+    for (const project of projects) {
+      if (layerFilter !== 'ALL' && project.layer !== layerFilter) {
+        continue;
+      }
+
+      const { startDate, endDate, isActive } = getProjectDatesForMode(
+        project,
+        mode
+      );
+      if (!isActive) continue;
+
+      const assignments = getProjectAssignmentsForMode(project, mode);
+      const personEffort = assignments
+        .filter((a) => a.personId === person.id && a.effortDays > 0)
+        .reduce((sum, a) => sum + a.effortDays, 0);
+
+      if (personEffort <= 0) continue;
+
+      activeProjectsCount += 1;
+      totalAssignedEffortPt += personEffort;
+
+      if (!startDate || !endDate) continue;
+      const totalDays = diffDaysInclusive(startDate, endDate);
+      if (totalDays <= 0) continue;
+
+      for (let i = 0; i < months.length; i++) {
+        const m = months[i];
+        const overlapStart = startDate > m.startIso ? startDate : m.startIso;
+        const overlapEnd = endDate < m.endIso ? endDate : m.endIso;
+        if (overlapEnd < overlapStart) continue;
+        const overlapDays = diffDaysInclusive(overlapStart, overlapEnd);
+        if (overlapDays <= 0) continue;
+        monthlyDemand[i] += personEffort * (overlapDays / totalDays);
+      }
+    }
+
+    let maxUtilizationPct = 0;
+    let peakMonthLabel: string | null = null;
+    let overloadedMonthsCount = 0;
+
+    const monthlyLoads: PersonMonthLoad[] = months.map((m, i) => {
+      const demand = round1(monthlyDemand[i]);
+      const utilizationPct =
+        netCapacity > 0
+          ? Math.round((demand / netCapacity) * 100)
+          : demand > 0
+          ? 999
+          : 0;
+      const isOverloaded =
+        netCapacity > 0 ? demand > netCapacity + 0.05 : demand > 0;
+      const overloadDelta = isOverloaded ? round1(demand - netCapacity) : 0;
+
+      if (isOverloaded) overloadedMonthsCount += 1;
+      if (utilizationPct > maxUtilizationPct) {
+        maxUtilizationPct = utilizationPct;
+        peakMonthLabel = m.label;
+      }
+
+      return {
+        monthKey: m.key,
+        shortLabel: m.shortLabel,
+        label: m.label,
+        demand,
+        utilizationPct,
+        isOverloaded,
+        overloadDelta
+      };
+    });
+
+    return {
+      person,
+      netCapacity,
+      maxUtilizationPct,
+      peakMonthLabel,
+      overloadedMonthsCount,
+      activeProjectsCount,
+      totalAssignedEffortPt: round1(totalAssignedEffortPt),
+      monthlyLoads
+    };
+  });
+
+  return summaries.sort((a, b) => {
+    if (b.overloadedMonthsCount !== a.overloadedMonthsCount) {
+      return b.overloadedMonthsCount - a.overloadedMonthsCount;
+    }
+    if (b.maxUtilizationPct !== a.maxUtilizationPct) {
+      return b.maxUtilizationPct - a.maxUtilizationPct;
+    }
+    return a.person.name.localeCompare(b.person.name, 'de');
+  });
 }
 
 export function computeKpis(
@@ -258,7 +538,10 @@ export function computeKpis(
   originalSeries: MonthlyCapacityPoint[],
   projects: Project[],
   conflictsMap: Map<string, DependencyConflict[]>,
-  months: MonthBucket[]
+  months: MonthBucket[],
+  people: PersonCapacity[] = [],
+  teamFilter: string = 'ALL',
+  personFilter: string = 'ALL'
 ): PortfolioKpis {
   const overloadedMonthsCount = simulatedSeries.filter((p) => p.isOverloaded).length;
   const originalOverloadedMonthsCount = originalSeries.filter(
@@ -285,7 +568,15 @@ export function computeKpis(
 
   const pausedProjects = projects.filter((p) => p.status === 'paused');
   const freedEffortPt = round1(
-    pausedProjects.reduce((sum, p) => sum + p.effortDays, 0)
+    pausedProjects.reduce((sum, p) => {
+      if (teamFilter === 'ALL' && personFilter === 'ALL') {
+        return sum + p.effortDays;
+      }
+      return (
+        sum +
+        getProjectEffortForFilter(p, people, teamFilter, personFilter, 'simulated')
+      );
+    }, 0)
   );
 
   const modifiedProjectsCount = projects.filter(isProjectModified).length;

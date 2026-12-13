@@ -7,22 +7,30 @@ import {
   Save,
   Sliders,
   Upload,
+  User,
   Users
 } from 'lucide-react';
 import {
   PORTFOLIO_LAYERS,
+  PersonCapacity,
   PortfolioLayer,
   ScenarioView,
   TeamCapacity
 } from '../types/portfolio';
-import { getNetCapacity } from '../utils/capacityEngine';
+import {
+  getEffectiveTeamNetCapacity,
+  getPersonNetCapacity
+} from '../utils/capacityEngine';
 
 interface TopControlBarProps {
   datasetName: string;
   isDemo: boolean;
   teamCapacities: TeamCapacity[];
+  people: PersonCapacity[];
   selectedTeam: string;
   onSelectTeam: (team: string) => void;
+  selectedPersonId: string;
+  onSelectPerson: (personId: string) => void;
   selectedLayer: PortfolioLayer | 'ALL';
   onSelectLayer: (layer: PortfolioLayer | 'ALL') => void;
   horizonMonths: 12 | 15 | 18;
@@ -43,8 +51,11 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
   datasetName,
   isDemo,
   teamCapacities,
+  people,
   selectedTeam,
   onSelectTeam,
+  selectedPersonId,
+  onSelectPerson,
   selectedLayer,
   onSelectLayer,
   horizonMonths,
@@ -61,6 +72,10 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
   onLoadDemo
 }) => {
   const scenarioInputRef = useRef<HTMLInputElement | null>(null);
+  const visiblePeople =
+    selectedTeam === 'ALL'
+      ? people
+      : people.filter((p) => p.teamName === selectedTeam);
 
   return (
     <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
@@ -117,7 +132,7 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
             >
               <Sliders className="w-3.5 h-3.5 text-slate-500" />
-              Kapazitäten bearbeiten
+              Personen &amp; Kapazitäten
             </button>
             <input
               ref={scenarioInputRef}
@@ -179,7 +194,28 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
                 <option value="ALL">Alle Teams (Gesamtportfolio)</option>
                 {teamCapacities.map((team) => (
                   <option key={team.teamName} value={team.teamName}>
-                    {team.teamName} ({getNetCapacity(team)} PT Netto/Mon.)
+                    {team.teamName} ({getEffectiveTeamNetCapacity(team, people)} PT Netto/Mon.)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+              <User className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              <label htmlFor="person-filter" className="text-xs font-medium text-slate-500">
+                Person:
+              </label>
+              <select
+                id="person-filter"
+                value={selectedPersonId}
+                onChange={(e) => onSelectPerson(e.target.value)}
+                className="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none pr-1 max-w-[230px]"
+              >
+                <option value="ALL">Alle Personen</option>
+                <option value="UNASSIGNED">Nicht / teilweise zugewiesen</option>
+                {visiblePeople.map((person) => (
+                  <option key={person.id} value={person.id}>
+                    {person.name} — {person.teamName} ({getPersonNetCapacity(person)} PT)
                   </option>
                 ))}
               </select>

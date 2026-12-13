@@ -4,8 +4,10 @@ import {
   EffortUnit,
   MappingFieldKey,
   MultiTeamStrategy,
+  PersonCapacity,
   PortfolioLayer,
   Project,
+  ProjectAssignment,
   TeamCapacity
 } from '../types/portfolio';
 import {
@@ -235,6 +237,20 @@ const FIELD_ALIASES: Record<MappingFieldKey, string[]> = {
     'komponente',
     'component'
   ],
+  assignee: [
+    'assignee',
+    'bearbeiter',
+    'zugewiesene person',
+    'person',
+    'personen',
+    'owner',
+    'verantwortlicher',
+    'mitarbeiter',
+    'resource',
+    'ressource',
+    'lead',
+    'spezialist'
+  ],
   startDate: [
     'start date',
     'startdate',
@@ -368,6 +384,7 @@ export function autoMapColumns(headers: string[]): ColumnMapping {
     issueType: null,
     layer: null,
     team: null,
+    assignee: null,
     startDate: null,
     endDate: null,
     effort: null,
@@ -424,15 +441,36 @@ export interface BuildProjectsOptions {
   allowedIssueTypes: string[] | null;
 }
 
+function slugifyPersonId(name: string, index: number): string {
+  const base = name
+    .toLowerCase()
+    .replace(/ä/g, 'ae')
+    .replace(/ö/g, 'oe')
+    .replace(/ü/g, 'ue')
+    .replace(/ß/g, 'ss')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 24);
+  return base ? `person-${base}` : `person-${index}`;
+}
+
 export function buildProjectsFromCsv(
   rows: Record<string, string>[],
   mapping: ColumnMapping,
   options: BuildProjectsOptions,
-  existingCapacities: TeamCapacity[] = []
-): { projects: Project[]; teams: TeamCapacity[] } {
+  existingCapacities: TeamCapacity[] = [],
+  existingPeople: PersonCapacity[] = []
+): { projects: Project[]; teams: TeamCapacity[]; people: PersonCapacity[] } {
   const existingMap = new Map(
     existingCapacities.map((t) => [t.teamName.toLowerCase(), t])
   );
+  const peopleByName = new Map<string, PersonCapacity>();
+  const usedPersonIds = new Set<string>();
+  existingPeople.forEach((p) => {
+    peopleByName.set(p.name.toLowerCase(), { ...p });
+    usedPersonIds.add(p.id);
+  });
+
   const discoveredTeamNames = new Set<string>();
   const projects: Project[] = [];
 
@@ -503,6 +541,68 @@ export function buildProjectsFromCsv(
       ? (row[mapping.issueType] || '').trim() || undefined
       : undefined;
 
+    const rawAssignee = mapping.assignee
+      ? (row[mapping.assignee] || '').trim()
+      : '';
+    const assigneeNames = rawAssignee
+      ? rawAssignee
+          .split(/[,;/]+/)
+          .map((n) => n.trim())
+          .filter(Boolean)
+      : [];
+
+    const uniqueAssigneeNames: string[] = [];
+    const seenRowAssignees = new Set<string>();
+    for (const aName of assigneeNames) {
+      const low = aName.toLowerCase();
+      if (!seenRowAssignees.has(low)) {
+        seenRowAssignees.add(low);
+        uniqueAssigneeNames.push(aName);
+      }
+    }
+
+    const rowAssignments: ProjectAssignment[] = [];
+    if (uniqueAssigneeNames.length > 0) {
+      const assignedIds: string[] = [];
+      for (const aName of uniqueAssigneeNames) {
+        const low = aName.toLowerCase();
+        let person = peopleByName.get(low);
+        if (!person) {
+          let candidateId = slugifyPersonId(aName, peopleByName.size + 1);
+          let suffix = 2;
+          while (usedPersonIds.has(candidateId)) {
+            candidateId = `${slugifyPersonId(aName, peopleByName.size + 1)}-${suffix}`;
+            suffix += 1;
+          }
+          usedPersonIds.add(candidateId);
+          person = {
+            id: candidateId,
+            name: aName,
+            teamName: teams[0] || 'Allgemein',
+            skills: [],
+            grossCapacityPerMonth: 20,
+            runCompliancePct: 25,
+            techDebtPct: 15
+          };
+          peopleByName.set(low, person);
+        }
+        assignedIds.push(person.id);
+      }
+
+      const count = assignedIds.length;
+      const baseShare = Math.round((effortDays / count) * 10) / 10;
+      const remainder =
+        Math.round((effortDays - baseShare * count) * 10) / 10;
+      assignedIds.forEach((pid, pIdx) => {
+        const share =
+          pIdx === 0 ? Math.max(0, Math.round((baseShare + remainder) * 10) / 10) : baseShare;
+        rowAssignments.push({
+          personId: pid,
+          effortDays: share
+        });
+      });
+    }
+
     projects.push({
       id: `${key}-${index}-${Math.random().toString(36).slice(2, 6)}`,
       key,
@@ -511,6 +611,8 @@ export function buildProjectsFromCsv(
       layer,
       teams,
       multiTeamMode: 'split',
+      originalAssignments: rowAssignments.map((a) => ({ ...a })),
+      assignments: rowAssignments.map((a) => ({ ...a })),
       originalStartDate: startDate,
       originalEndDate: endDate,
       startDate,
@@ -551,6 +653,9 @@ export function buildProjectsFromCsv(
     projects,
     teams: Array.from(mergedTeamsMap.values()).sort((a, b) =>
       a.teamName.localeCompare(b.teamName, 'de')
+    ),
+    people: Array.from(peopleByName.values()).sort((a, b) =>
+      a.name.localeCompare(b.name, 'de')
     )
   };
 }
@@ -571,18 +676,18 @@ export function generateSampleJiraCsv(): string {
   };
 
   const lines = [
-    'Vorgangsschlüssel;Zusammenfassung;Vorgangstyp;Portfolio-Layer;Team;Startdatum;Enddatum;Aufwand (PT);Prioritäts-Score;Abhängigkeiten',
-    `SEC-101;NIS2 Audit & Governance Readiness;Initiative;Mandatory/Compliance;Security Engineering;${mIso(0, 1)};${mIso(3, 28)};140;96;`,
-    `SEC-101-1;  ├─ Gap-Analyse Kritische Systeme;Sub-task;Mandatory/Compliance;Security Engineering;${mIso(0, 1)};${mIso(1, 28)};45;85;`,
-    `CLD-201;Zero-Trust Identity & SSO Rollout;Initiative;Mandatory/Compliance;Security Engineering, Cloud & Platform;${mIso(0, 15)};${mIso(4, 30)};210;92;`,
-    `CLD-202;Kubernetes Multi-Region Migration;Initiative;Transform;Cloud & Platform;${mIso(1, 1)};${mIso(5, 30)};195;84;CLD-201`,
-    `ERP-301;SAP S/4HANA Schnittstellen-Modernisierung;Epic;Transform;Core ERP & Integration;${mIso(1, 1)};${mIso(6, 30)};220;88;`,
-    `DAT-401;Self-Service Analytics Lakehouse;Initiative;Grow;Data & AI Engineering;${mIso(2, 1)};${mIso(7, 31)};185;79;CLD-202`,
-    `ERP-302;  ├─ Legacy Middleware Ablösung;Epic;TechDebt;Core ERP & Integration;${mIso(0, 1)};${mIso(2, 30)};90;71;`,
-    `DAT-402;GenAI Service-Desk Copilot;Epic;Grow;Data & AI Engineering, Cloud & Platform;${mIso(4, 1)};${mIso(8, 30)};130;81;DAT-401`,
-    `SEC-102;Automated Secrets & Vault Rotation;Epic;TechDebt;Security Engineering;${mIso(3, 1)};${mIso(5, 30)};65;74;CLD-201`,
-    `CLD-203;FinOps Cost Governance Automation;Epic;TechDebt;Cloud & Platform;${mIso(6, 1)};${mIso(8, 30)};75;66;`,
-    `ERP-303;B2B Partner API Portal v2;Initiative;Grow;Core ERP & Integration;; ;150;76;ERP-301`
+    'Vorgangsschlüssel;Zusammenfassung;Vorgangstyp;Portfolio-Layer;Team;Bearbeiter;Startdatum;Enddatum;Aufwand (PT);Prioritäts-Score;Abhängigkeiten',
+    `SEC-101;NIS2 Audit & Governance Readiness;Initiative;Mandatory/Compliance;Security Engineering;Anna Weber;${mIso(0, 1)};${mIso(3, 28)};140;96;`,
+    `SEC-101-1;  ├─ Gap-Analyse Kritische Systeme;Sub-task;Mandatory/Compliance;Security Engineering;Anna Weber;${mIso(0, 1)};${mIso(1, 28)};45;85;`,
+    `CLD-201;Zero-Trust Identity & SSO Rollout;Initiative;Mandatory/Compliance;Security Engineering, Cloud & Platform;Lukas Klein, Timo Schulz;${mIso(0, 15)};${mIso(4, 30)};210;92;`,
+    `CLD-202;Kubernetes Multi-Region Migration;Initiative;Transform;Cloud & Platform;Jonas Becker, Elena Wagner;${mIso(1, 1)};${mIso(5, 30)};195;84;CLD-201`,
+    `ERP-301;SAP S/4HANA Schnittstellen-Modernisierung;Epic;Transform;Core ERP & Integration;Stefan Hoffmann;${mIso(1, 1)};${mIso(6, 30)};220;88;`,
+    `DAT-401;Self-Service Analytics Lakehouse;Initiative;Grow;Data & AI Engineering;Dr. Markus Neumann;${mIso(2, 1)};${mIso(7, 31)};185;79;CLD-202`,
+    `ERP-302;  ├─ Legacy Middleware Ablösung;Epic;TechDebt;Core ERP & Integration;Katrin Bauer;${mIso(0, 1)};${mIso(2, 30)};90;71;`,
+    `DAT-402;GenAI Service-Desk Copilot;Epic;Grow;Data & AI Engineering, Cloud & Platform;Sophie Richter, Elena Wagner;${mIso(4, 1)};${mIso(8, 30)};130;81;DAT-401`,
+    `SEC-102;Automated Secrets & Vault Rotation;Epic;TechDebt;Security Engineering;Lukas Klein;${mIso(3, 1)};${mIso(5, 30)};65;74;CLD-201`,
+    `CLD-203;FinOps Cost Governance Automation;Epic;TechDebt;Cloud & Platform;Elena Wagner;${mIso(6, 1)};${mIso(8, 30)};75;66;`,
+    `ERP-303;B2B Partner API Portal v2;Initiative;Grow;Core ERP & Integration;Katrin Bauer;; ;150;76;ERP-301`
   ];
 
   return '\uFEFF' + lines.join('\r\n');

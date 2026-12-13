@@ -1,18 +1,35 @@
-import React, { useState } from 'react';
-import { CalendarPlus, ChevronDown, ChevronUp, Inbox } from 'lucide-react';
-import { LAYER_CONFIG, MonthBucket, Project } from '../types/portfolio';
+import React, { useMemo, useState } from 'react';
+import {
+  CalendarPlus,
+  ChevronDown,
+  ChevronUp,
+  Inbox,
+  User,
+  UserPlus
+} from 'lucide-react';
+import {
+  LAYER_CONFIG,
+  MonthBucket,
+  PersonCapacity,
+  Project
+} from '../types/portfolio';
+import { round1 } from '../utils/capacityEngine';
 import { addMonthsISO, daysInMonth } from '../utils/dateUtils';
 
 interface UnscheduledBacklogProps {
   projects: Project[];
+  people: PersonCapacity[];
   months: MonthBucket[];
   onScheduleProject: (projectId: string, startIso: string, endIso: string) => void;
+  onOpenAssignModal: (project: Project) => void;
 }
 
 export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
   projects,
+  people,
   months,
-  onScheduleProject
+  onScheduleProject,
+  onOpenAssignModal
 }) => {
   const [expanded, setExpanded] = useState(true);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
@@ -20,6 +37,12 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
     months[0]?.key || ''
   );
   const [durationMonths, setDurationMonths] = useState<number>(3);
+
+  const peopleById = useMemo(() => {
+    const map = new Map<string, PersonCapacity>();
+    people.forEach((p) => map.set(p.id, p));
+    return map;
+  }, [people]);
 
   if (projects.length === 0) {
     return null;
@@ -116,17 +139,44 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
                       Score {p.score}
                     </span>
                   )}
+                  {(p.assignments || []).filter((a) => a.effortDays > 0).length > 0 ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-md font-medium">
+                      <User className="w-3 h-3" />
+                      {(p.assignments || [])
+                        .filter((a) => a.effortDays > 0)
+                        .map((a) => {
+                          const name = peopleById.get(a.personId)?.name || a.personId;
+                          return `${name} (${round1(a.effortDays)} PT)`;
+                        })
+                        .join(', ')}
+                    </span>
+                  ) : (
+                    <span className="text-[11px] bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-md font-medium">
+                      Nicht zugewiesen
+                    </span>
+                  )}
                 </div>
 
                 {!isScheduling ? (
-                  <button
-                    type="button"
-                    onClick={() => openScheduler(p)}
-                    className="inline-flex items-center gap-1.5 self-start lg:self-auto px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors shrink-0"
-                  >
-                    <CalendarPlus className="w-3.5 h-3.5" />
-                    Einplanen
-                  </button>
+                  <div className="flex items-center gap-2 self-start lg:self-auto shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onOpenAssignModal(p)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
+                      title="Personen zuweisen"
+                    >
+                      <UserPlus className="w-3.5 h-3.5 text-slate-500" />
+                      Personen
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openScheduler(p)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors"
+                    >
+                      <CalendarPlus className="w-3.5 h-3.5" />
+                      Einplanen
+                    </button>
+                  </div>
                 ) : (
                   <div className="flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg p-2">
                     <label className="text-xs text-slate-600 font-medium">

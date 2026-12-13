@@ -12,6 +12,42 @@ export type ScenarioView = 'simulated' | 'original';
 
 export type ProjectStatus = 'active' | 'paused';
 
+export interface PersonCapacity {
+  id: string;
+  name: string;
+  teamName: string;
+  skills: string[];
+  grossCapacityPerMonth: number;
+  runCompliancePct: number;
+  techDebtPct: number;
+}
+
+export interface ProjectAssignment {
+  personId: string;
+  effortDays: number;
+}
+
+export interface PersonMonthLoad {
+  monthKey: string;
+  shortLabel: string;
+  label: string;
+  demand: number;
+  utilizationPct: number;
+  isOverloaded: boolean;
+  overloadDelta: number;
+}
+
+export interface PersonLoadSummary {
+  person: PersonCapacity;
+  netCapacity: number;
+  maxUtilizationPct: number;
+  peakMonthLabel: string | null;
+  overloadedMonthsCount: number;
+  activeProjectsCount: number;
+  totalAssignedEffortPt: number;
+  monthlyLoads: PersonMonthLoad[];
+}
+
 export interface Project {
   id: string;
   key: string;
@@ -21,6 +57,8 @@ export interface Project {
   teams: string[];
   multiTeamMode: 'split' | 'single';
   pinnedTeam?: string;
+  originalAssignments: ProjectAssignment[];
+  assignments: ProjectAssignment[];
   originalStartDate: string | null;
   originalEndDate: string | null;
   startDate: string | null;
@@ -47,6 +85,7 @@ export type MappingFieldKey =
   | 'issueType'
   | 'layer'
   | 'team'
+  | 'assignee'
   | 'startDate'
   | 'endDate'
   | 'effort'
@@ -110,12 +149,14 @@ export interface PersistedState {
   horizonMonths: 12 | 15 | 18;
   projects: Project[];
   teamCapacities: TeamCapacity[];
+  people?: PersonCapacity[];
 }
 
 export interface ScenarioSnapshot extends PersistedState {
   format: 'portfolio-capacity-simulator-scenario';
   exportedAt: string; // ISO timestamp
   selectedTeam?: string;
+  selectedPersonId?: string;
   selectedLayer?: PortfolioLayer | 'ALL';
   scenarioView?: ScenarioView;
 }

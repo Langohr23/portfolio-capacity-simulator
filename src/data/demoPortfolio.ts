@@ -1,4 +1,9 @@
-import { Project, TeamCapacity } from '../types/portfolio';
+import {
+  PersonCapacity,
+  Project,
+  ProjectAssignment,
+  TeamCapacity
+} from '../types/portfolio';
 import {
   addMonthsISO,
   daysInMonth,
@@ -9,25 +14,118 @@ import {
 export const DEMO_TEAMS: TeamCapacity[] = [
   {
     teamName: 'Security Engineering',
-    grossCapacityPerMonth: 65,
+    grossCapacityPerMonth: 58,
     runCompliancePct: 25,
     techDebtPct: 15
   },
   {
     teamName: 'Cloud & Platform',
-    grossCapacityPerMonth: 85,
+    grossCapacityPerMonth: 58,
     runCompliancePct: 25,
     techDebtPct: 15
   },
   {
     teamName: 'Core ERP & Integration',
-    grossCapacityPerMonth: 75,
+    grossCapacityPerMonth: 40,
     runCompliancePct: 25,
     techDebtPct: 15
   },
   {
     teamName: 'Data & AI Engineering',
-    grossCapacityPerMonth: 60,
+    grossCapacityPerMonth: 38,
+    runCompliancePct: 25,
+    techDebtPct: 15
+  }
+];
+
+export const DEMO_PEOPLE: PersonCapacity[] = [
+  {
+    id: 'p-anna-weber',
+    name: 'Anna Weber',
+    teamName: 'Security Engineering',
+    skills: ['NIS2', 'KRITIS', 'Compliance'],
+    grossCapacityPerMonth: 20,
+    runCompliancePct: 25,
+    techDebtPct: 15
+  },
+  {
+    id: 'p-lukas-klein',
+    name: 'Lukas Klein',
+    teamName: 'Security Engineering',
+    skills: ['IAM', 'Zero-Trust', 'Vault'],
+    grossCapacityPerMonth: 20,
+    runCompliancePct: 25,
+    techDebtPct: 15
+  },
+  {
+    id: 'p-miriam-koch',
+    name: 'Miriam Koch',
+    teamName: 'Security Engineering',
+    skills: ['SIEM', 'SOC', 'SOAR'],
+    grossCapacityPerMonth: 18,
+    runCompliancePct: 25,
+    techDebtPct: 15
+  },
+  {
+    id: 'p-jonas-becker',
+    name: 'Jonas Becker',
+    teamName: 'Cloud & Platform',
+    skills: ['Kubernetes', 'AWS', 'Landing Zone'],
+    grossCapacityPerMonth: 20,
+    runCompliancePct: 25,
+    techDebtPct: 15
+  },
+  {
+    id: 'p-elena-wagner',
+    name: 'Elena Wagner',
+    teamName: 'Cloud & Platform',
+    skills: ['Terraform', 'FinOps', 'CI/CD'],
+    grossCapacityPerMonth: 20,
+    runCompliancePct: 25,
+    techDebtPct: 15
+  },
+  {
+    id: 'p-timo-schulz',
+    name: 'Timo Schulz',
+    teamName: 'Cloud & Platform',
+    skills: ['Identity', 'Networking', 'SSO'],
+    grossCapacityPerMonth: 18,
+    runCompliancePct: 25,
+    techDebtPct: 15
+  },
+  {
+    id: 'p-stefan-hoffmann',
+    name: 'Stefan Hoffmann',
+    teamName: 'Core ERP & Integration',
+    skills: ['SAP S/4HANA', 'ABAP', 'Interfaces'],
+    grossCapacityPerMonth: 20,
+    runCompliancePct: 25,
+    techDebtPct: 15
+  },
+  {
+    id: 'p-katrin-bauer',
+    name: 'Katrin Bauer',
+    teamName: 'Core ERP & Integration',
+    skills: ['Middleware', 'API Gateway', 'B2B'],
+    grossCapacityPerMonth: 20,
+    runCompliancePct: 25,
+    techDebtPct: 15
+  },
+  {
+    id: 'p-markus-neumann',
+    name: 'Dr. Markus Neumann',
+    teamName: 'Data & AI Engineering',
+    skills: ['Data Mesh', 'Governance', 'BI'],
+    grossCapacityPerMonth: 20,
+    runCompliancePct: 25,
+    techDebtPct: 15
+  },
+  {
+    id: 'p-sophie-richter',
+    name: 'Sophie Richter',
+    teamName: 'Data & AI Engineering',
+    skills: ['GenAI', 'MLOps', 'Fraud'],
+    grossCapacityPerMonth: 18,
     runCompliancePct: 25,
     techDebtPct: 15
   }
@@ -49,12 +147,13 @@ function monthRange(
 
 /**
  * Generates 15 realistic IT & Security projects anchored to the current month
- * so the demo portfolio immediately displays realistic overload peaks,
- * multi-team initiatives, dependency chains, and 2 unscheduled backlog items.
+ * with individual specialist assignments, key-person bottleneck peaks,
+ * multi-person cross-team splits, dependency chains, and 2 backlog items.
  */
 export function createDemoPortfolio(): {
   projects: Project[];
   teams: TeamCapacity[];
+  people: PersonCapacity[];
 } {
   const { year, month } = getCurrentMonthStart();
 
@@ -69,7 +168,8 @@ export function createDemoPortfolio(): {
     endOffset: number,
     effortDays: number,
     score: number,
-    dependencies: string[] = []
+    dependencies: string[] = [],
+    assignments: ProjectAssignment[] = []
   ): Project => {
     const { start, end } = monthRange(year, month, startOffset, endOffset);
     return {
@@ -80,6 +180,8 @@ export function createDemoPortfolio(): {
       layer,
       teams,
       multiTeamMode: 'split',
+      originalAssignments: assignments.map((a) => ({ ...a })),
+      assignments: assignments.map((a) => ({ ...a })),
       originalStartDate: start,
       originalEndDate: end,
       startDate: start,
@@ -103,7 +205,8 @@ export function createDemoPortfolio(): {
     teams: string[],
     effortDays: number,
     score: number,
-    dependencies: string[] = []
+    dependencies: string[] = [],
+    assignments: ProjectAssignment[] = []
   ): Project => ({
     id,
     key,
@@ -112,6 +215,8 @@ export function createDemoPortfolio(): {
     layer,
     teams,
     multiTeamMode: 'split',
+    originalAssignments: assignments.map((a) => ({ ...a })),
+    assignments: assignments.map((a) => ({ ...a })),
     originalStartDate: null,
     originalEndDate: null,
     startDate: null,
@@ -135,8 +240,13 @@ export function createDemoPortfolio(): {
       ['Security Engineering'],
       0,
       3,
-      115,
-      98
+      95,
+      98,
+      [],
+      [
+        { personId: 'p-anna-weber', effortDays: 70 },
+        { personId: 'p-miriam-koch', effortDays: 25 }
+      ]
     ),
     makeScheduled(
       'demo-2',
@@ -147,8 +257,13 @@ export function createDemoPortfolio(): {
       ['Security Engineering', 'Cloud & Platform'],
       0,
       4,
-      210,
-      94
+      165,
+      94,
+      [],
+      [
+        { personId: 'p-lukas-klein', effortDays: 95 },
+        { personId: 'p-timo-schulz', effortDays: 70 }
+      ]
     ),
     makeScheduled(
       'demo-3',
@@ -159,9 +274,10 @@ export function createDemoPortfolio(): {
       ['Security Engineering'],
       1,
       4,
-      92,
+      72,
       89,
-      ['SEC-101']
+      ['SEC-101'],
+      [{ personId: 'p-miriam-koch', effortDays: 72 }]
     ),
     makeScheduled(
       'demo-4',
@@ -172,9 +288,13 @@ export function createDemoPortfolio(): {
       ['Cloud & Platform'],
       1,
       5,
-      210,
+      160,
       86,
-      ['CLD-201']
+      ['CLD-201'],
+      [
+        { personId: 'p-jonas-becker', effortDays: 100 },
+        { personId: 'p-elena-wagner', effortDays: 60 }
+      ]
     ),
     makeScheduled(
       'demo-5',
@@ -185,8 +305,13 @@ export function createDemoPortfolio(): {
       ['Core ERP & Integration'],
       0,
       5,
-      245,
-      91
+      165,
+      91,
+      [],
+      [
+        { personId: 'p-stefan-hoffmann', effortDays: 120 },
+        { personId: 'p-katrin-bauer', effortDays: 45 }
+      ]
     ),
     makeScheduled(
       'demo-6',
@@ -197,8 +322,10 @@ export function createDemoPortfolio(): {
       ['Core ERP & Integration'],
       1,
       4,
-      125,
-      73
+      90,
+      73,
+      [],
+      [{ personId: 'p-katrin-bauer', effortDays: 90 }]
     ),
     makeScheduled(
       'demo-7',
@@ -209,9 +336,13 @@ export function createDemoPortfolio(): {
       ['Data & AI Engineering', 'Cloud & Platform'],
       2,
       7,
-      230,
+      150,
       85,
-      ['CLD-202']
+      ['CLD-202'],
+      [
+        { personId: 'p-markus-neumann', effortDays: 95 },
+        { personId: 'p-jonas-becker', effortDays: 55 }
+      ]
     ),
     makeScheduled(
       'demo-8',
@@ -222,9 +353,14 @@ export function createDemoPortfolio(): {
       ['Core ERP & Integration', 'Cloud & Platform'],
       2,
       6,
-      195,
+      140,
       88,
-      ['ERP-301']
+      ['ERP-301'],
+      [
+        { personId: 'p-stefan-hoffmann', effortDays: 50 },
+        { personId: 'p-katrin-bauer', effortDays: 50 },
+        { personId: 'p-elena-wagner', effortDays: 40 }
+      ]
     ),
     makeScheduled(
       'demo-9',
@@ -235,8 +371,10 @@ export function createDemoPortfolio(): {
       ['Data & AI Engineering'],
       1,
       4,
-      135,
-      82
+      85,
+      82,
+      [],
+      [{ personId: 'p-sophie-richter', effortDays: 85 }]
     ),
     makeScheduled(
       'demo-10',
@@ -247,8 +385,10 @@ export function createDemoPortfolio(): {
       ['Cloud & Platform'],
       4,
       7,
-      80,
-      68
+      60,
+      68,
+      [],
+      [{ personId: 'p-elena-wagner', effortDays: 60 }]
     ),
     makeScheduled(
       'demo-11',
@@ -259,9 +399,10 @@ export function createDemoPortfolio(): {
       ['Security Engineering'],
       5,
       8,
-      78,
+      64,
       76,
-      ['CLD-201']
+      ['CLD-201'],
+      [{ personId: 'p-lukas-klein', effortDays: 64 }]
     ),
     makeScheduled(
       'demo-12',
@@ -272,8 +413,10 @@ export function createDemoPortfolio(): {
       ['Core ERP & Integration'],
       6,
       9,
-      95,
-      90
+      72,
+      90,
+      [],
+      [{ personId: 'p-stefan-hoffmann', effortDays: 72 }]
     ),
     makeScheduled(
       'demo-13',
@@ -284,9 +427,13 @@ export function createDemoPortfolio(): {
       ['Data & AI Engineering', 'Security Engineering'],
       6,
       10,
-      175,
+      115,
       84,
-      ['DAT-401']
+      ['DAT-401'],
+      [
+        { personId: 'p-sophie-richter', effortDays: 75 },
+        { personId: 'p-anna-weber', effortDays: 40 }
+      ]
     ),
     makeUnscheduled(
       'demo-14',
@@ -295,9 +442,10 @@ export function createDemoPortfolio(): {
       'Epic',
       'Grow',
       ['Data & AI Engineering'],
-      95,
+      70,
       74,
-      ['DAT-401']
+      ['DAT-401'],
+      [{ personId: 'p-markus-neumann', effortDays: 70 }]
     ),
     makeUnscheduled(
       'demo-15',
@@ -306,13 +454,16 @@ export function createDemoPortfolio(): {
       'Initiative',
       'TechDebt',
       ['Security Engineering', 'Cloud & Platform'],
-      85,
-      63
+      65,
+      63,
+      [],
+      []
     )
   ];
 
   return {
     projects,
-    teams: DEMO_TEAMS.map((t) => ({ ...t }))
+    teams: DEMO_TEAMS.map((t) => ({ ...t })),
+    people: DEMO_PEOPLE.map((p) => ({ ...p, skills: [...p.skills] }))
   };
 }

@@ -1,5 +1,14 @@
-import { DependencyConflict, Project } from '../types/portfolio';
-import { getEffectiveTeams, isProjectModified } from './capacityEngine';
+import {
+  DependencyConflict,
+  PersonCapacity,
+  Project,
+  ProjectAssignment
+} from '../types/portfolio';
+import {
+  areAssignmentsEqual,
+  getEffectiveTeams,
+  isProjectModified
+} from './capacityEngine';
 import { formatDateDE } from './dateUtils';
 
 function escapeCsvCell(value: string | number): string {
@@ -10,34 +19,73 @@ function escapeCsvCell(value: string | number): string {
   return str;
 }
 
-export function buildDecisionAction(project: Project): string {
+function formatAssignmentsList(
+  assignments: ProjectAssignment[] | undefined,
+  peopleMap: Map<string, PersonCapacity>
+): string {
+  if (!Array.isArray(assignments) || assignments.length === 0) {
+    return 'Nicht zugewiesen';
+  }
+  const parts = assignments
+    .filter((a) => a.effortDays > 0)
+    .map((a) => {
+      const name = peopleMap.get(a.personId)?.name || a.personId;
+      const pt = String(Math.round(a.effortDays * 10) / 10).replace('.', ',');
+      return `${name} (${pt} PT)`;
+    });
+  return parts.length > 0 ? parts.join(', ') : 'Nicht zugewiesen';
+}
+
+export function buildDecisionAction(
+  project: Project,
+  peopleMap?: Map<string, PersonCapacity>
+): string {
+  const actions: string[] = [];
   if (project.status === 'paused') {
-    return 'Pausieren / Zurückstellen';
+    actions.push('Pausieren / Zurückstellen');
+  } else {
+    if (project.wasUnscheduled && project.startDate && project.endDate) {
+      actions.push('Neu einplanen (Startdatum setzen)');
+    }
+    if (project.shiftMonths > 0) {
+      actions.push(`Verschieben (+${project.shiftMonths} Mon.)`);
+    } else if (project.shiftMonths < 0) {
+      actions.push(`Vorziehen (${project.shiftMonths} Mon.)`);
+    }
+    if (project.multiTeamMode === 'single' && project.pinnedTeam) {
+      actions.push(`Team fokussieren (${project.pinnedTeam})`);
+    }
   }
-  if (project.wasUnscheduled && project.startDate && project.endDate) {
-    return 'Neu einplanen (Startdatum setzen)';
+
+  if (!areAssignmentsEqual(project.assignments, project.originalAssignments)) {
+    const names = (project.assignments || [])
+      .filter((a) => a.effortDays > 0)
+      .map((a) => peopleMap?.get(a.personId)?.name || a.personId);
+    actions.push(
+      names.length > 0
+        ? `Umbesetzen (${names.join(', ')})`
+        : 'Personenzuweisung entfernen'
+    );
   }
-  if (project.shiftMonths > 0) {
-    return `Verschieben (+${project.shiftMonths} Mon.)`;
-  }
-  if (project.shiftMonths < 0) {
-    return `Vorziehen (${project.shiftMonths} Mon.)`;
-  }
-  if (project.multiTeamMode === 'single' && project.pinnedTeam) {
-    return `Team fokussieren (${project.pinnedTeam})`;
-  }
-  return 'Unverändert fortführen';
+
+  return actions.length > 0 ? actions.join(' · ') : 'Unverändert fortführen';
 }
 
 export function generateDecisionListCsvContent(
   projects: Project[],
-  conflictsMap: Map<string, DependencyConflict[]>
+  conflictsMap: Map<string, DependencyConflict[]>,
+  people: PersonCapacity[] = []
 ): string {
+  const peopleMap = new Map<string, PersonCapacity>();
+  people.forEach((p) => peopleMap.set(p.id, p));
+
   const headers = [
     'Key',
     'Titel',
     'Layer',
     'Teams',
+    'Original Personen',
+    'Simulierte Personen',
     'Aufwand (PT)',
     'Score',
     'Original Status',
@@ -69,6 +117,8 @@ export function generateDecisionListCsvContent(
       p.title,
       p.layer,
       effectiveTeams,
+      formatAssignmentsList(p.originalAssignments, peopleMap),
+      formatAssignmentsList(p.assignments, peopleMap),
       String(p.effortDays).replace('.', ','),
       p.score ?? '',
       p.originalStatus === 'active' ? 'Aktiv' : 'Pausiert',
@@ -78,7 +128,7 @@ export function generateDecisionListCsvContent(
       formatDateDE(p.startDate),
       formatDateDE(p.endDate),
       p.shiftMonths,
-      buildDecisionAction(p),
+      buildDecisionAction(p, peopleMap),
       conflictText
     ]
       .map(escapeCsvCell)
@@ -106,9 +156,10 @@ export function triggerTextDownload(
 
 export function exportDecisionListCsv(
   projects: Project[],
-  conflictsMap: Map<string, DependencyConflict[]>
+  conflictsMap: Map<string, DependencyConflict[]>,
+  people: PersonCapacity[] = []
 ): void {
-  const csv = generateDecisionListCsvContent(projects, conflictsMap);
+  const csv = generateDecisionListCsvContent(projects, conflictsMap, people);
   const today = new Date().toISOString().slice(0, 10);
   triggerTextDownload(csv, `portfolio-entscheidungsliste-${today}.csv`);
 }

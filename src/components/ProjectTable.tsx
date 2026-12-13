@@ -8,21 +8,27 @@ import {
   ChevronRight,
   GitBranch,
   Pause,
+  Pencil,
   Play,
   RotateCcw,
-  Search
+  Search,
+  User,
+  UserPlus
 } from 'lucide-react';
 import {
   DependencyConflict,
   LAYER_CONFIG,
   MonthBucket,
+  PersonCapacity,
   Project,
   ScenarioView
 } from '../types/portfolio';
 import {
   getEffectiveTeams,
+  getProjectAssignmentsForMode,
   getProjectDatesForMode,
-  getProjectEffortForTeamFilter,
+  getProjectEffortForFilter,
+  getUnassignedProjectEffort,
   isProjectModified,
   round1
 } from '../utils/capacityEngine';
@@ -34,26 +40,32 @@ export type TableQuickFilter = 'all' | 'modified' | 'conflicts' | 'paused';
 
 interface ProjectTableProps {
   projects: Project[];
+  people: PersonCapacity[];
   months: MonthBucket[];
   selectedTeam: string;
+  selectedPersonId: string;
   scenarioView: ScenarioView;
   conflictsMap: Map<string, DependencyConflict[]>;
   onToggleStatus: (projectId: string) => void;
   onShiftMonths: (projectId: string, delta: number) => void;
   onRevertProject: (projectId: string) => void;
   onSetMultiTeamPin: (projectId: string, pinnedTeam: string | null) => void;
+  onOpenAssignModal: (project: Project) => void;
 }
 
 export const ProjectTable: React.FC<ProjectTableProps> = ({
   projects,
+  people,
   months,
   selectedTeam,
+  selectedPersonId,
   scenarioView,
   conflictsMap,
   onToggleStatus,
   onShiftMonths,
   onRevertProject,
-  onSetMultiTeamPin
+  onSetMultiTeamPin,
+  onOpenAssignModal
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [quickFilter, setQuickFilter] = useState<TableQuickFilter>('all');
@@ -87,12 +99,27 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
     );
   };
 
+  const peopleById = useMemo(() => {
+    const map = new Map<string, PersonCapacity>();
+    people.forEach((p) => map.set(p.id, p));
+    return map;
+  }, [people]);
+
   const filteredAndSorted = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
     const filtered = projects.filter((p) => {
       if (q) {
-        const hay = `${p.key} ${p.title} ${p.teams.join(' ')} ${p.layer}`.toLowerCase();
+        const assignedNamesAndSkills = getProjectAssignmentsForMode(
+          p,
+          scenarioView
+        )
+          .map((a) => {
+            const person = peopleById.get(a.personId);
+            return person ? `${person.name} ${person.skills.join(' ')}` : '';
+          })
+          .join(' ');
+        const hay = `${p.key} ${p.title} ${p.teams.join(' ')} ${p.layer} ${assignedNamesAndSkills}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       if (quickFilter === 'modified' && !isProjectModified(p)) return false;
@@ -110,8 +137,20 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
         return a.key.localeCompare(b.key);
       }
       if (sortField === 'effort') {
-        const ea = getProjectEffortForTeamFilter(a, selectedTeam);
-        const eb = getProjectEffortForTeamFilter(b, selectedTeam);
+        const ea = getProjectEffortForFilter(
+          a,
+          people,
+          selectedTeam,
+          selectedPersonId,
+          scenarioView
+        );
+        const eb = getProjectEffortForFilter(
+          b,
+          people,
+          selectedTeam,
+          selectedPersonId,
+          scenarioView
+        );
         if (ea !== eb) return (ea - eb) * mul;
         return a.key.localeCompare(b.key);
       }
@@ -125,12 +164,15 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
     });
   }, [
     projects,
+    people,
+    peopleById,
     searchQuery,
     quickFilter,
     sortField,
     sortDir,
     conflictsMap,
     selectedTeam,
+    selectedPersonId,
     scenarioView
   ]);
 
@@ -191,7 +233,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Key, Titel, Team suchen..."
+              placeholder="Key, Titel, Team, Person..."
               className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-400 w-52"
             />
           </div>
@@ -238,7 +280,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                   Projekt / Layer {renderSortIcon('key')}
                 </button>
               </th>
-              <th className="py-2.5 px-3 w-44">Team / Rolle</th>
+              <th className="py-2.5 px-3 w-56">Team &amp; Personen</th>
               <th className="py-2.5 px-3 w-20 text-right">
                 <button
                   type="button"
@@ -293,8 +335,18 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                 const conflicts = conflictsMap.get(p.id) || [];
                 const modified = isProjectModified(p);
                 const effectiveTeams = getEffectiveTeams(p);
-                const teamEffort = round1(
-                  getProjectEffortForTeamFilter(p, selectedTeam)
+                const assignments = getProjectAssignmentsForMode(p, scenarioView).filter(
+                  (a) => a.effortDays > 0
+                );
+                const unassignedPt = getUnassignedProjectEffort(p, scenarioView);
+                const filteredEffort = round1(
+                  getProjectEffortForFilter(
+                    p,
+                    people,
+                    selectedTeam,
+                    selectedPersonId,
+                    scenarioView
+                  )
                 );
 
                 const activeBar = computeBarStyle(startDate, endDate);
@@ -407,45 +459,107 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                       </div>
                     </td>
 
-                    {/* Teams */}
+                    {/* Teams & People */}
                     <td className="py-3 px-3 align-top">
-                      <div className="flex flex-col gap-1">
-                        {effectiveTeams.map((t) => (
-                          <span
-                            key={t}
-                            className="inline-flex items-center px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-medium w-fit"
-                          >
-                            {t}
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex flex-wrap gap-1">
+                          {effectiveTeams.map((t) => (
+                            <span
+                              key={t}
+                              className="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-medium w-fit"
+                            >
+                              {t}
+                            </span>
+                          ))}
+                        </div>
+
+                        {assignments.length > 0 ? (
+                          <div className="flex flex-wrap gap-1">
+                            {assignments.map((a) => {
+                              const person = peopleById.get(a.personId);
+                              const isHighlighted = selectedPersonId === a.personId;
+                              return (
+                                <span
+                                  key={a.personId}
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium border ${
+                                    isHighlighted
+                                      ? 'bg-blue-600 text-white border-blue-600'
+                                      : 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                                  }`}
+                                >
+                                  <User className="w-2.5 h-2.5 shrink-0" />
+                                  <span>{person ? person.name : a.personId}</span>
+                                  <span className="opacity-75 tabular-nums">
+                                    ({round1(a.effortDays)} PT)
+                                  </span>
+                                </span>
+                              );
+                            })}
+                            {unassignedPt > 0.1 && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-semibold">
+                                +{unassignedPt} PT offen
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-medium w-fit">
+                            Nicht zugewiesen
                           </span>
-                        ))}
-                        {p.teams.length > 1 && !isOriginalView && (
-                          <select
-                            value={
-                              p.multiTeamMode === 'single' && p.pinnedTeam
-                                ? p.pinnedTeam
-                                : '__SPLIT__'
-                            }
-                            onChange={(e) =>
-                              onSetMultiTeamPin(
-                                p.id,
-                                e.target.value === '__SPLIT__'
-                                  ? null
-                                  : e.target.value
-                              )
-                            }
-                            className="mt-0.5 text-[10px] text-slate-500 bg-white border border-slate-200 rounded px-1.5 py-0.5 focus:outline-none"
-                            title="Multi-Team-Verteilung anpassen"
-                          >
-                            <option value="__SPLIT__">
-                              Aufgeteilt (je {round1(p.effortDays / p.teams.length)} PT)
-                            </option>
-                            {p.teams.map((t) => (
-                              <option key={t} value={t}>
-                                Nur {t}
-                              </option>
-                            ))}
-                          </select>
                         )}
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {!isOriginalView && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenAssignModal(p)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 text-slate-600 text-[10px] font-semibold transition-colors"
+                              title="Personen & PT-Anteile zuweisen"
+                            >
+                              {assignments.length > 0 ? (
+                                <>
+                                  <Pencil className="w-2.5 h-2.5" />
+                                  Personen
+                                </>
+                              ) : (
+                                <>
+                                  <UserPlus className="w-2.5 h-2.5" />
+                                  Zuweisen
+                                </>
+                              )}
+                            </button>
+                          )}
+
+                          {p.teams.length > 1 &&
+                            assignments.length === 0 &&
+                            !isOriginalView && (
+                              <select
+                                value={
+                                  p.multiTeamMode === 'single' && p.pinnedTeam
+                                    ? p.pinnedTeam
+                                    : '__SPLIT__'
+                                }
+                                onChange={(e) =>
+                                  onSetMultiTeamPin(
+                                    p.id,
+                                    e.target.value === '__SPLIT__'
+                                      ? null
+                                      : e.target.value
+                                  )
+                                }
+                                className="text-[10px] text-slate-500 bg-white border border-slate-200 rounded px-1.5 py-0.5 focus:outline-none"
+                                title="Multi-Team-Verteilung anpassen"
+                              >
+                                <option value="__SPLIT__">
+                                  Aufgeteilt (je {round1(p.effortDays / p.teams.length)} PT)
+                                </option>
+                                {p.teams.map((t) => (
+                                  <option key={t} value={t}>
+                                    Nur {t}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                        </div>
                       </div>
                     </td>
 
@@ -473,11 +587,10 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                       <div className="font-semibold text-slate-900">
                         {p.effortDays} PT
                       </div>
-                      {selectedTeam !== 'ALL' &&
-                        effectiveTeams.length > 1 &&
-                        teamEffort > 0 && (
-                          <div className="text-[10px] text-slate-500">
-                            Anteil: {teamEffort} PT
+                      {(selectedTeam !== 'ALL' || selectedPersonId !== 'ALL') &&
+                        Math.abs(filteredEffort - p.effortDays) > 0.1 && (
+                          <div className="text-[10px] text-blue-700 font-medium">
+                            Anteil: {filteredEffort} PT
                           </div>
                         )}
                     </td>

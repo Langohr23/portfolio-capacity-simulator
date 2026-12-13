@@ -12,6 +12,7 @@ import {
   EffortUnit,
   MappingFieldKey,
   MultiTeamStrategy,
+  PersonCapacity,
   Project,
   TeamCapacity
 } from '../types/portfolio';
@@ -30,10 +31,12 @@ interface CsvImportModalProps {
   isOpen: boolean;
   initialFile: File | null;
   existingTeamCapacities: TeamCapacity[];
+  existingPeople: PersonCapacity[];
   onClose: () => void;
   onImportComplete: (result: {
     projects: Project[];
     teams: TeamCapacity[];
+    people: PersonCapacity[];
     fileName: string;
   }) => void;
 }
@@ -67,6 +70,11 @@ const TARGET_FIELDS: Array<{
     hint: 'Kommagetrennte Teams möglich'
   },
   {
+    key: 'assignee',
+    label: 'Person / Bearbeiter (opt.)',
+    hint: 'Einzelne oder kommagetrennte Personen'
+  },
+  {
     key: 'startDate',
     label: 'StartDate',
     hint: 'DD.MM.YYYY oder YYYY-MM-DD'
@@ -97,6 +105,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   isOpen,
   initialFile,
   existingTeamCapacities,
+  existingPeople,
   onClose,
   onImportComplete
 }) => {
@@ -113,6 +122,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     issueType: null,
     layer: null,
     team: null,
+    assignee: null,
     startDate: null,
     endDate: null,
     effort: null,
@@ -238,7 +248,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
 
   const previewBuild = useMemo(() => {
     if (rows.length === 0 || !mapping.title) {
-      return { total: 0, scheduled: 0, unscheduled: 0, teamsCount: 0 };
+      return { total: 0, scheduled: 0, unscheduled: 0, teamsCount: 0, peopleCount: 0 };
     }
     const res = buildProjectsFromCsv(
       rows,
@@ -251,7 +261,8 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
             ? selectedIssueTypes
             : null
       },
-      existingTeamCapacities
+      existingTeamCapacities,
+      existingPeople
     );
     const scheduled = res.projects.filter(
       (p) => p.startDate && p.endDate
@@ -260,7 +271,8 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
       total: res.projects.length,
       scheduled,
       unscheduled: res.projects.length - scheduled,
-      teamsCount: res.teams.length
+      teamsCount: res.teams.length,
+      peopleCount: res.people.length
     };
   }, [
     rows,
@@ -268,7 +280,8 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     effortUnit,
     multiTeamStrategy,
     selectedIssueTypes,
-    existingTeamCapacities
+    existingTeamCapacities,
+    existingPeople
   ]);
 
   const sampleEffortPreview = useMemo(() => {
@@ -295,7 +308,8 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
             ? selectedIssueTypes
             : null
       },
-      existingTeamCapacities
+      existingTeamCapacities,
+      existingPeople
     );
     if (res.projects.length === 0) {
       setErrorMsg(
@@ -306,6 +320,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     onImportComplete({
       projects: res.projects,
       teams: res.teams,
+      people: res.people,
       fileName: fileName || 'Jira-Import.csv'
     });
   };
@@ -669,7 +684,17 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                 <strong className="text-slate-900">
                   {previewBuild.teamsCount}
                 </strong>{' '}
-                Teams erkannt
+                Teams
+                {previewBuild.peopleCount > 0 && (
+                  <>
+                    {' '}·{' '}
+                    <strong className="text-slate-900">
+                      {previewBuild.peopleCount}
+                    </strong>{' '}
+                    Personen
+                  </>
+                )}{' '}
+                erkannt
               </span>
             ) : (
               'Wählen Sie eine CSV-Datei aus, um das Spalten-Mapping zu starten.'

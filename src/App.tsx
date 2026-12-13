@@ -4,22 +4,30 @@ import { CapacityChart } from './components/CapacityChart';
 import { CsvImportModal } from './components/CsvImportModal';
 import { EmptyStateLanding } from './components/EmptyStateLanding';
 import { KpiCards } from './components/KpiCards';
+import { PersonWorkloadOverview } from './components/PersonWorkloadOverview';
+import { ProjectAssignmentModal } from './components/ProjectAssignmentModal';
 import { ProjectTable } from './components/ProjectTable';
 import { TeamCapacityModal } from './components/TeamCapacityModal';
 import { TopControlBar } from './components/TopControlBar';
 import { UnscheduledBacklog } from './components/UnscheduledBacklog';
 import { createDemoPortfolio } from './data/demoPortfolio';
 import {
+  PersonCapacity,
   PortfolioLayer,
   Project,
+  ProjectAssignment,
   ScenarioView,
   TeamCapacity
 } from './types/portfolio';
 import {
   calculateMonthlySeries,
+  calculatePersonLoadSummaries,
   computeKpis,
   detectDependencyConflicts,
   getEffectiveTeams,
+  getProjectAssignmentsForMode,
+  getProjectEffortForFilter,
+  getUnassignedProjectEffort,
   isProjectModified
 } from './utils/capacityEngine';
 import { exportDecisionListCsv } from './utils/csvExporter';
@@ -40,6 +48,9 @@ export function App() {
   const [teamCapacities, setTeamCapacities] = useState<TeamCapacity[]>(
     () => initialPersisted?.teamCapacities ?? []
   );
+  const [people, setPeople] = useState<PersonCapacity[]>(
+    () => initialPersisted?.people ?? []
+  );
   const [datasetName, setDatasetName] = useState<string>(
     () => initialPersisted?.datasetName ?? ''
   );
@@ -51,6 +62,7 @@ export function App() {
   );
 
   const [selectedTeam, setSelectedTeam] = useState<string>('ALL');
+  const [selectedPersonId, setSelectedPersonId] = useState<string>('ALL');
   const [selectedLayer, setSelectedLayer] = useState<PortfolioLayer | 'ALL'>(
     'ALL'
   );
@@ -59,6 +71,12 @@ export function App() {
   const [csvModalOpen, setCsvModalOpen] = useState(false);
   const [pendingCsvFile, setPendingCsvFile] = useState<File | null>(null);
   const [teamModalOpen, setTeamModalOpen] = useState(false);
+  const [capacityModalTab, setCapacityModalTab] = useState<'people' | 'teams'>(
+    'people'
+  );
+  const [assigningProjectId, setAssigningProjectId] = useState<string | null>(
+    null
+  );
   const [notification, setNotification] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -81,10 +99,11 @@ export function App() {
         isDemo,
         horizonMonths,
         projects,
-        teamCapacities
+        teamCapacities,
+        people
       });
     }
-  }, [projects, teamCapacities, datasetName, isDemo, horizonMonths]);
+  }, [projects, teamCapacities, people, datasetName, isDemo, horizonMonths]);
 
   // Horizon starting from current month
   const months = useMemo(() => {
@@ -96,9 +115,11 @@ export function App() {
     const demo = createDemoPortfolio();
     setProjects(demo.projects);
     setTeamCapacities(demo.teams);
+    setPeople(demo.people);
     setDatasetName('Beispiel-Portfolio (15 IT- & Security-Projekte)');
     setIsDemo(true);
     setSelectedTeam('ALL');
+    setSelectedPersonId('ALL');
     setSelectedLayer('ALL');
     setScenarioView('simulated');
   };
@@ -116,17 +137,44 @@ export function App() {
   const handleCsvImportComplete = (res: {
     projects: Project[];
     teams: TeamCapacity[];
+    people: PersonCapacity[];
     fileName: string;
   }) => {
     setProjects(res.projects);
     setTeamCapacities(res.teams);
+    setPeople(res.people);
     setDatasetName(res.fileName);
     setIsDemo(false);
     setSelectedTeam('ALL');
+    setSelectedPersonId('ALL');
     setSelectedLayer('ALL');
     setScenarioView('simulated');
     setCsvModalOpen(false);
     setPendingCsvFile(null);
+  };
+
+  const handleSelectTeam = (team: string) => {
+    setSelectedTeam(team);
+    if (
+      team !== 'ALL' &&
+      selectedPersonId !== 'ALL' &&
+      selectedPersonId !== 'UNASSIGNED'
+    ) {
+      const p = people.find((item) => item.id === selectedPersonId);
+      if (p && p.teamName !== team) {
+        setSelectedPersonId('ALL');
+      }
+    }
+  };
+
+  const handleSelectPerson = (personId: string) => {
+    setSelectedPersonId(personId);
+    if (personId !== 'ALL' && personId !== 'UNASSIGNED' && selectedTeam !== 'ALL') {
+      const p = people.find((item) => item.id === personId);
+      if (p && p.teamName !== selectedTeam) {
+        setSelectedTeam('ALL');
+      }
+    }
   };
 
   const handleToggleStatus = (projectId: string) => {
@@ -184,7 +232,8 @@ export function App() {
               status: p.originalStatus,
               shiftMonths: 0,
               multiTeamMode: 'split',
-              pinnedTeam: undefined
+              pinnedTeam: undefined,
+              assignments: (p.originalAssignments || []).map((a) => ({ ...a }))
             }
           : p
       )
@@ -217,10 +266,67 @@ export function App() {
         status: p.originalStatus,
         shiftMonths: 0,
         multiTeamMode: 'split',
-        pinnedTeam: undefined
+        pinnedTeam: undefined,
+        assignments: (p.originalAssignments || []).map((a) => ({ ...a }))
       }))
     );
     setScenarioView('simulated');
+  };
+
+  const handleSaveProjectAssignments = (
+    projectId: string,
+    assignments: ProjectAssignment[],
+    updatedEffortDays?: number
+  ) => {
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id === projectId
+          ? {
+              ...p,
+              assignments: assignments.map((a) => ({ ...a })),
+              effortDays:
+                updatedEffortDays !== undefined ? updatedEffortDays : p.effortDays
+            }
+          : p
+      )
+    );
+  };
+
+  const handleQuickAddPerson = (newPerson: PersonCapacity) => {
+    setPeople((prev) => [...prev, newPerson]);
+    setTeamCapacities((prev) => {
+      if (
+        prev.some(
+          (t) => t.teamName.toLowerCase() === newPerson.teamName.toLowerCase()
+        )
+      ) {
+        return prev;
+      }
+      return [
+        ...prev,
+        {
+          teamName: newPerson.teamName,
+          grossCapacityPerMonth: newPerson.grossCapacityPerMonth,
+          runCompliancePct: newPerson.runCompliancePct,
+          techDebtPct: newPerson.techDebtPct
+        }
+      ];
+    });
+  };
+
+  const handleSaveCapacities = (
+    updatedTeams: TeamCapacity[],
+    updatedPeople: PersonCapacity[]
+  ) => {
+    setTeamCapacities(updatedTeams);
+    setPeople(updatedPeople);
+    if (
+      selectedPersonId !== 'ALL' &&
+      selectedPersonId !== 'UNASSIGNED' &&
+      !updatedPeople.some((p) => p.id === selectedPersonId)
+    ) {
+      setSelectedPersonId('ALL');
+    }
   };
 
   const handleExportScenario = () => {
@@ -230,7 +336,9 @@ export function App() {
       horizonMonths,
       projects,
       teamCapacities,
+      people,
       selectedTeam,
+      selectedPersonId,
       selectedLayer,
       scenarioView
     });
@@ -253,15 +361,18 @@ export function App() {
     const loaded = result.data;
     setProjects(loaded.projects);
     setTeamCapacities(loaded.teamCapacities);
+    setPeople(loaded.people ?? []);
     setDatasetName(loaded.datasetName);
     setIsDemo(loaded.isDemo);
     setHorizonMonths(loaded.horizonMonths);
     setSelectedTeam(loaded.selectedTeam ?? 'ALL');
+    setSelectedPersonId(loaded.selectedPersonId ?? 'ALL');
     setSelectedLayer(loaded.selectedLayer ?? 'ALL');
     setScenarioView(loaded.scenarioView ?? 'simulated');
     setCsvModalOpen(false);
     setPendingCsvFile(null);
     setTeamModalOpen(false);
+    setAssigningProjectId(null);
     setNotification({
       type: 'success',
       message: `Szenario geladen: ${loaded.datasetName} (${loaded.projects.length} Projekte)`
@@ -273,17 +384,47 @@ export function App() {
     [projects]
   );
 
-  // Filter projects for table & backlog according to selected Team and Layer
+  // Filter projects for table & backlog according to selected Team, Person and Layer
   const filteredProjects = useMemo(() => {
     return projects.filter((p) => {
       if (selectedLayer !== 'ALL' && p.layer !== selectedLayer) return false;
+
+      if (selectedPersonId !== 'ALL' && selectedPersonId !== 'UNASSIGNED') {
+        return getProjectAssignmentsForMode(p, scenarioView).some(
+          (a) => a.personId === selectedPersonId && a.effortDays > 0
+        );
+      }
+
+      if (selectedPersonId === 'UNASSIGNED') {
+        const unassigned = getUnassignedProjectEffort(p, scenarioView);
+        if (unassigned <= 0.1) return false;
+        if (selectedTeam !== 'ALL') {
+          return getEffectiveTeams(p).includes(selectedTeam);
+        }
+        return true;
+      }
+
       if (selectedTeam !== 'ALL') {
-        const effTeams = getEffectiveTeams(p);
-        if (!effTeams.includes(selectedTeam)) return false;
+        return (
+          getProjectEffortForFilter(
+            p,
+            people,
+            selectedTeam,
+            'ALL',
+            scenarioView
+          ) > 0 || getEffectiveTeams(p).includes(selectedTeam)
+        );
       }
       return true;
     });
-  }, [projects, selectedTeam, selectedLayer]);
+  }, [
+    projects,
+    people,
+    selectedTeam,
+    selectedPersonId,
+    selectedLayer,
+    scenarioView
+  ]);
 
   const unscheduledProjects = useMemo(() => {
     return filteredProjects.filter((p) => !p.startDate || !p.endDate);
@@ -301,9 +442,19 @@ export function App() {
         months,
         selectedTeam,
         selectedLayer,
-        'simulated'
+        'simulated',
+        people,
+        selectedPersonId
       ),
-    [projects, teamCapacities, months, selectedTeam, selectedLayer]
+    [
+      projects,
+      teamCapacities,
+      months,
+      selectedTeam,
+      selectedLayer,
+      people,
+      selectedPersonId
+    ]
   );
 
   const originalSeries = useMemo(
@@ -314,9 +465,19 @@ export function App() {
         months,
         selectedTeam,
         selectedLayer,
-        'original'
+        'original',
+        people,
+        selectedPersonId
       ),
-    [projects, teamCapacities, months, selectedTeam, selectedLayer]
+    [
+      projects,
+      teamCapacities,
+      months,
+      selectedTeam,
+      selectedLayer,
+      people,
+      selectedPersonId
+    ]
   );
 
   const chartSeries = useMemo(() => {
@@ -340,16 +501,96 @@ export function App() {
         originalSeries,
         filteredProjects,
         conflictsMap,
-        months
+        months,
+        people,
+        selectedTeam,
+        selectedPersonId
       ),
-    [simulatedSeries, originalSeries, filteredProjects, conflictsMap, months]
+    [
+      simulatedSeries,
+      originalSeries,
+      filteredProjects,
+      conflictsMap,
+      months,
+      people,
+      selectedTeam,
+      selectedPersonId
+    ]
   );
+
+  const personSummaries = useMemo(
+    () =>
+      calculatePersonLoadSummaries(
+        projects,
+        people,
+        months,
+        selectedLayer,
+        scenarioView,
+        selectedTeam
+      ),
+    [projects, people, months, selectedLayer, scenarioView, selectedTeam]
+  );
+
+  const allPersonSimulatedSummaries = useMemo(
+    () =>
+      calculatePersonLoadSummaries(
+        projects,
+        people,
+        months,
+        'ALL',
+        'simulated',
+        'ALL'
+      ),
+    [projects, people, months]
+  );
+
+  const unassignedProjectsCount = useMemo(() => {
+    return projects.filter((p) => {
+      if (selectedLayer !== 'ALL' && p.layer !== selectedLayer) return false;
+      if (selectedTeam !== 'ALL' && !getEffectiveTeams(p).includes(selectedTeam)) {
+        return false;
+      }
+      return getUnassignedProjectEffort(p, scenarioView) > 0.1;
+    }).length;
+  }, [projects, selectedLayer, selectedTeam, scenarioView]);
 
   const referencedTeamNames = useMemo(() => {
     const set = new Set<string>();
     projects.forEach((p) => p.teams.forEach((t) => set.add(t)));
+    people.forEach((p) => set.add(p.teamName));
+    return Array.from(set);
+  }, [projects, people]);
+
+  const assignedPersonIds = useMemo(() => {
+    const set = new Set<string>();
+    projects.forEach((p) => {
+      (p.assignments || []).forEach((a) => {
+        if (a.effortDays > 0) set.add(a.personId);
+      });
+      (p.originalAssignments || []).forEach((a) => {
+        if (a.effortDays > 0) set.add(a.personId);
+      });
+    });
     return Array.from(set);
   }, [projects]);
+
+  const assigningProject = useMemo(
+    () => projects.find((p) => p.id === assigningProjectId) || null,
+    [projects, assigningProjectId]
+  );
+
+  const chartScopeLabel = useMemo(() => {
+    if (selectedPersonId === 'UNASSIGNED') {
+      return selectedTeam === 'ALL'
+        ? 'Nicht zugewiesener Aufwand'
+        : `${selectedTeam} · Nicht zugewiesen`;
+    }
+    if (selectedPersonId !== 'ALL') {
+      const person = people.find((p) => p.id === selectedPersonId);
+      if (person) return `${person.name} (${person.teamName})`;
+    }
+    return selectedTeam === 'ALL' ? 'Alle Teams' : selectedTeam;
+  }, [selectedPersonId, selectedTeam, people]);
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -365,8 +606,11 @@ export function App() {
             datasetName={datasetName}
             isDemo={isDemo}
             teamCapacities={teamCapacities}
+            people={people}
             selectedTeam={selectedTeam}
-            onSelectTeam={setSelectedTeam}
+            onSelectTeam={handleSelectTeam}
+            selectedPersonId={selectedPersonId}
+            onSelectPerson={handleSelectPerson}
             selectedLayer={selectedLayer}
             onSelectLayer={setSelectedLayer}
             horizonMonths={horizonMonths}
@@ -376,8 +620,11 @@ export function App() {
             hasChanges={hasChanges}
             onResetSimulation={handleResetSimulation}
             onOpenCsvImport={handleOpenCsvModal}
-            onOpenTeamModal={() => setTeamModalOpen(true)}
-            onExportCsv={() => exportDecisionListCsv(projects, conflictsMap)}
+            onOpenTeamModal={() => {
+              setCapacityModalTab('people');
+              setTeamModalOpen(true);
+            }}
+            onExportCsv={() => exportDecisionListCsv(projects, conflictsMap, people)}
             onExportScenario={handleExportScenario}
             onImportScenarioFile={handleImportScenarioFile}
             onLoadDemo={handleLoadDemo}
@@ -389,28 +636,46 @@ export function App() {
             <CapacityChart
               data={chartSeries}
               scenarioView={scenarioView}
-              selectedTeam={selectedTeam}
+              scopeLabel={chartScopeLabel}
               hasChanges={hasChanges}
+            />
+
+            <PersonWorkloadOverview
+              summaries={personSummaries}
+              months={months}
+              selectedPersonId={selectedPersonId}
+              unassignedProjectsCount={unassignedProjectsCount}
+              scenarioView={scenarioView}
+              onSelectPerson={handleSelectPerson}
+              onOpenPeopleModal={() => {
+                setCapacityModalTab('people');
+                setTeamModalOpen(true);
+              }}
             />
 
             {scenarioView === 'simulated' && (
               <UnscheduledBacklog
                 projects={unscheduledProjects}
+                people={people}
                 months={months}
                 onScheduleProject={handleScheduleFromBacklog}
+                onOpenAssignModal={(project) => setAssigningProjectId(project.id)}
               />
             )}
 
             <ProjectTable
               projects={scheduledProjects}
+              people={people}
               months={months}
               selectedTeam={selectedTeam}
+              selectedPersonId={selectedPersonId}
               scenarioView={scenarioView}
               conflictsMap={conflictsMap}
               onToggleStatus={handleToggleStatus}
               onShiftMonths={handleShiftMonths}
               onRevertProject={handleRevertProject}
               onSetMultiTeamPin={handleSetMultiTeamPin}
+              onOpenAssignModal={(project) => setAssigningProjectId(project.id)}
             />
           </main>
         </>
@@ -420,6 +685,7 @@ export function App() {
         isOpen={csvModalOpen}
         initialFile={pendingCsvFile}
         existingTeamCapacities={teamCapacities}
+        existingPeople={people}
         onClose={() => {
           setCsvModalOpen(false);
           setPendingCsvFile(null);
@@ -430,9 +696,23 @@ export function App() {
       <TeamCapacityModal
         isOpen={teamModalOpen}
         teams={teamCapacities}
+        people={people}
         referencedTeamNames={referencedTeamNames}
+        assignedPersonIds={assignedPersonIds}
+        initialTab={capacityModalTab}
         onClose={() => setTeamModalOpen(false)}
-        onSave={setTeamCapacities}
+        onSave={handleSaveCapacities}
+      />
+
+      <ProjectAssignmentModal
+        isOpen={assigningProject !== null}
+        project={assigningProject}
+        people={people}
+        teams={teamCapacities}
+        personSummaries={allPersonSimulatedSummaries}
+        onClose={() => setAssigningProjectId(null)}
+        onSave={handleSaveProjectAssignments}
+        onQuickAddPerson={handleQuickAddPerson}
       />
 
       {notification && (

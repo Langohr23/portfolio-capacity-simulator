@@ -23,7 +23,7 @@ import {
 interface CapacityChartProps {
   data: MonthlyCapacityPoint[];
   scenarioView: ScenarioView;
-  selectedTeam: string;
+  scopeLabel: string;
   hasChanges: boolean;
 }
 
@@ -108,7 +108,7 @@ const CustomChartTooltip: React.FC<CustomTooltipProps> = ({
 export const CapacityChart: React.FC<CapacityChartProps> = ({
   data,
   scenarioView,
-  selectedTeam,
+  scopeLabel,
   hasChanges
 }) => {
   const [showOriginalLine, setShowOriginalLine] = useState(true);
@@ -148,7 +148,7 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
               Monatliche Kapazitätsauslastung
             </h2>
             <span className="text-xs px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
-              {selectedTeam === 'ALL' ? 'Alle Teams' : selectedTeam} · Netto{' '}
+              {scopeLabel} · Netto{' '}
               <span className="tabular-nums font-semibold">{netCapacity} PT</span>
               /Mon.
             </span>

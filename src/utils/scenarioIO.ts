@@ -1,7 +1,9 @@
 import {
   PORTFOLIO_LAYERS,
+  PersonCapacity,
   PortfolioLayer,
   Project,
+  ProjectAssignment,
   ScenarioSnapshot,
   ScenarioView,
   TeamCapacity
@@ -29,7 +31,9 @@ export function exportScenarioJson(params: {
   horizonMonths: 12 | 15 | 18;
   projects: Project[];
   teamCapacities: TeamCapacity[];
+  people: PersonCapacity[];
   selectedTeam: string;
+  selectedPersonId: string;
   selectedLayer: PortfolioLayer | 'ALL';
   scenarioView: ScenarioView;
 }): string {
@@ -41,10 +45,12 @@ export function exportScenarioJson(params: {
     isDemo: params.isDemo,
     horizonMonths: params.horizonMonths,
     selectedTeam: params.selectedTeam,
+    selectedPersonId: params.selectedPersonId,
     selectedLayer: params.selectedLayer,
     scenarioView: params.scenarioView,
     projects: params.projects,
-    teamCapacities: params.teamCapacities
+    teamCapacities: params.teamCapacities,
+    people: params.people
   };
 
   const json = JSON.stringify(snapshot, null, 2);
@@ -93,6 +99,33 @@ function clampPct(value: number): number {
   return value;
 }
 
+function parseAssignmentsArray(
+  rawList: unknown,
+  knownPersonIds: Set<string>
+): ProjectAssignment[] {
+  if (!Array.isArray(rawList)) return [];
+  const result: ProjectAssignment[] = [];
+  for (let i = 0; i < rawList.length; i += 1) {
+    const item = rawList[i];
+    if (!isRecord(item)) continue;
+    const personId = asOptionalNonEmptyString(item.personId);
+    const effortDays = item.effortDays;
+    if (
+      personId &&
+      knownPersonIds.has(personId) &&
+      typeof effortDays === 'number' &&
+      isFinite(effortDays) &&
+      effortDays >= 0
+    ) {
+      result.push({
+        personId,
+        effortDays: Math.round(effortDays * 10) / 10
+      });
+    }
+  }
+  return result;
+}
+
 export function parseScenarioJson(
   rawText: string,
   fallbackFileName?: string
@@ -134,6 +167,59 @@ export function parseScenarioJson(
       ok: false,
       error: 'Die Szenario-Datei enthält keine gültigen Team-Kapazitäten.'
     };
+  }
+
+  const normalizedPeople: PersonCapacity[] = [];
+  const knownPersonIds = new Set<string>();
+  if (Array.isArray(parsed.people)) {
+    for (let i = 0; i < parsed.people.length; i += 1) {
+      const rawPerson = parsed.people[i];
+      if (!isRecord(rawPerson)) {
+        return {
+          ok: false,
+          error: 'Mindestens ein Personen-Eintrag in der JSON-Datei ist ungültig.'
+        };
+      }
+      const name = asOptionalNonEmptyString(rawPerson.name);
+      const id = asOptionalNonEmptyString(rawPerson.id) ?? `person-${i + 1}`;
+      const teamName = asOptionalNonEmptyString(rawPerson.teamName) ?? 'Allgemein';
+      const gross =
+        typeof rawPerson.grossCapacityPerMonth === 'number' &&
+        isFinite(rawPerson.grossCapacityPerMonth) &&
+        rawPerson.grossCapacityPerMonth >= 0
+          ? rawPerson.grossCapacityPerMonth
+          : 20;
+      const runPct =
+        typeof rawPerson.runCompliancePct === 'number' &&
+        isFinite(rawPerson.runCompliancePct) &&
+        rawPerson.runCompliancePct >= 0
+          ? clampPct(rawPerson.runCompliancePct)
+          : 25;
+      const techPct =
+        typeof rawPerson.techDebtPct === 'number' &&
+        isFinite(rawPerson.techDebtPct) &&
+        rawPerson.techDebtPct >= 0
+          ? clampPct(rawPerson.techDebtPct)
+          : 15;
+      if (!name) {
+        return {
+          ok: false,
+          error: 'Mindestens eine Person in der JSON-Datei hat keinen Namen.'
+        };
+      }
+      if (!knownPersonIds.has(id)) {
+        knownPersonIds.add(id);
+        normalizedPeople.push({
+          id,
+          name,
+          teamName,
+          skills: asTrimmedStringArray(rawPerson.skills),
+          grossCapacityPerMonth: gross,
+          runCompliancePct: runPct,
+          techDebtPct: techPct
+        });
+      }
+    }
   }
 
   const normalizedProjects: Project[] = [];
@@ -206,6 +292,15 @@ export function parseScenarioJson(
 
     const wasUnscheduled = Boolean(rawProject.wasUnscheduled);
 
+    const originalAssignments = parseAssignmentsArray(
+      rawProject.originalAssignments,
+      knownPersonIds
+    );
+    const assignments = parseAssignmentsArray(
+      rawProject.assignments,
+      knownPersonIds
+    );
+
     normalizedProjects.push({
       id,
       key,
@@ -215,6 +310,8 @@ export function parseScenarioJson(
       teams,
       multiTeamMode,
       pinnedTeam,
+      originalAssignments,
+      assignments,
       originalStartDate,
       originalEndDate,
       startDate,
@@ -275,7 +372,7 @@ export function parseScenarioJson(
     }
   }
 
-  // Ensure every team referenced by projects exists in teamCapacities
+  // Ensure every team referenced by projects or people exists in teamCapacities
   for (let i = 0; i < normalizedProjects.length; i += 1) {
     const project = normalizedProjects[i];
     for (let j = 0; j < project.teams.length; j += 1) {
@@ -289,6 +386,19 @@ export function parseScenarioJson(
           techDebtPct: 15
         });
       }
+    }
+  }
+
+  for (let i = 0; i < normalizedPeople.length; i += 1) {
+    const tName = normalizedPeople[i].teamName;
+    if (!knownTeamNames.has(tName)) {
+      knownTeamNames.add(tName);
+      normalizedTeams.push({
+        teamName: tName,
+        grossCapacityPerMonth: 60,
+        runCompliancePct: 25,
+        techDebtPct: 15
+      });
     }
   }
 
@@ -310,6 +420,15 @@ export function parseScenarioJson(
     typeof rawSelectedTeam === 'string' &&
     (rawSelectedTeam === 'ALL' || knownTeamNames.has(rawSelectedTeam))
       ? rawSelectedTeam
+      : 'ALL';
+
+  const rawSelectedPersonId = parsed.selectedPersonId;
+  const selectedPersonId =
+    typeof rawSelectedPersonId === 'string' &&
+    (rawSelectedPersonId === 'ALL' ||
+      rawSelectedPersonId === 'UNASSIGNED' ||
+      knownPersonIds.has(rawSelectedPersonId))
+      ? rawSelectedPersonId
       : 'ALL';
 
   const rawSelectedLayer = parsed.selectedLayer;
@@ -336,10 +455,12 @@ export function parseScenarioJson(
       isDemo,
       horizonMonths,
       selectedTeam,
+      selectedPersonId,
       selectedLayer,
       scenarioView,
       projects: normalizedProjects,
-      teamCapacities: normalizedTeams
+      teamCapacities: normalizedTeams,
+      people: normalizedPeople
     }
   };
 }
