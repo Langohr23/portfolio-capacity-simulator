@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
 import {
+  BarChart3,
   Download,
   FolderOpen,
   Layers,
@@ -11,6 +12,7 @@ import {
   Users
 } from 'lucide-react';
 import {
+  AppView,
   PORTFOLIO_LAYERS,
   PersonCapacity,
   PortfolioLayer,
@@ -23,6 +25,8 @@ import {
 } from '../utils/capacityEngine';
 
 interface TopControlBarProps {
+  activeView: AppView;
+  onChangeView: (view: AppView) => void;
   datasetName: string;
   isDemo: boolean;
   teamCapacities: TeamCapacity[];
@@ -40,7 +44,6 @@ interface TopControlBarProps {
   hasChanges: boolean;
   onResetSimulation: () => void;
   onOpenCsvImport: () => void;
-  onOpenTeamModal: () => void;
   onExportCsv: () => void;
   onExportScenario: () => void;
   onImportScenarioFile: (file: File) => void;
@@ -48,6 +51,8 @@ interface TopControlBarProps {
 }
 
 export const TopControlBar: React.FC<TopControlBarProps> = ({
+  activeView,
+  onChangeView,
   datasetName,
   isDemo,
   teamCapacities,
@@ -65,7 +70,6 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
   hasChanges,
   onResetSimulation,
   onOpenCsvImport,
-  onOpenTeamModal,
   onExportCsv,
   onExportScenario,
   onImportScenarioFile,
@@ -126,14 +130,6 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
               <Upload className="w-3.5 h-3.5 text-slate-500" />
               Neue CSV importieren
             </button>
-            <button
-              type="button"
-              onClick={onOpenTeamModal}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
-            >
-              <Sliders className="w-3.5 h-3.5 text-slate-500" />
-              Personen &amp; Kapazitäten
-            </button>
             <input
               ref={scenarioInputRef}
               type="file"
@@ -176,8 +172,45 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
           </div>
         </div>
 
-        {/* Bottom Row: Filters & Scenario Switch */}
-        <div className="pt-3 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
+        {/* View Switcher Row */}
+        <div className="pt-3 flex flex-wrap items-center justify-between gap-3">
+          <nav
+            aria-label="Ansichten"
+            className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-100 p-1 gap-1"
+          >
+            <button
+              type="button"
+              onClick={() => onChangeView('projects')}
+              className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                activeView === 'projects'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5 text-blue-600" />
+              Projekte &amp; Kapazitäten (Gantt)
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeView('capacity-config')}
+              className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                activeView === 'capacity-config'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Sliders className="w-3.5 h-3.5 text-indigo-600" />
+              Kapazitäten konfigurieren
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-medium tabular-nums">
+                {people.length} Pers. · {teamCapacities.length} Teams
+              </span>
+            </button>
+          </nav>
+        </div>
+
+        {/* Bottom Row: Filters & Scenario Switch (only in Projects view) */}
+        {activeView === 'projects' && (
+          <div className="pt-3 mt-3 border-t border-slate-100 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
           {/* Left: Team, Layer, Horizon */}
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
@@ -304,6 +337,7 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
             </button>
           </div>
         </div>
+        )}
       </div>
     </header>
   );

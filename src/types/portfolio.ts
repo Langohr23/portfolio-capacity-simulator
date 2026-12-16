@@ -10,6 +10,8 @@ export type MultiTeamStrategy = 'split' | 'first';
 
 export type ScenarioView = 'simulated' | 'original';
 
+export type AppView = 'projects' | 'capacity-config';
+
 export type ProjectStatus = 'active' | 'paused';
 
 export interface PersonCapacity {

@@ -1,17 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import { CapacityChart } from './components/CapacityChart';
+import { CapacityConfigView } from './components/CapacityConfigView';
 import { CsvImportModal } from './components/CsvImportModal';
 import { EmptyStateLanding } from './components/EmptyStateLanding';
 import { KpiCards } from './components/KpiCards';
 import { PersonWorkloadOverview } from './components/PersonWorkloadOverview';
 import { ProjectAssignmentModal } from './components/ProjectAssignmentModal';
 import { ProjectTable } from './components/ProjectTable';
-import { TeamCapacityModal } from './components/TeamCapacityModal';
 import { TopControlBar } from './components/TopControlBar';
 import { UnscheduledBacklog } from './components/UnscheduledBacklog';
 import { createDemoPortfolio } from './data/demoPortfolio';
 import {
+  AppView,
   PersonCapacity,
   PortfolioLayer,
   Project,
@@ -70,8 +71,8 @@ export function App() {
 
   const [csvModalOpen, setCsvModalOpen] = useState(false);
   const [pendingCsvFile, setPendingCsvFile] = useState<File | null>(null);
-  const [teamModalOpen, setTeamModalOpen] = useState(false);
-  const [capacityModalTab, setCapacityModalTab] = useState<'people' | 'teams'>(
+  const [activeView, setActiveView] = useState<AppView>('projects');
+  const [capacityConfigTab, setCapacityConfigTab] = useState<'people' | 'teams'>(
     'people'
   );
   const [assigningProjectId, setAssigningProjectId] = useState<string | null>(
@@ -371,6 +372,11 @@ export function App() {
     ) {
       setSelectedPersonId('ALL');
     }
+
+    setNotification({
+      type: 'success',
+      message: `Kapazitäten gespeichert (${updatedPeople.length} Personen, ${updatedTeams.length} Teams).`
+    });
   };
 
   const handleExportScenario = () => {
@@ -415,7 +421,7 @@ export function App() {
     setScenarioView(loaded.scenarioView ?? 'simulated');
     setCsvModalOpen(false);
     setPendingCsvFile(null);
-    setTeamModalOpen(false);
+    setActiveView('projects');
     setAssigningProjectId(null);
     setNotification({
       type: 'success',
@@ -650,6 +656,8 @@ export function App() {
       ) : (
         <>
           <TopControlBar
+            activeView={activeView}
+            onChangeView={setActiveView}
             datasetName={datasetName}
             isDemo={isDemo}
             teamCapacities={teamCapacities}
@@ -667,10 +675,6 @@ export function App() {
             hasChanges={hasChanges}
             onResetSimulation={handleResetSimulation}
             onOpenCsvImport={handleOpenCsvModal}
-            onOpenTeamModal={() => {
-              setCapacityModalTab('people');
-              setTeamModalOpen(true);
-            }}
             onExportCsv={() => exportDecisionListCsv(projects, conflictsMap, people)}
             onExportScenario={handleExportScenario}
             onImportScenarioFile={handleImportScenarioFile}
@@ -678,52 +682,66 @@ export function App() {
           />
 
           <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-            <KpiCards kpis={kpis} scenarioView={scenarioView} />
+            {activeView === 'projects' ? (
+              <>
+                <ProjectTable
+                  projects={scheduledProjects}
+                  people={people}
+                  months={months}
+                  selectedTeam={selectedTeam}
+                  selectedPersonId={selectedPersonId}
+                  scenarioView={scenarioView}
+                  conflictsMap={conflictsMap}
+                  onToggleStatus={handleToggleStatus}
+                  onShiftMonths={handleShiftMonths}
+                  onRevertProject={handleRevertProject}
+                  onSetMultiTeamPin={handleSetMultiTeamPin}
+                  onOpenAssignModal={(project) => setAssigningProjectId(project.id)}
+                />
 
-            <CapacityChart
-              data={chartSeries}
-              scenarioView={scenarioView}
-              scopeLabel={chartScopeLabel}
-              hasChanges={hasChanges}
-            />
+                <KpiCards kpis={kpis} scenarioView={scenarioView} />
 
-            <PersonWorkloadOverview
-              summaries={personSummaries}
-              months={months}
-              selectedPersonId={selectedPersonId}
-              unassignedProjectsCount={unassignedProjectsCount}
-              scenarioView={scenarioView}
-              onSelectPerson={handleSelectPerson}
-              onOpenPeopleModal={() => {
-                setCapacityModalTab('people');
-                setTeamModalOpen(true);
-              }}
-            />
+                <CapacityChart
+                  data={chartSeries}
+                  scenarioView={scenarioView}
+                  scopeLabel={chartScopeLabel}
+                  hasChanges={hasChanges}
+                />
 
-            {scenarioView === 'simulated' && (
-              <UnscheduledBacklog
-                projects={unscheduledProjects}
+                <PersonWorkloadOverview
+                  summaries={personSummaries}
+                  months={months}
+                  selectedPersonId={selectedPersonId}
+                  unassignedProjectsCount={unassignedProjectsCount}
+                  scenarioView={scenarioView}
+                  onSelectPerson={handleSelectPerson}
+                  onOpenPeopleModal={() => {
+                    setCapacityConfigTab('people');
+                    setActiveView('capacity-config');
+                  }}
+                />
+
+                {scenarioView === 'simulated' && (
+                  <UnscheduledBacklog
+                    projects={unscheduledProjects}
+                    people={people}
+                    months={months}
+                    onScheduleProject={handleScheduleFromBacklog}
+                    onOpenAssignModal={(project) => setAssigningProjectId(project.id)}
+                  />
+                )}
+              </>
+            ) : (
+              <CapacityConfigView
+                teams={teamCapacities}
                 people={people}
-                months={months}
-                onScheduleProject={handleScheduleFromBacklog}
-                onOpenAssignModal={(project) => setAssigningProjectId(project.id)}
+                projectCountByTeam={projectCountByTeam}
+                assignedPersonIds={assignedPersonIds}
+                initialTab={capacityConfigTab}
+                onBackToProjects={() => setActiveView('projects')}
+                onSave={handleSaveCapacities}
               />
             )}
-
-            <ProjectTable
-              projects={scheduledProjects}
-              people={people}
-              months={months}
-              selectedTeam={selectedTeam}
-              selectedPersonId={selectedPersonId}
-              scenarioView={scenarioView}
-              conflictsMap={conflictsMap}
-              onToggleStatus={handleToggleStatus}
-              onShiftMonths={handleShiftMonths}
-              onRevertProject={handleRevertProject}
-              onSetMultiTeamPin={handleSetMultiTeamPin}
-              onOpenAssignModal={(project) => setAssigningProjectId(project.id)}
-            />
           </main>
         </>
       )}
@@ -739,17 +757,6 @@ export function App() {
           setPendingCsvFile(null);
         }}
         onImportComplete={handleCsvImportComplete}
-      />
-
-      <TeamCapacityModal
-        isOpen={teamModalOpen}
-        teams={teamCapacities}
-        people={people}
-        projectCountByTeam={projectCountByTeam}
-        assignedPersonIds={assignedPersonIds}
-        initialTab={capacityModalTab}
-        onClose={() => setTeamModalOpen(false)}
-        onSave={handleSaveCapacities}
       />
 
       <ProjectAssignmentModal
