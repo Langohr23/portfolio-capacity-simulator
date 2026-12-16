@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   GitBranch,
@@ -36,7 +37,12 @@ import { formatDateShortDE, isoToUtcMs } from '../utils/dateUtils';
 
 export type SortField = 'score' | 'startDate' | 'effort' | 'key';
 export type SortDirection = 'asc' | 'desc';
-export type TableQuickFilter = 'all' | 'modified' | 'conflicts' | 'paused';
+export type TableQuickFilter =
+  | 'all'
+  | 'modified'
+  | 'conflicts'
+  | 'paused'
+  | 'completed';
 
 interface ProjectTableProps {
   projects: Project[];
@@ -125,6 +131,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
       if (quickFilter === 'modified' && !isProjectModified(p)) return false;
       if (quickFilter === 'conflicts' && !conflictsMap.has(p.id)) return false;
       if (quickFilter === 'paused' && p.status !== 'paused') return false;
+      if (quickFilter === 'completed' && p.status !== 'completed') return false;
       return true;
     });
 
@@ -180,12 +187,14 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
     let modified = 0;
     let conflicts = 0;
     let paused = 0;
+    let completed = 0;
     for (const p of projects) {
       if (isProjectModified(p)) modified++;
       if (conflictsMap.has(p.id)) conflicts++;
       if (p.status === 'paused') paused++;
+      if (p.status === 'completed') completed++;
     }
-    return { modified, conflicts, paused };
+    return { modified, conflicts, paused, completed };
   }, [projects, conflictsMap]);
 
   const computeBarStyle = (
@@ -245,7 +254,15 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                 { id: 'all', label: `Alle (${projects.length})` },
                 { id: 'modified', label: `Geändert (${counts.modified})` },
                 { id: 'conflicts', label: `Konflikte (${counts.conflicts})` },
-                { id: 'paused', label: `Pausiert (${counts.paused})` }
+                { id: 'paused', label: `Pausiert (${counts.paused})` },
+                ...(counts.completed > 0
+                  ? [
+                      {
+                        id: 'completed' as const,
+                        label: `Abgeschlossen (${counts.completed})`
+                      }
+                    ]
+                  : [])
               ] as const
             ).map((f) => (
               <button
@@ -332,6 +349,9 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                   p,
                   scenarioView
                 );
+                const rowStatus = isOriginalView ? p.originalStatus : p.status;
+                const isCompleted = rowStatus === 'completed';
+                const isPaused = rowStatus === 'paused';
                 const conflicts = conflictsMap.get(p.id) || [];
                 const modified = isProjectModified(p);
                 const effectiveTeams = getEffectiveTeams(p);
@@ -368,37 +388,47 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                   >
                     {/* Status Toggle */}
                     <td className="py-3 px-4 align-top">
-                      <button
-                        type="button"
-                        disabled={isOriginalView}
-                        onClick={() => onToggleStatus(p.id)}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
-                          isOriginalView ? 'opacity-60 cursor-not-allowed ' : ''
-                        }${
-                          isActive
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                            : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
-                        }`}
-                        title={
-                          isOriginalView
-                            ? 'In Original-Ansicht schreibgeschützt'
-                            : isActive
-                            ? 'Klicken zum Pausieren'
-                            : 'Klicken zum Aktivieren'
-                        }
-                      >
-                        {isActive ? (
-                          <>
-                            <Play className="w-3 h-3 fill-current" />
-                            Aktiv
-                          </>
-                        ) : (
-                          <>
-                            <Pause className="w-3 h-3 fill-current" />
-                            Pausiert
-                          </>
-                        )}
-                      </button>
+                      {isCompleted ? (
+                        <span
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border bg-slate-100 text-slate-700 border-slate-300"
+                          title="Bereits abgeschlossen (aus Import)"
+                        >
+                          <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                          Abgeschlossen
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isOriginalView}
+                          onClick={() => onToggleStatus(p.id)}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                            isOriginalView ? 'opacity-60 cursor-not-allowed ' : ''
+                          }${
+                            isActive
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                              : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                          }`}
+                          title={
+                            isOriginalView
+                              ? 'In Original-Ansicht schreibgeschützt'
+                              : isActive
+                              ? 'Klicken zum Pausieren'
+                              : 'Klicken zum Aktivieren'
+                          }
+                        >
+                          {isActive ? (
+                            <>
+                              <Play className="w-3 h-3 fill-current" />
+                              Aktiv
+                            </>
+                          ) : (
+                            <>
+                              <Pause className="w-3 h-3 fill-current" />
+                              Pausiert
+                            </>
+                          )}
+                        </button>
+                      )}
                     </td>
 
                     {/* Project & Layer & Conflicts */}
@@ -409,8 +439,12 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                         </span>
                         <div className="min-w-0">
                           <div
-                            className={`font-semibold text-slate-900 leading-snug ${
-                              !isActive ? 'line-through text-slate-500' : ''
+                            className={`font-semibold leading-snug ${
+                              isPaused
+                                ? 'line-through text-slate-500'
+                                : isCompleted
+                                ? 'text-slate-600'
+                                : 'text-slate-900'
                             }`}
                           >
                             {p.title}
@@ -508,7 +542,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                         )}
 
                         <div className="flex flex-wrap items-center gap-1.5">
-                          {!isOriginalView && (
+                          {!isOriginalView && !isCompleted && (
                             <button
                               type="button"
                               onClick={() => onOpenAssignModal(p)}
@@ -531,7 +565,8 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
 
                           {p.teams.length > 1 &&
                             assignments.length === 0 &&
-                            !isOriginalView && (
+                            !isOriginalView &&
+                            !isCompleted && (
                               <select
                                 value={
                                   p.multiTeamMode === 'single' && p.pinnedTeam
@@ -667,7 +702,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                           )}
                         </div>
 
-                        {!isOriginalView && (
+                        {!isOriginalView && !isCompleted && (
                           <div className="flex items-center gap-1 shrink-0">
                             <button
                               type="button"

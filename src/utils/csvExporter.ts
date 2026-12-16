@@ -41,7 +41,9 @@ export function buildDecisionAction(
   peopleMap?: Map<string, PersonCapacity>
 ): string {
   const actions: string[] = [];
-  if (project.status === 'paused') {
+  if (project.status === 'completed') {
+    actions.push('Bereits abgeschlossen');
+  } else if (project.status === 'paused') {
     actions.push('Pausieren / Zurückstellen');
   } else {
     if (project.wasUnscheduled && project.startDate && project.endDate) {
@@ -121,8 +123,16 @@ export function generateDecisionListCsvContent(
       formatAssignmentsList(p.assignments, peopleMap),
       String(p.effortDays).replace('.', ','),
       p.score ?? '',
-      p.originalStatus === 'active' ? 'Aktiv' : 'Pausiert',
-      p.status === 'active' ? 'Aktiv' : 'Pausiert',
+      p.originalStatus === 'completed'
+        ? 'Abgeschlossen'
+        : p.originalStatus === 'active'
+        ? 'Aktiv'
+        : 'Pausiert',
+      p.status === 'completed'
+        ? 'Abgeschlossen'
+        : p.status === 'active'
+        ? 'Aktiv'
+        : 'Pausiert',
       formatDateDE(p.originalStartDate),
       formatDateDE(p.originalEndDate),
       formatDateDE(p.startDate),

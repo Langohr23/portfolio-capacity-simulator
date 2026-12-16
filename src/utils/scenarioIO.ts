@@ -282,8 +282,17 @@ export function parseScenarioJson(
     const dependencies = asTrimmedStringArray(rawProject.dependencies);
 
     const originalStatus =
-      rawProject.originalStatus === 'paused' ? 'paused' : 'active';
-    const status = rawProject.status === 'paused' ? 'paused' : 'active';
+      rawProject.originalStatus === 'completed'
+        ? 'completed'
+        : rawProject.originalStatus === 'paused'
+        ? 'paused'
+        : 'active';
+    const status =
+      rawProject.status === 'completed'
+        ? 'completed'
+        : rawProject.status === 'paused'
+        ? 'paused'
+        : 'active';
 
     const shiftMonths =
       typeof rawProject.shiftMonths === 'number' && isFinite(rawProject.shiftMonths)

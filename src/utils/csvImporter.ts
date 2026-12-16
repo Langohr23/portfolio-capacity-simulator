@@ -8,6 +8,7 @@ import {
   PortfolioLayer,
   Project,
   ProjectAssignment,
+  ProjectStatus,
   TeamCapacity
 } from '../types/portfolio';
 import {
@@ -138,6 +139,48 @@ export function convertEffortToDays(rawValue: number, unit: EffortUnit): number 
   return Math.round(days * 10) / 10;
 }
 
+export function normalizeProjectStatus(
+  raw: string | undefined | null
+): ProjectStatus {
+  const val = (raw || '').trim().toLowerCase();
+  if (!val) return 'active';
+
+  if (
+    val === 'done' ||
+    val === 'fertig' ||
+    val === 'abgeschlossen' ||
+    val === 'erledigt' ||
+    val === 'closed' ||
+    val === 'geschlossen' ||
+    val === 'resolved' ||
+    val === 'gelöst' ||
+    val === 'geloest' ||
+    val === 'complete' ||
+    val === 'completed' ||
+    val === 'finished' ||
+    val === 'beendet' ||
+    val === 'deployed' ||
+    val === 'released' ||
+    val === 'veröffentlicht' ||
+    val === 'veroeffentlicht'
+  ) {
+    return 'completed';
+  }
+
+  if (
+    val === 'paused' ||
+    val === 'pausiert' ||
+    val === 'on hold' ||
+    val === 'parked' ||
+    val === 'zurückgestellt' ||
+    val === 'zurueckgestellt'
+  ) {
+    return 'paused';
+  }
+
+  return 'active';
+}
+
 export function normalizeLayer(raw: string | undefined | null): PortfolioLayer {
   const val = (raw || '').trim().toLowerCase();
   if (!val) return 'Grow';
@@ -212,6 +255,13 @@ const FIELD_ALIASES: Record<MappingFieldKey, string[]> = {
     'type',
     'ebene',
     'level'
+  ],
+  status: [
+    'status',
+    'vorgangsstatus',
+    'issue status',
+    'zustand',
+    'state'
   ],
   layer: [
     'layer',
@@ -382,6 +432,7 @@ export function autoMapColumns(headers: string[]): ColumnMapping {
     key: null,
     title: null,
     issueType: null,
+    status: null,
     layer: null,
     team: null,
     assignee: null,
@@ -617,6 +668,10 @@ export function buildProjectsFromCsv(
       });
     }
 
+    const importedStatus = mapping.status
+      ? normalizeProjectStatus(row[mapping.status])
+      : 'active';
+
     projects.push({
       id: `${key}-${index}-${Math.random().toString(36).slice(2, 6)}`,
       key,
@@ -634,8 +689,8 @@ export function buildProjectsFromCsv(
       effortDays,
       score,
       dependencies,
-      originalStatus: 'active',
-      status: 'active',
+      originalStatus: importedStatus,
+      status: importedStatus,
       shiftMonths: 0,
       wasUnscheduled: !validRange
     });

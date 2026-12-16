@@ -61,6 +61,11 @@ const TARGET_FIELDS: Array<{
     hint: 'Filtert Initiatives/Epics gegen Sub-Tasks'
   },
   {
+    key: 'status',
+    label: 'Status (optional)',
+    hint: 'Erkennt z.B. Done, Fertig, Abgeschlossen'
+  },
+  {
     key: 'layer',
     label: 'Layer',
     hint: 'Compliance, Grow, Transform, TechDebt'
@@ -122,6 +127,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     key: null,
     title: null,
     issueType: null,
+    status: null,
     layer: null,
     team: null,
     assignee: null,

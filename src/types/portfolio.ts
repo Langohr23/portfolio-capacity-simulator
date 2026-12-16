@@ -12,7 +12,7 @@ export type ScenarioView = 'simulated' | 'original';
 
 export type AppView = 'projects' | 'capacity-config';
 
-export type ProjectStatus = 'active' | 'paused';
+export type ProjectStatus = 'active' | 'paused' | 'completed';
 
 export interface PersonCapacity {
   id: string;
@@ -85,6 +85,7 @@ export type MappingFieldKey =
   | 'key'
   | 'title'
   | 'issueType'
+  | 'status'
   | 'layer'
   | 'team'
   | 'assignee'

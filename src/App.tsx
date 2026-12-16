@@ -180,11 +180,10 @@ export function App() {
 
   const handleToggleStatus = (projectId: string) => {
     setProjects((prev) =>
-      prev.map((p) =>
-        p.id === projectId
-          ? { ...p, status: p.status === 'active' ? 'paused' : 'active' }
-          : p
-      )
+      prev.map((p) => {
+        if (p.id !== projectId || p.status === 'completed') return p;
+        return { ...p, status: p.status === 'active' ? 'paused' : 'active' };
+      })
     );
   };
 
@@ -477,7 +476,9 @@ export function App() {
   ]);
 
   const unscheduledProjects = useMemo(() => {
-    return filteredProjects.filter((p) => !p.startDate || !p.endDate);
+    return filteredProjects.filter(
+      (p) => (!p.startDate || !p.endDate) && p.status !== 'completed'
+    );
   }, [filteredProjects]);
 
   const scheduledProjects = useMemo(() => {
