@@ -52,6 +52,7 @@ interface ChangesChecklistViewProps {
   layers: LayerConfig[];
   people: PersonCapacity[];
   datasetName: string;
+  scenarioName?: string;
   kpis?: PortfolioKpis;
   conflictsMap: Map<string, DependencyConflict[]>;
   governanceWarningsMap?: Map<string, GovernanceWarning[]>;
@@ -234,6 +235,7 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
   layers,
   people,
   datasetName,
+  scenarioName,
   kpis,
   conflictsMap,
   governanceWarningsMap,
@@ -358,6 +360,7 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
   const handleCopyCabProtocol = async () => {
     const md = buildCabSummaryMarkdown({
       datasetName,
+      scenarioName,
       projects,
       layers,
       people,
@@ -386,9 +389,9 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
                 Änderungen für Jira übertragen
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Vorher/Nachher-Übersicht aller simulierten Anpassungen im
-                gesamten Portfolio — unabhängig von den Filtern in der
-                Projekt-Ansicht.
+                Vorher/Nachher-Übersicht aller simulierten Anpassungen
+                {scenarioName ? ` im Szenario „${scenarioName}“` : ''} —
+                unabhängig von den Filtern in der Projekt-Ansicht.
               </p>
             </div>
           </div>

@@ -2,6 +2,7 @@ import {
   DEFAULT_LAYERS,
   LayerConfig,
   PersistedState,
+  ScenarioVariant,
   isDefaultMandatoryLayerId
 } from '../types/portfolio';
 
@@ -109,6 +110,27 @@ export function loadPersistedState(): PersistedState | null {
       appliedChangeIds: Array.isArray(parsed.appliedChangeIds)
         ? parsed.appliedChangeIds.filter((id) => typeof id === 'string')
         : [],
+      scenarios: Array.isArray(parsed.scenarios)
+        ? (parsed.scenarios as ScenarioVariant[]).filter(
+            (s) =>
+              s &&
+              typeof s === 'object' &&
+              typeof s.id === 'string' &&
+              typeof s.name === 'string' &&
+              s.overrides &&
+              typeof s.overrides === 'object'
+          )
+        : undefined,
+      activeScenarioId:
+        typeof parsed.activeScenarioId === 'string' &&
+        parsed.activeScenarioId.trim()
+          ? parsed.activeScenarioId.trim()
+          : undefined,
+      compareScenarioId:
+        typeof parsed.compareScenarioId === 'string' &&
+        parsed.compareScenarioId.trim()
+          ? parsed.compareScenarioId.trim()
+          : null,
       projects: parsed.projects.map((p) => {
         const teams = Array.isArray(p.teams) ? p.teams : ['Allgemein'];
         return {

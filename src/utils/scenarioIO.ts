@@ -11,7 +11,9 @@ import {
   ProjectStatus,
   ResourceType,
   ResourceTypeFilter,
+  SCENARIO_COLORS,
   ScenarioSnapshot,
+  ScenarioVariant,
   ScenarioView,
   TeamCapacity,
   isDefaultMandatoryLayerId
@@ -51,6 +53,9 @@ export function exportScenarioJson(params: {
   scenarioView: ScenarioView;
   jiraBaseUrl?: string;
   appliedChangeIds?: string[];
+  scenarios?: ScenarioVariant[];
+  activeScenarioId?: string;
+  compareScenarioId?: string | null;
 }): string {
   const snapshot: ScenarioSnapshot = {
     format: SCENARIO_FORMAT,
@@ -67,6 +72,9 @@ export function exportScenarioJson(params: {
     scenarioView: params.scenarioView,
     jiraBaseUrl: params.jiraBaseUrl ?? '',
     appliedChangeIds: params.appliedChangeIds ?? [],
+    scenarios: params.scenarios,
+    activeScenarioId: params.activeScenarioId,
+    compareScenarioId: params.compareScenarioId ?? null,
     projects: params.projects,
     layers: params.layers,
     departments: params.departments,
@@ -636,6 +644,42 @@ export function parseScenarioJson(
       )
     : [];
 
+  let normalizedScenarios: ScenarioVariant[] | undefined;
+  if (Array.isArray(parsed.scenarios) && parsed.scenarios.length > 0) {
+    const list: ScenarioVariant[] = [];
+    for (let i = 0; i < parsed.scenarios.length; i += 1) {
+      const rawS = parsed.scenarios[i];
+      if (!isRecord(rawS)) continue;
+      const id = asOptionalNonEmptyString(rawS.id) ?? `scenario-${i + 1}`;
+      const name = asOptionalNonEmptyString(rawS.name) ?? `Szenario ${i + 1}`;
+      const color =
+        asOptionalNonEmptyString(rawS.color) ??
+        SCENARIO_COLORS[list.length % SCENARIO_COLORS.length];
+      const overrides: ScenarioVariant['overrides'] = {};
+      if (isRecord(rawS.overrides)) {
+        Object.keys(rawS.overrides).forEach((pid) => {
+          const rawPatch = (rawS.overrides as Record<string, unknown>)[pid];
+          if (validProjectIds.has(pid) && isRecord(rawPatch)) {
+            overrides[pid] = rawPatch as ScenarioVariant['overrides'][string];
+          }
+        });
+      }
+      const scApplied = Array.isArray(rawS.appliedChangeIds)
+        ? rawS.appliedChangeIds.filter(
+            (idItem): idItem is string =>
+              typeof idItem === 'string' && validProjectIds.has(idItem)
+          )
+        : [];
+      list.push({ id, name, color, overrides, appliedChangeIds: scApplied });
+    }
+    if (list.length > 0) {
+      normalizedScenarios = list;
+    }
+  }
+
+  const activeScenarioId = asOptionalNonEmptyString(parsed.activeScenarioId);
+  const compareScenarioId = asOptionalNonEmptyString(parsed.compareScenarioId) ?? null;
+
   return {
     ok: true,
     data: {
@@ -653,6 +697,9 @@ export function parseScenarioJson(
       scenarioView,
       jiraBaseUrl,
       appliedChangeIds,
+      scenarios: normalizedScenarios,
+      activeScenarioId,
+      compareScenarioId,
       projects: normalizedProjects,
       layers: normalizedLayers,
       departments: normalizedDepartments,

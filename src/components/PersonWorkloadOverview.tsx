@@ -294,7 +294,15 @@ export const PersonWorkloadOverview: React.FC<PersonWorkloadOverviewProps> = ({
 
                       {/* Monthly Heatmap */}
                       {summary.monthlyLoads.map((ml) => {
-                        let cellClass = 'bg-slate-50 text-slate-400';
+                        const monthCap = ml.netCapacity ?? summary.netCapacity;
+                        const contractEndedIdle =
+                          monthCap <= 0 &&
+                          ml.demand <= 0 &&
+                          getPersonResourceType(person) === 'external' &&
+                          Boolean(person.contractEndDate);
+                        let cellClass = contractEndedIdle
+                          ? 'bg-slate-100/70 text-slate-300'
+                          : 'bg-slate-50 text-slate-400';
                         if (ml.demand > 0) {
                           if (ml.isOverloaded) {
                             cellClass = 'bg-red-100 text-red-800 font-bold';
@@ -320,8 +328,12 @@ export const PersonWorkloadOverview: React.FC<PersonWorkloadOverviewProps> = ({
                                   ? 'ring-2 ring-dashed ring-rose-500'
                                   : ''
                               }`}
-                              title={`${person.name} · ${ml.label}: ${ml.demand} / ${summary.netCapacity} PT (${ml.utilizationPct}%)${
-                                ml.afterContractEnd
+                              title={`${person.name} · ${ml.label}: ${ml.demand} / ${monthCap} PT (${ml.utilizationPct}%)${
+                                contractEndedIdle
+                                  ? ` — Vertrag beendet (${formatDateDE(
+                                      person.contractEndDate
+                                    )})`
+                                  : ml.afterContractEnd
                                   ? ` — ACHTUNG: Einsatz nach Vertragsende (${formatDateDE(
                                       person.contractEndDate
                                     )})`

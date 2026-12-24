@@ -7,6 +7,8 @@
 
 ## Ideen / Mittelfristig
 
+- [ ] **UI-Übersichtlichkeit – Paket 1 (Header & Layout):** Kopfzeile auf 1–2 kompakte Zeilen verschlanken (Branding + Reiter in einer Zeile), Detailfilter (*Person, Layer, Intern/Extern, Horizont*) in einklappbares Filter-Popover mit aktiven Filter-Chips auslagern, *Abteilungen / Personen / Backlog* als Tab-Container mit Warn-Badges bündeln und lange Untertitel in dezente `?`-Tooltips verschieben.
+- [ ] **UI-Übersichtlichkeit – Paket 2 (Simulations-Flow & Tabelle):** Kompakte 1-Zeilen-KPI-Leiste + Kapazitäts-Chart nach oben direkt über die Projekttabelle (optional fixierbar für Live-Feedback beim Verschieben), Projekttabelle entschlacken (ruhigere Farbhierarchie/weniger Badges, kompakte Personenanzeige, seltene Zeilen-Aktionen im `⋯`-Kontextmenü, optionaler Kompakt-Modus).
 - [ ] Projekte nicht nur pausieren, sondern auch komplett aus der Planung herausnehmen können (ins Backlog setzen lassen und komplett beenden)
 - [ ] README um Screenshots der Anwendung erweitern
 
@@ -14,6 +16,7 @@
 
 ## Später / Nice-to-have
 
+- [ ] **UI-Übersichtlichkeit – Paket 3 (Detail-Drawer):** Projekt-Detail-Panel (Slide-Over-Drawer rechts) statt Modal, um Personen, Projektleiter, Layer, Termine und Abhängigkeiten im Kontext von Chart & Tabelle zu bearbeiten.
 - [ ] Automatischer CI-Build-Check bei jedem Push auf `main` (`.github/workflows/ci.yml`)
 - [ ] Abwesenheiten / Urlaubszeiten pro Person monatsgenau pflegen
 

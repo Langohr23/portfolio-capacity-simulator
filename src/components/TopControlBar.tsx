@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   BarChart3,
   Building2,
+  Copy,
   Layers,
   ListChecks,
   Presentation,
@@ -18,11 +19,13 @@ import {
   PersonCapacity,
   PortfolioLayer,
   ResourceTypeFilter,
+  ScenarioVariant,
   ScenarioView,
   TeamCapacity,
   UNASSIGNED_DEPARTMENT_ID,
   getPersonResourceType
 } from '../types/portfolio';
+import { MAX_SCENARIOS } from '../utils/scenarioHelpers';
 import {
   getDepartmentNetCapacity,
   getEffectivePersonDepartmentId,
@@ -53,6 +56,12 @@ interface TopControlBarProps {
   onChangeHorizon: (months: 12 | 15 | 18) => void;
   scenarioView: ScenarioView;
   onChangeScenarioView: (view: ScenarioView) => void;
+  scenarios?: ScenarioVariant[];
+  activeScenarioId?: string;
+  onSelectScenario?: (scenarioId: string) => void;
+  onCloneScenario?: (sourceScenarioId: string) => void;
+  compareScenarioId?: string | null;
+  onSelectCompareScenario?: (scenarioId: string | null) => void;
   hasChanges: boolean;
   modifiedCount: number;
   openChangesCount: number;
@@ -83,6 +92,12 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
   onChangeHorizon,
   scenarioView,
   onChangeScenarioView,
+  scenarios = [],
+  activeScenarioId,
+  onSelectScenario,
+  onCloneScenario,
+  compareScenarioId,
+  onSelectCompareScenario,
   hasChanges,
   modifiedCount,
   openChangesCount,
@@ -400,7 +415,7 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
           </div>
 
           {/* Right: Scenario Comparison & Reset */}
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5">
               <button
                 type="button"
@@ -411,20 +426,82 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Original (CSV-Stand)
+                Original
               </button>
+              {scenarios.length > 1 && onSelectScenario ? (
+                <select
+                  aria-label="Aktives Szenario wählen"
+                  value={activeScenarioId || scenarios[0].id}
+                  onChange={(e) => {
+                    onSelectScenario(e.target.value);
+                    onChangeScenarioView('simulated');
+                  }}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold focus:outline-none cursor-pointer ${
+                    scenarioView === 'simulated'
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'bg-transparent text-slate-700'
+                  }`}
+                >
+                  {scenarios.map((s) => (
+                    <option
+                      key={s.id}
+                      value={s.id}
+                      className="bg-white text-slate-900 font-medium"
+                    >
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onChangeScenarioView('simulated')}
+                  className={`px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+                    scenarioView === 'simulated'
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {scenarios[0]?.name || 'Simuliertes Szenario'}
+                </button>
+              )}
+            </div>
+
+            {onCloneScenario && scenarios.length > 0 && (
               <button
                 type="button"
-                onClick={() => onChangeScenarioView('simulated')}
-                className={`px-3 py-1 rounded-md text-xs font-semibold transition-all ${
-                  scenarioView === 'simulated'
-                    ? 'bg-blue-600 text-white shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                disabled={scenarios.length >= MAX_SCENARIOS}
+                onClick={() =>
+                  onCloneScenario(activeScenarioId || scenarios[0].id)
+                }
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:text-blue-700 disabled:opacity-40 text-xs font-semibold text-slate-700 transition-colors"
+                title="Aktives Szenario als neue What-If-Variante klonen"
               >
-                Simuliertes Szenario
+                <Copy className="w-3 h-3" />
+                + Variante
               </button>
-            </div>
+            )}
+
+            {scenarios.length > 1 && onSelectCompareScenario && (
+              <select
+                aria-label="Vergleichsszenario im Chart"
+                value={compareScenarioId || ''}
+                onChange={(e) =>
+                  onSelectCompareScenario(e.target.value || null)
+                }
+                className="px-2.5 py-1.5 rounded-lg border border-violet-200 bg-violet-50 text-xs font-semibold text-violet-900 focus:outline-none"
+                title="Zweite Bedarfslinie als Vergleich im Chart einblenden"
+              >
+                <option value="">Vergleich: Aus</option>
+                {scenarios
+                  .filter((s) => s.id !== activeScenarioId)
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      Vergleich: {s.name}
+                    </option>
+                  ))}
+              </select>
+            )}
 
             <button
               type="button"
@@ -435,10 +512,10 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
                   ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
                   : 'border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed'
               }`}
-              title="Alle Verschiebungen und Pausierungen auf den CSV-Ausgangsstand zurücksetzen"
+              title="Alle Änderungen im aktiven Szenario auf den CSV-Ausgangsstand zurücksetzen"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              Simulation zurücksetzen
+              Zurücksetzen
             </button>
           </div>
         </div>

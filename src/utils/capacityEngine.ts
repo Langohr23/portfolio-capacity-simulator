@@ -48,6 +48,147 @@ export function getPersonNetCapacity(person: PersonCapacity): number {
   );
 }
 
+/**
+ * Computes a person's net project capacity for a specific calendar month,
+ * respecting contractEndDate on external resources (pro-rated by calendar days).
+ */
+export function getPersonNetCapacityForMonth(
+  person: PersonCapacity,
+  monthBucket: MonthBucket
+): number {
+  const baseNet = getPersonNetCapacity(person);
+  if (
+    getPersonResourceType(person) !== 'external' ||
+    !person.contractEndDate
+  ) {
+    return baseNet;
+  }
+  const endIso = person.contractEndDate.trim();
+  if (!endIso) return baseNet;
+  if (monthBucket.startIso > endIso) return 0;
+  if (monthBucket.endIso <= endIso) return baseNet;
+  const totalDays = diffDaysInclusive(monthBucket.startIso, monthBucket.endIso);
+  const activeDays = diffDaysInclusive(monthBucket.startIso, endIso);
+  if (totalDays <= 0 || activeDays <= 0) return 0;
+  return round1(baseNet * (activeDays / totalDays));
+}
+
+export function getTeamNetCapacityForMonth(
+  teamCapacities: TeamCapacity[],
+  teamFilter: string,
+  monthBucket: MonthBucket,
+  people: PersonCapacity[] = [],
+  personFilter: string = 'ALL',
+  resourceTypeFilter: ResourceTypeFilter = 'ALL',
+  departmentFilter: string = 'ALL'
+): number {
+  const matchesResource = (p: PersonCapacity) =>
+    resourceTypeFilter === 'ALL' ||
+    getPersonResourceType(p) === resourceTypeFilter;
+
+  if (personFilter !== 'ALL' && personFilter !== 'UNASSIGNED') {
+    const person = people.find((p) => p.id === personFilter);
+    if (!person || !matchesResource(person)) return 0;
+    if (
+      departmentFilter !== 'ALL' &&
+      !matchesDepartment(
+        getEffectivePersonDepartmentId(person, teamCapacities),
+        departmentFilter
+      )
+    ) {
+      return 0;
+    }
+    return getPersonNetCapacityForMonth(person, monthBucket);
+  }
+
+  if (teamFilter === 'ALL') {
+    if (departmentFilter !== 'ALL') {
+      const peopleCap = people
+        .filter(
+          (p) =>
+            matchesResource(p) &&
+            matchesDepartment(
+              getEffectivePersonDepartmentId(p, teamCapacities),
+              departmentFilter
+            )
+        )
+        .reduce((sum, p) => sum + getPersonNetCapacityForMonth(p, monthBucket), 0);
+
+      const emptyTeamsCap =
+        resourceTypeFilter === 'external'
+          ? 0
+          : teamCapacities
+              .filter(
+                (team) =>
+                  matchesDepartment(team.departmentId ?? null, departmentFilter) &&
+                  !people.some((p) => p.teamName === team.teamName)
+              )
+              .reduce((sum, team) => sum + getNetCapacity(team), 0);
+
+      return round1(peopleCap + emptyTeamsCap);
+    }
+
+    const knownTeams = new Set(teamCapacities.map((t) => t.teamName));
+    const teamSum = teamCapacities.reduce((sum, team) => {
+      const members = people.filter((p) => p.teamName === team.teamName);
+      if (members.length > 0) {
+        return (
+          sum +
+          members
+            .filter(matchesResource)
+            .reduce(
+              (s, p) => s + getPersonNetCapacityForMonth(p, monthBucket),
+              0
+            )
+        );
+      }
+      return resourceTypeFilter === 'external'
+        ? sum
+        : sum + getNetCapacity(team);
+    }, 0);
+    const orphanPeopleSum = people
+      .filter((p) => !knownTeams.has(p.teamName) && matchesResource(p))
+      .reduce(
+        (sum, p) => sum + getPersonNetCapacityForMonth(p, monthBucket),
+        0
+      );
+    return round1(teamSum + orphanPeopleSum);
+  }
+
+  const teamMembers = people.filter((p) => {
+    if (p.teamName !== teamFilter) return false;
+    if (
+      departmentFilter !== 'ALL' &&
+      !matchesDepartment(
+        getEffectivePersonDepartmentId(p, teamCapacities),
+        departmentFilter
+      )
+    ) {
+      return false;
+    }
+    return true;
+  });
+  if (people.some((p) => p.teamName === teamFilter)) {
+    return round1(
+      teamMembers
+        .filter(matchesResource)
+        .reduce((sum, p) => sum + getPersonNetCapacityForMonth(p, monthBucket), 0)
+    );
+  }
+  if (resourceTypeFilter === 'external') {
+    return 0;
+  }
+  const found = teamCapacities.find((t) => t.teamName === teamFilter);
+  if (!found) return 0;
+  if (
+    departmentFilter !== 'ALL' &&
+    !matchesDepartment(found.departmentId ?? null, departmentFilter)
+  ) {
+    return 0;
+  }
+  return getNetCapacity(found);
+}
+
 export function getEffectiveTeamNetCapacity(
   team: TeamCapacity,
   people: PersonCapacity[]
@@ -486,20 +627,20 @@ export function calculateMonthlySeries(
   departmentFilter: string = 'ALL',
   layers: LayerConfig[] = DEFAULT_LAYERS
 ): MonthlyCapacityPoint[] {
-  const netCapacity = getTeamNetCapacityForFilter(
-    teamCapacities,
-    teamFilter,
-    people,
-    personFilter,
-    resourceTypeFilter,
-    departmentFilter
-  );
-
   const buckets: MonthlyCapacityPoint[] = months.map((m) => {
     const layerDemands: Record<string, number> = {};
     layers.forEach((l) => {
       layerDemands[l.id] = 0;
     });
+    const monthNetCapacity = getTeamNetCapacityForMonth(
+      teamCapacities,
+      teamFilter,
+      m,
+      people,
+      personFilter,
+      resourceTypeFilter,
+      departmentFilter
+    );
     return {
       monthKey: m.key,
       label: m.label,
@@ -508,7 +649,7 @@ export function calculateMonthlySeries(
       month: m.month,
       layerDemands,
       totalDemand: 0,
-      netCapacity,
+      netCapacity: monthNetCapacity,
       utilizationPct: 0,
       isOverloaded: false,
       overloadDelta: 0
@@ -573,14 +714,16 @@ export function calculateMonthlySeries(
     });
     b.totalDemand = round1(sum);
     b.utilizationPct =
-      netCapacity > 0
-        ? Math.round((b.totalDemand / netCapacity) * 100)
+      b.netCapacity > 0
+        ? Math.round((b.totalDemand / b.netCapacity) * 100)
         : b.totalDemand > 0
         ? 999
         : 0;
     b.isOverloaded =
-      netCapacity > 0 ? b.totalDemand > netCapacity + 0.05 : b.totalDemand > 0;
-    b.overloadDelta = b.isOverloaded ? round1(b.totalDemand - netCapacity) : 0;
+      b.netCapacity > 0
+        ? b.totalDemand > b.netCapacity + 0.05
+        : b.totalDemand > 0;
+    b.overloadDelta = b.isOverloaded ? round1(b.totalDemand - b.netCapacity) : 0;
   }
 
   return buckets;
@@ -967,15 +1110,16 @@ export function calculatePersonLoadSummaries(
 
     const monthlyLoads: PersonMonthLoad[] = months.map((m, i) => {
       const demand = round1(monthlyDemand[i]);
+      const monthNetCap = getPersonNetCapacityForMonth(person, m);
       const utilizationPct =
-        netCapacity > 0
-          ? Math.round((demand / netCapacity) * 100)
+        monthNetCap > 0
+          ? Math.round((demand / monthNetCap) * 100)
           : demand > 0
           ? 999
           : 0;
       const isOverloaded =
-        netCapacity > 0 ? demand > netCapacity + 0.05 : demand > 0;
-      const overloadDelta = isOverloaded ? round1(demand - netCapacity) : 0;
+        monthNetCap > 0 ? demand > monthNetCap + 0.05 : demand > 0;
+      const overloadDelta = isOverloaded ? round1(demand - monthNetCap) : 0;
       const afterContractEnd =
         Boolean(contractEndDate) && demand > 0 && m.endIso > contractEndDate!;
 
@@ -991,6 +1135,7 @@ export function calculatePersonLoadSummaries(
         shortLabel: m.shortLabel,
         label: m.label,
         demand,
+        netCapacity: monthNetCap,
         utilizationPct,
         isOverloaded,
         overloadDelta,
@@ -1117,6 +1262,7 @@ export function calculateDepartmentLoadSummaries(
           shortLabel: pt.shortLabel,
           label: pt.label,
           demand: pt.totalDemand,
+          netCapacity: pt.netCapacity,
           utilizationPct: pt.utilizationPct,
           isOverloaded: pt.isOverloaded,
           overloadDelta: pt.overloadDelta

@@ -93,6 +93,7 @@ interface ProjectTableProps {
   onOpenDetailsModal: (project: Project) => void;
   onOpenCabNote: (project: Project) => void;
   onPauseExclusivePeers?: (project: Project) => void;
+  onResolveDependencyConflicts?: (projectId?: string) => void;
 }
 
 export const ProjectTable: React.FC<ProjectTableProps> = ({
@@ -118,7 +119,8 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
   onOpenAssignModal,
   onOpenDetailsModal,
   onOpenCabNote,
-  onPauseExclusivePeers
+  onPauseExclusivePeers,
+  onResolveDependencyConflicts
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [quickFilter, setQuickFilter] = useState<TableQuickFilter>('all');
@@ -327,6 +329,19 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {!isOriginalView &&
+            onResolveDependencyConflicts &&
+            conflictsMap.size > 0 && (
+              <button
+                type="button"
+                onClick={() => onResolveDependencyConflicts()}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold transition-colors"
+                title="Alle abhängigen Projekte mit Terminkonflikt automatisch nachziehen (Vorschau)"
+              >
+                <GitBranch className="w-3.5 h-3.5" />
+                Kaskade auflösen
+              </button>
+            )}
           {/* Search */}
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -712,7 +727,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                               {conflicts.map((c, idx) => (
                                 <div
                                   key={`dep-${idx}`}
-                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium mr-1 ${
+                                  className={`inline-flex flex-wrap items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium mr-1 ${
                                     c.severity === 'error'
                                       ? 'bg-red-50 text-red-700 border border-red-200'
                                       : 'bg-amber-50 text-amber-800 border border-amber-200'
@@ -720,6 +735,20 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                                 >
                                   <AlertTriangle className="w-3 h-3 shrink-0" />
                                   <span>{c.reason}</span>
+                                  {!isOriginalView &&
+                                    onResolveDependencyConflicts &&
+                                    c.reason.startsWith('Startet vor Ende') && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onResolveDependencyConflicts(p.id)
+                                        }
+                                        className="ml-0.5 px-1.5 py-0.2 rounded bg-white border border-red-300 text-red-700 hover:bg-red-100 text-[10px] font-semibold"
+                                        title="Dieses Projekt und nachfolgende Abhängigkeiten automatisch nachziehen"
+                                      >
+                                        Nachziehen
+                                      </button>
+                                    )}
                                 </div>
                               ))}
                               {govWarnings.map((w, idx) => (

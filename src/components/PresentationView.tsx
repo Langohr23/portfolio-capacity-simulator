@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Flag,
+  GitBranch,
   Layers,
   ListOrdered,
   Lock,
@@ -73,6 +74,9 @@ interface PresentationViewProps {
   onToggleStatus: (projectId: string) => void;
   onShiftMonths: (projectId: string, delta: number) => void;
   onUpdateDates?: (projectId: string, startDate: string, endDate: string) => void;
+  onResolveDependencyConflicts?: () => void;
+  compareScenarioLabel?: string | null;
+  compareScenarioColor?: string;
   onOpenPlanningView: () => void;
 }
 
@@ -107,6 +111,9 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
   onToggleStatus,
   onShiftMonths,
   onUpdateDates,
+  onResolveDependencyConflicts,
+  compareScenarioLabel,
+  compareScenarioColor,
   onOpenPlanningView
 }) => {
   const [grouping, setGrouping] = useState<GanttGrouping>('layer');
@@ -479,6 +486,20 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
               Live-Simulation
             </button>
           )}
+
+          {showSimControls &&
+            onResolveDependencyConflicts &&
+            conflictsMap.size > 0 && (
+              <button
+                type="button"
+                onClick={onResolveDependencyConflicts}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold transition-colors"
+                title="Abhängigkeits-Kaskade mit Vorschau auflösen"
+              >
+                <GitBranch className="w-3.5 h-3.5" />
+                Konflikte auflösen
+              </button>
+            )}
 
           <button
             type="button"
@@ -1066,6 +1087,8 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
         scenarioView={scenarioView}
         scopeLabel={scopeLabel}
         hasChanges={hasChanges}
+        compareScenarioLabel={compareScenarioLabel}
+        compareScenarioColor={compareScenarioColor}
       />
     </div>
   );

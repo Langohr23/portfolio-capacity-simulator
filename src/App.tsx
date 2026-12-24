@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, CheckCircle2, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Undo2, X } from 'lucide-react';
 import { CabDecisionModal } from './components/CabDecisionModal';
 import { CapacityChart } from './components/CapacityChart';
 import { CapacityConfigView, ConfigTab } from './components/CapacityConfigView';
+import { CascadePreviewModal } from './components/CascadePreviewModal';
 import { ChangesChecklistView } from './components/ChangesChecklistView';
 import { CsvImportModal } from './components/CsvImportModal';
 import { DataManagementView } from './components/DataManagementView';
@@ -17,6 +18,10 @@ import {
   ProjectDetailsPatch
 } from './components/ProjectDetailsModal';
 import { ProjectTable } from './components/ProjectTable';
+import {
+  ScenarioComparisonPanel,
+  ScenarioComparisonRow
+} from './components/ScenarioComparisonPanel';
 import { TopControlBar } from './components/TopControlBar';
 import { UnscheduledBacklog } from './components/UnscheduledBacklog';
 import { createDemoPortfolio } from './data/demoPortfolio';
@@ -32,6 +37,8 @@ import {
   ProjectAssignment,
   ProjectStatus,
   ResourceTypeFilter,
+  SCENARIO_COLORS,
+  ScenarioVariant,
   ScenarioView,
   TeamCapacity,
   UNASSIGNED_DEPARTMENT_ID,
@@ -63,6 +70,20 @@ import {
 } from './utils/capacityIO';
 import { exportScenarioJson, readScenarioFile } from './utils/scenarioIO';
 import {
+  DEFAULT_SCENARIO_ID,
+  MAX_SCENARIOS,
+  buildInitialScenarioState,
+  computeOverridesFromProjects,
+  createScenarioId,
+  materializeProjectsForScenario,
+  remapScenarioOverridesOnConfigSave
+} from './utils/scenarioHelpers';
+import {
+  CascadeShiftMode,
+  previewCascadeForShift,
+  previewResolveAllConflicts
+} from './utils/dependencyEngine';
+import {
   addMonthsISO,
   computeExactMonthShift,
   formatDateDE,
@@ -78,10 +99,95 @@ import {
 
 export function App() {
   const initialPersisted = useMemo(() => loadPersistedState(), []);
+  const initialScenarioState = useMemo(() => {
+    if (!initialPersisted) {
+      return {
+        baseProjects: [] as Project[],
+        scenarios: [
+          {
+            id: DEFAULT_SCENARIO_ID,
+            name: 'Base Case',
+            color: SCENARIO_COLORS[0],
+            overrides: {},
+            appliedChangeIds: []
+          }
+        ] as ScenarioVariant[],
+        activeScenarioId: DEFAULT_SCENARIO_ID,
+        compareScenarioId: null as string | null
+      };
+    }
+    return buildInitialScenarioState(
+      initialPersisted.projects,
+      initialPersisted.scenarios,
+      initialPersisted.activeScenarioId,
+      initialPersisted.compareScenarioId,
+      initialPersisted.appliedChangeIds
+    );
+  }, [initialPersisted]);
 
-  const [projects, setProjects] = useState<Project[]>(
-    () => initialPersisted?.projects ?? []
+  const [baseProjects, setBaseProjects] = useState<Project[]>(
+    () => initialScenarioState.baseProjects
   );
+  const [scenarios, setScenarios] = useState<ScenarioVariant[]>(
+    () => initialScenarioState.scenarios
+  );
+  const [activeScenarioId, setActiveScenarioId] = useState<string>(
+    () => initialScenarioState.activeScenarioId
+  );
+  const [compareScenarioId, setCompareScenarioId] = useState<string | null>(
+    () => initialScenarioState.compareScenarioId
+  );
+
+  const activeScenario = useMemo(
+    () => scenarios.find((s) => s.id === activeScenarioId) || scenarios[0],
+    [scenarios, activeScenarioId]
+  );
+
+  const compareScenario = useMemo(
+    () =>
+      compareScenarioId && compareScenarioId !== activeScenario?.id
+        ? scenarios.find((s) => s.id === compareScenarioId) || null
+        : null,
+    [scenarios, compareScenarioId, activeScenario?.id]
+  );
+
+  const projects = useMemo(
+    () => materializeProjectsForScenario(baseProjects, activeScenario),
+    [baseProjects, activeScenario]
+  );
+
+  const appliedChangeIds = activeScenario?.appliedChangeIds ?? [];
+
+  const setProjects = (updater: Project[] | ((prev: Project[]) => Project[])) => {
+    setScenarios((prevScenarios) =>
+      prevScenarios.map((sc) => {
+        if (sc.id !== (activeScenario?.id ?? activeScenarioId)) return sc;
+        const curr = materializeProjectsForScenario(baseProjects, sc);
+        const next = typeof updater === 'function' ? updater(curr) : updater;
+        return {
+          ...sc,
+          overrides: computeOverridesFromProjects(baseProjects, next)
+        };
+      })
+    );
+  };
+
+  const setAppliedChangeIds = (
+    updater: string[] | ((prev: string[]) => string[])
+  ) => {
+    setScenarios((prevScenarios) =>
+      prevScenarios.map((sc) => {
+        if (sc.id !== (activeScenario?.id ?? activeScenarioId)) return sc;
+        const next =
+          typeof updater === 'function' ? updater(sc.appliedChangeIds) : updater;
+        return {
+          ...sc,
+          appliedChangeIds: next
+        };
+      })
+    );
+  };
+
   const [layers, setLayers] = useState<LayerConfig[]>(
     () => initialPersisted?.layers ?? DEFAULT_LAYERS.map((l) => ({ ...l }))
   );
@@ -105,9 +211,6 @@ export function App() {
   );
   const [jiraBaseUrl, setJiraBaseUrl] = useState<string>(
     () => initialPersisted?.jiraBaseUrl ?? ''
-  );
-  const [appliedChangeIds, setAppliedChangeIds] = useState<string[]>(
-    () => initialPersisted?.appliedChangeIds ?? []
   );
 
   const [selectedDepartmentId, setSelectedDepartmentId] =
@@ -138,22 +241,35 @@ export function App() {
     requireReason: boolean;
     onApply: (reason: string) => void;
   } | null>(null);
+  const [pendingCascade, setPendingCascade] = useState<{
+    rootProjectId: string | null;
+    nextRootStart?: string;
+    nextRootEnd?: string;
+    nextRootShift?: number;
+    rootActionLabel: string;
+    rootRequiresOverride: boolean;
+    rootWarningText: string | null;
+    targetProjectId?: string;
+  } | null>(null);
+  const [cascadeMode, setCascadeMode] = useState<CascadeShiftMode>('months');
   const [notification, setNotification] = useState<{
     type: 'success' | 'error';
     message: string;
+    undoAction?: () => void;
   } | null>(null);
 
   useEffect(() => {
     if (!notification || notification.type !== 'success') return;
+    const delay = notification.undoAction ? 10000 : 5000;
     const timer = window.setTimeout(() => {
       setNotification(null);
-    }, 5000);
+    }, delay);
     return () => window.clearTimeout(timer);
   }, [notification]);
 
   // Persist to LocalStorage whenever portfolio state changes
   useEffect(() => {
-    if (projects.length > 0) {
+    if (baseProjects.length > 0) {
       savePersistedState({
         version: 5,
         datasetName,
@@ -165,10 +281,14 @@ export function App() {
         teamCapacities,
         people,
         jiraBaseUrl,
-        appliedChangeIds
+        appliedChangeIds,
+        scenarios,
+        activeScenarioId: activeScenario?.id ?? activeScenarioId,
+        compareScenarioId
       });
     }
   }, [
+    baseProjects,
     projects,
     layers,
     departments,
@@ -178,7 +298,11 @@ export function App() {
     isDemo,
     horizonMonths,
     jiraBaseUrl,
-    appliedChangeIds
+    appliedChangeIds,
+    scenarios,
+    activeScenario?.id,
+    activeScenarioId,
+    compareScenarioId
   ]);
 
   const unmarkApplied = (projectId: string) => {
@@ -215,7 +339,11 @@ export function App() {
 
   const handleLoadDemo = () => {
     const demo = createDemoPortfolio();
-    setProjects(demo.projects);
+    const init = buildInitialScenarioState(demo.projects);
+    setBaseProjects(init.baseProjects);
+    setScenarios(init.scenarios);
+    setActiveScenarioId(init.activeScenarioId);
+    setCompareScenarioId(null);
     setLayers(demo.layers);
     setDepartments(demo.departments);
     setTeamCapacities(demo.teams);
@@ -228,7 +356,6 @@ export function App() {
     setSelectedResourceType('ALL');
     setSelectedLayer('ALL');
     setScenarioView('simulated');
-    setAppliedChangeIds([]);
   };
 
   const handleLandingFileSelected = (file: File) => {
@@ -243,14 +370,24 @@ export function App() {
 
   const handleClearLocalData = () => {
     clearPersistedState();
-    setProjects([]);
+    setBaseProjects([]);
+    setScenarios([
+      {
+        id: DEFAULT_SCENARIO_ID,
+        name: 'Base Case',
+        color: SCENARIO_COLORS[0],
+        overrides: {},
+        appliedChangeIds: []
+      }
+    ]);
+    setActiveScenarioId(DEFAULT_SCENARIO_ID);
+    setCompareScenarioId(null);
     setLayers(DEFAULT_LAYERS.map((l) => ({ ...l })));
     setDepartments(DEFAULT_DEPARTMENTS);
     setTeamCapacities([]);
     setPeople([]);
     setDatasetName('');
     setIsDemo(false);
-    setAppliedChangeIds([]);
     setSelectedDepartmentId('ALL');
     setSelectedTeam('ALL');
     setSelectedPersonId('ALL');
@@ -273,7 +410,11 @@ export function App() {
     people: PersonCapacity[];
     fileName: string;
   }) => {
-    setProjects(res.projects);
+    const init = buildInitialScenarioState(res.projects);
+    setBaseProjects(init.baseProjects);
+    setScenarios(init.scenarios);
+    setActiveScenarioId(init.activeScenarioId);
+    setCompareScenarioId(null);
     setLayers(res.layers);
     setDepartments(res.departments);
     setTeamCapacities(res.teams);
@@ -286,9 +427,67 @@ export function App() {
     setSelectedResourceType('ALL');
     setSelectedLayer('ALL');
     setScenarioView('simulated');
-    setAppliedChangeIds([]);
     setCsvModalOpen(false);
     setPendingCsvFile(null);
+  };
+
+  // Multi-Scenario actions
+  const handleSelectScenario = (scenarioId: string) => {
+    if (!scenarios.some((s) => s.id === scenarioId)) return;
+    setActiveScenarioId(scenarioId);
+    if (compareScenarioId === scenarioId) {
+      setCompareScenarioId(null);
+    }
+    setScenarioView('simulated');
+  };
+
+  const handleCloneScenario = (sourceScenarioId: string) => {
+    if (scenarios.length >= MAX_SCENARIOS) return;
+    const source =
+      scenarios.find((s) => s.id === sourceScenarioId) || activeScenario;
+    if (!source) return;
+    const presetNames = ['Constrained', 'Accelerated', 'Option B', 'Option C'];
+    const defaultName =
+      presetNames.find(
+        (n) => !scenarios.some((s) => s.name.toLowerCase() === n.toLowerCase())
+      ) || `Variante ${scenarios.length + 1}`;
+    const id = createScenarioId(defaultName, scenarios);
+    const color = SCENARIO_COLORS[scenarios.length % SCENARIO_COLORS.length];
+    const cloned: ScenarioVariant = {
+      id,
+      name: defaultName,
+      color,
+      overrides: JSON.parse(JSON.stringify(source.overrides)),
+      appliedChangeIds: []
+    };
+    setScenarios((prev) => [...prev, cloned]);
+    setCompareScenarioId(source.id);
+    setActiveScenarioId(id);
+    setScenarioView('simulated');
+    setNotification({
+      type: 'success',
+      message: `Neue Variante „${defaultName}“ aus „${source.name}“ geklont.`
+    });
+  };
+
+  const handleRenameScenario = (scenarioId: string, newName: string) => {
+    const trimmed = newName.trim();
+    if (!trimmed) return;
+    setScenarios((prev) =>
+      prev.map((s) => (s.id === scenarioId ? { ...s, name: trimmed } : s))
+    );
+  };
+
+  const handleDeleteScenario = (scenarioId: string) => {
+    if (scenarios.length <= 1) return;
+    const next = scenarios.filter((s) => s.id !== scenarioId);
+    setScenarios(next);
+    if (activeScenarioId === scenarioId) {
+      setActiveScenarioId(next[0].id);
+    }
+    if (compareScenarioId === scenarioId) {
+      setCompareScenarioId(null);
+    }
   };
 
   const handleSelectDepartment = (deptId: string) => {
@@ -562,6 +761,70 @@ export function App() {
     });
   };
 
+  const buildRootGuardInfo = (
+    project: Project,
+    nextEnd: string,
+    isDelayed: boolean
+  ): { requiresOverride: boolean; warningText: string | null } => {
+    const mandatory = isProjectMandatory(project, layers, 'simulated');
+    const newlyExceedsDeadline =
+      Boolean(project.hardDeadline) &&
+      nextEnd > project.hardDeadline! &&
+      !(project.endDate && project.endDate > project.hardDeadline!);
+    const alreadyOverridden =
+      Boolean(project.isOverrideDecision) &&
+      Boolean(project.cabDecisionReason?.trim());
+    const requiresOverride =
+      newlyExceedsDeadline || (mandatory && isDelayed && !alreadyOverridden);
+    const warnings: string[] = [];
+    if (mandatory && isDelayed) {
+      warnings.push(
+        'Dieses Vorhaben ist als Pflichtprojekt (Mandatory) geschützt.'
+      );
+    }
+    if (newlyExceedsDeadline && project.hardDeadline) {
+      warnings.push(
+        `Das neue Enddatum (${formatDateDE(
+          nextEnd
+        )}) überschreitet die harte Frist${
+          project.deadlineLabel ? ` „${project.deadlineLabel}“` : ''
+        } (${formatDateDE(project.hardDeadline)}).`
+      );
+    }
+    return {
+      requiresOverride,
+      warningText: warnings.length > 0 ? warnings.join(' ') : null
+    };
+  };
+
+  const handleOpenResolveConflicts = (targetProjectId?: string) => {
+    const preview = previewResolveAllConflicts(
+      projects,
+      layers,
+      cascadeMode,
+      targetProjectId
+    );
+    if (preview.changes.length === 0 && preview.cycles.length === 0) {
+      setNotification({
+        type: 'success',
+        message: 'Keine automatisch auflösbaren Terminkonflikte gefunden.'
+      });
+      return;
+    }
+    const targetProject = targetProjectId
+      ? projects.find((p) => p.id === targetProjectId)
+      : undefined;
+    setPendingCascade({
+      rootProjectId: null,
+      rootActionLabel: targetProject
+        ? `Terminkonflikt für ${targetProject.key} und Nachfolger auflösen`
+        : 'Alle Terminkonflikte im Portfolio auflösen',
+      rootRequiresOverride: false,
+      rootWarningText: null,
+      targetProjectId
+    });
+  };
+
   const handleShiftMonths = (projectId: string, delta: number) => {
     const project = projects.find((p) => p.id === projectId);
     if (
@@ -602,6 +865,32 @@ export function App() {
           ) ?? 0
         : 0;
 
+    if (delta > 0) {
+      const cascade = previewCascadeForShift(
+        projects,
+        projectId,
+        nextStart,
+        nextEnd,
+        layers,
+        cascadeMode
+      );
+      if (cascade.changes.length > 0) {
+        const guard = buildRootGuardInfo(project, nextEnd, true);
+        setPendingCascade({
+          rootProjectId: projectId,
+          nextRootStart: nextStart,
+          nextRootEnd: nextEnd,
+          nextRootShift: nextShift,
+          rootActionLabel: `${project.key} um +${delta} Mon. verschieben (${formatDateDE(
+            nextStart
+          )} – ${formatDateDE(nextEnd)})`,
+          rootRequiresOverride: guard.requiresOverride,
+          rootWarningText: guard.warningText
+        });
+        return;
+      }
+    }
+
     runWithCabGuard(
       project,
       `Projekt um ${delta > 0 ? `+${delta}` : delta} Monat(e) verschieben (${formatDateDE(
@@ -639,6 +928,41 @@ export function App() {
     const project = projects.find((p) => p.id === projectId);
     if (!project || project.status === 'completed') return;
     const isDelayed = Boolean(project.endDate && endIso > project.endDate);
+    const exactShift = !project.wasUnscheduled
+      ? computeExactMonthShift(
+          project.originalStartDate,
+          project.originalEndDate,
+          startIso,
+          endIso
+        ) ?? 0
+      : 0;
+
+    if (isDelayed) {
+      const cascade = previewCascadeForShift(
+        projects,
+        projectId,
+        startIso,
+        endIso,
+        layers,
+        cascadeMode
+      );
+      if (cascade.changes.length > 0) {
+        const guard = buildRootGuardInfo(project, endIso, true);
+        setPendingCascade({
+          rootProjectId: projectId,
+          nextRootStart: startIso,
+          nextRootEnd: endIso,
+          nextRootShift: exactShift,
+          rootActionLabel: `${project.key} auf ${formatDateDE(
+            startIso
+          )} – ${formatDateDE(endIso)} ändern`,
+          rootRequiresOverride: guard.requiresOverride,
+          rootWarningText: guard.warningText
+        });
+        return;
+      }
+    }
+
     runWithCabGuard(
       project,
       `Zeitraum ändern auf ${formatDateDE(startIso)} – ${formatDateDE(endIso)}`,
@@ -648,19 +972,11 @@ export function App() {
         setProjects((prev) =>
           prev.map((p) => {
             if (p.id !== projectId || p.status === 'completed') return p;
-            const exactShift = !p.wasUnscheduled
-              ? computeExactMonthShift(
-                  p.originalStartDate,
-                  p.originalEndDate,
-                  startIso,
-                  endIso
-                )
-              : 0;
             return {
               ...p,
               startDate: startIso,
               endDate: endIso,
-              shiftMonths: exactShift ?? 0,
+              shiftMonths: exactShift,
               ...applyCabReasonPatch(p, overrideReason)
             };
           })
@@ -884,40 +1200,56 @@ export function App() {
     }
 
     const hasTeamRenames = Object.keys(teamRenames).length > 0;
-    setProjects((prev) =>
-      prev.map((p) => {
-        const nextTeams: string[] = [];
-        p.teams.forEach((t) => {
-          const renamed = hasTeamRenames ? teamRenames[t] ?? t : t;
-          if (!nextTeams.includes(renamed)) {
-            nextTeams.push(renamed);
-          }
-        });
-        const nextPinned =
-          hasTeamRenames && p.pinnedTeam
-            ? teamRenames[p.pinnedTeam] ?? p.pinnedTeam
-            : p.pinnedTeam;
-        const nextLayer = validLayerIds.has(p.layer)
-          ? p.layer
-          : fallbackLayerId;
-        const nextOrigLayer = validLayerIds.has(p.originalLayer)
-          ? p.originalLayer
-          : fallbackLayerId;
-        if (
-          !hasTeamRenames &&
-          nextLayer === p.layer &&
-          nextOrigLayer === p.originalLayer
-        ) {
-          return p;
+    const remapProject = (p: Project): Project => {
+      const nextTeams: string[] = [];
+      p.teams.forEach((t) => {
+        const renamed = hasTeamRenames ? teamRenames[t] ?? t : t;
+        if (!nextTeams.includes(renamed)) {
+          nextTeams.push(renamed);
         }
-        return {
-          ...p,
-          teams: nextTeams,
-          pinnedTeam: nextPinned,
-          layer: nextLayer,
-          originalLayer: nextOrigLayer
-        };
-      })
+      });
+      const nextOrigTeams: string[] | undefined = p.originalTeams
+        ? Array.from(
+            new Set(
+              p.originalTeams.map((t) =>
+                hasTeamRenames ? teamRenames[t] ?? t : t
+              )
+            )
+          )
+        : undefined;
+      const nextPinned =
+        hasTeamRenames && p.pinnedTeam
+          ? teamRenames[p.pinnedTeam] ?? p.pinnedTeam
+          : p.pinnedTeam;
+      const nextLayer = validLayerIds.has(p.layer) ? p.layer : fallbackLayerId;
+      const nextOrigLayer = validLayerIds.has(p.originalLayer)
+        ? p.originalLayer
+        : fallbackLayerId;
+      if (
+        !hasTeamRenames &&
+        nextLayer === p.layer &&
+        nextOrigLayer === p.originalLayer
+      ) {
+        return p;
+      }
+      return {
+        ...p,
+        teams: nextTeams,
+        originalTeams: nextOrigTeams,
+        pinnedTeam: nextPinned,
+        layer: nextLayer,
+        originalLayer: nextOrigLayer
+      };
+    };
+
+    setBaseProjects((prev) => prev.map(remapProject));
+    setScenarios((prev) =>
+      remapScenarioOverridesOnConfigSave(
+        prev,
+        teamRenames,
+        validLayerIds,
+        fallbackLayerId
+      )
     );
 
     if (selectedTeam !== 'ALL') {
@@ -1048,7 +1380,10 @@ export function App() {
       selectedLayer,
       scenarioView,
       jiraBaseUrl,
-      appliedChangeIds
+      appliedChangeIds,
+      scenarios,
+      activeScenarioId: activeScenario?.id ?? activeScenarioId,
+      compareScenarioId
     });
     setNotification({
       type: 'success',
@@ -1067,7 +1402,17 @@ export function App() {
     }
 
     const loaded = result.data;
-    setProjects(loaded.projects);
+    const init = buildInitialScenarioState(
+      loaded.projects,
+      loaded.scenarios,
+      loaded.activeScenarioId,
+      loaded.compareScenarioId,
+      loaded.appliedChangeIds
+    );
+    setBaseProjects(init.baseProjects);
+    setScenarios(init.scenarios);
+    setActiveScenarioId(init.activeScenarioId);
+    setCompareScenarioId(init.compareScenarioId);
     setLayers(loaded.layers ?? DEFAULT_LAYERS.map((l) => ({ ...l })));
     setDepartments(loaded.departments ?? DEFAULT_DEPARTMENTS);
     setTeamCapacities(loaded.teamCapacities);
@@ -1084,14 +1429,14 @@ export function App() {
     if (loaded.jiraBaseUrl) {
       setJiraBaseUrl(loaded.jiraBaseUrl);
     }
-    setAppliedChangeIds(loaded.appliedChangeIds ?? []);
     setCsvModalOpen(false);
     setPendingCsvFile(null);
     setActiveView('projects');
     setAssigningProjectId(null);
+    setDetailsProjectId(null);
     setNotification({
       type: 'success',
-      message: `Szenario geladen: ${loaded.datasetName} (${loaded.projects.length} Projekte)`
+      message: `Szenario geladen: ${loaded.datasetName} (${loaded.projects.length} Projekte, ${init.scenarios.length} Variante(n))`
     });
   };
 
@@ -1264,14 +1609,48 @@ export function App() {
     ]
   );
 
+  const compareSeries = useMemo(() => {
+    if (!compareScenario) return null;
+    const compProjects = materializeProjectsForScenario(
+      baseProjects,
+      compareScenario
+    );
+    return calculateMonthlySeries(
+      compProjects,
+      teamCapacities,
+      months,
+      selectedTeam,
+      selectedLayer,
+      'simulated',
+      people,
+      selectedPersonId,
+      selectedResourceType,
+      selectedDepartmentId,
+      layers
+    );
+  }, [
+    compareScenario,
+    baseProjects,
+    teamCapacities,
+    months,
+    selectedTeam,
+    selectedLayer,
+    people,
+    selectedPersonId,
+    selectedResourceType,
+    selectedDepartmentId,
+    layers
+  ]);
+
   const chartSeries = useMemo(() => {
     const activeSeries =
       scenarioView === 'original' ? originalSeries : simulatedSeries;
     return activeSeries.map((pt, i) => ({
       ...pt,
-      originalTotalDemand: originalSeries[i]?.totalDemand ?? 0
+      originalTotalDemand: originalSeries[i]?.totalDemand ?? 0,
+      compareTotalDemand: compareSeries ? compareSeries[i]?.totalDemand : undefined
     }));
-  }, [scenarioView, originalSeries, simulatedSeries]);
+  }, [scenarioView, originalSeries, simulatedSeries, compareSeries]);
 
   const conflictsMap = useMemo(
     () => detectDependencyConflicts(projects, scenarioView),
@@ -1359,6 +1738,121 @@ export function App() {
       governanceWarningsMap
     ]
   );
+
+  const scenarioComparisonRows = useMemo<ScenarioComparisonRow[]>(() => {
+    const originalConflicts = detectDependencyConflicts(baseProjects, 'original');
+    const originalGov = detectGovernanceWarnings(baseProjects, 'original');
+    const originalRow: ScenarioComparisonRow = {
+      id: '__ORIGINAL__',
+      name: 'Original (CSV-Stand)',
+      color: '#64748b',
+      isOriginal: true,
+      isActive: scenarioView === 'original',
+      isCompared: false,
+      kpis: computeKpis(
+        originalSeries,
+        originalSeries,
+        baseProjects,
+        originalConflicts,
+        months,
+        people,
+        selectedTeam,
+        selectedPersonId,
+        selectedResourceType,
+        selectedDepartmentId,
+        teamCapacities,
+        originalGov
+      ),
+      overridesCount: 0
+    };
+
+    const variantRows: ScenarioComparisonRow[] = scenarios.map((sc) => {
+      const scProjects = materializeProjectsForScenario(baseProjects, sc);
+      const scSeries = calculateMonthlySeries(
+        scProjects,
+        teamCapacities,
+        months,
+        selectedTeam,
+        selectedLayer,
+        'simulated',
+        people,
+        selectedPersonId,
+        selectedResourceType,
+        selectedDepartmentId,
+        layers
+      );
+      const scConflicts = detectDependencyConflicts(scProjects, 'simulated');
+      const scGov = detectGovernanceWarnings(scProjects, 'simulated');
+      const scKpis = computeKpis(
+        scSeries,
+        originalSeries,
+        scProjects,
+        scConflicts,
+        months,
+        people,
+        selectedTeam,
+        selectedPersonId,
+        selectedResourceType,
+        selectedDepartmentId,
+        teamCapacities,
+        scGov
+      );
+      const overridesCount = scProjects.filter(
+        (p) => p.isOverrideDecision
+      ).length;
+      return {
+        id: sc.id,
+        name: sc.name,
+        color: sc.color,
+        isActive: scenarioView === 'simulated' && sc.id === activeScenario?.id,
+        isCompared: sc.id === compareScenarioId,
+        kpis: scKpis,
+        overridesCount
+      };
+    });
+
+    return [originalRow, ...variantRows];
+  }, [
+    baseProjects,
+    scenarios,
+    activeScenario?.id,
+    compareScenarioId,
+    scenarioView,
+    originalSeries,
+    months,
+    people,
+    teamCapacities,
+    selectedDepartmentId,
+    selectedTeam,
+    selectedPersonId,
+    selectedResourceType,
+    selectedLayer,
+    layers
+  ]);
+
+  const activeCascadePreview = useMemo(() => {
+    if (!pendingCascade) return null;
+    if (
+      pendingCascade.rootProjectId &&
+      pendingCascade.nextRootStart &&
+      pendingCascade.nextRootEnd
+    ) {
+      return previewCascadeForShift(
+        projects,
+        pendingCascade.rootProjectId,
+        pendingCascade.nextRootStart,
+        pendingCascade.nextRootEnd,
+        layers,
+        cascadeMode
+      );
+    }
+    return previewResolveAllConflicts(
+      projects,
+      layers,
+      cascadeMode,
+      pendingCascade.targetProjectId
+    );
+  }, [pendingCascade, projects, layers, cascadeMode]);
 
   const departmentSummaries = useMemo(
     () =>
@@ -1575,6 +2069,12 @@ export function App() {
               onChangeHorizon={setHorizonMonths}
               scenarioView={scenarioView}
               onChangeScenarioView={setScenarioView}
+              scenarios={scenarios}
+              activeScenarioId={activeScenario?.id}
+              onSelectScenario={handleSelectScenario}
+              onCloneScenario={handleCloneScenario}
+              compareScenarioId={compareScenarioId}
+              onSelectCompareScenario={setCompareScenarioId}
               hasChanges={hasChanges}
               modifiedCount={modifiedProjects.length}
               openChangesCount={openChangesCount}
@@ -1619,6 +2119,20 @@ export function App() {
                   onOpenDetailsModal={(project) => setDetailsProjectId(project.id)}
                   onOpenCabNote={handleOpenCabNote}
                   onPauseExclusivePeers={handlePauseExclusivePeers}
+                  onResolveDependencyConflicts={handleOpenResolveConflicts}
+                />
+
+                <ScenarioComparisonPanel
+                  rows={scenarioComparisonRows}
+                  scenarios={scenarios}
+                  onSelectScenario={handleSelectScenario}
+                  onSelectOriginal={() => setScenarioView('original')}
+                  onToggleCompare={(id) =>
+                    setCompareScenarioId((prev) => (prev === id ? null : id))
+                  }
+                  onCloneScenario={handleCloneScenario}
+                  onRenameScenario={handleRenameScenario}
+                  onDeleteScenario={handleDeleteScenario}
                 />
 
                 <KpiCards kpis={kpis} scenarioView={scenarioView} />
@@ -1630,6 +2144,8 @@ export function App() {
                   scenarioView={scenarioView}
                   scopeLabel={chartScopeLabel}
                   hasChanges={hasChanges}
+                  compareScenarioLabel={compareScenario?.name ?? null}
+                  compareScenarioColor={compareScenario?.color}
                 />
 
                 <DepartmentWorkloadOverview
@@ -1694,6 +2210,9 @@ export function App() {
                 onToggleStatus={handleToggleStatus}
                 onShiftMonths={handleShiftMonths}
                 onUpdateDates={handleUpdateProjectDates}
+                onResolveDependencyConflicts={() => handleOpenResolveConflicts()}
+                compareScenarioLabel={compareScenario?.name ?? null}
+                compareScenarioColor={compareScenario?.color}
                 onOpenPlanningView={() => {
                   setIsPresentationFocus(false);
                   setActiveView('projects');
@@ -1705,6 +2224,7 @@ export function App() {
                 layers={layers}
                 people={people}
                 datasetName={datasetName}
+                scenarioName={activeScenario?.name}
                 kpis={kpis}
                 conflictsMap={simulatedConflictsMap}
                 governanceWarningsMap={simulatedGovernanceWarningsMap}
@@ -1722,7 +2242,8 @@ export function App() {
                     simulatedConflictsMap,
                     people,
                     layers,
-                    simulatedGovernanceWarningsMap
+                    simulatedGovernanceWarningsMap,
+                    activeScenario?.name
                   )
                 }
                 onBackToProjects={() => setActiveView('projects')}
@@ -1752,7 +2273,8 @@ export function App() {
                     simulatedConflictsMap,
                     people,
                     layers,
-                    simulatedGovernanceWarningsMap
+                    simulatedGovernanceWarningsMap,
+                    activeScenario?.name
                   )
                 }
                 onResetSimulation={handleResetSimulation}
@@ -1836,6 +2358,144 @@ export function App() {
         onCancel={() => setPendingCabGuard(null)}
       />
 
+      <CascadePreviewModal
+        isOpen={pendingCascade !== null && activeCascadePreview !== null}
+        rootProject={
+          pendingCascade?.rootProjectId
+            ? projects.find((p) => p.id === pendingCascade.rootProjectId) || null
+            : null
+        }
+        rootActionLabel={pendingCascade?.rootActionLabel}
+        rootRequiresOverride={pendingCascade?.rootRequiresOverride}
+        rootWarningText={pendingCascade?.rootWarningText}
+        preview={activeCascadePreview}
+        mode={cascadeMode}
+        onChangeMode={setCascadeMode}
+        onApplyRootOnly={
+          pendingCascade?.rootProjectId
+            ? (overrideReason) => {
+                if (
+                  !pendingCascade.rootProjectId ||
+                  !pendingCascade.nextRootStart ||
+                  !pendingCascade.nextRootEnd
+                ) {
+                  setPendingCascade(null);
+                  return;
+                }
+                const rId = pendingCascade.rootProjectId;
+                const rStart = pendingCascade.nextRootStart;
+                const rEnd = pendingCascade.nextRootEnd;
+                const rShift = pendingCascade.nextRootShift ?? 0;
+                setProjects((prev) =>
+                  prev.map((p) =>
+                    p.id === rId
+                      ? {
+                          ...p,
+                          startDate: rStart,
+                          endDate: rEnd,
+                          shiftMonths: rShift,
+                          ...(overrideReason !== undefined
+                            ? {
+                                cabDecisionReason: overrideReason,
+                                isOverrideDecision: true
+                              }
+                            : {})
+                        }
+                      : p
+                  )
+                );
+                unmarkApplied(rId);
+                setPendingCascade(null);
+              }
+            : undefined
+        }
+        onApplyAll={(overrideReason) => {
+          if (!pendingCascade || !activeCascadePreview) {
+            setPendingCascade(null);
+            return;
+          }
+          const targetScenarioId = activeScenario?.id ?? activeScenarioId;
+          const prevOverridesSnapshot = JSON.parse(
+            JSON.stringify(activeScenario?.overrides || {})
+          );
+          const prevAppliedSnapshot = [...(activeScenario?.appliedChangeIds || [])];
+          const changesById = new Map(
+            activeCascadePreview.changes.map((c) => [c.projectId, c])
+          );
+          const touchedIds = new Set<string>(changesById.keys());
+          if (pendingCascade.rootProjectId) {
+            touchedIds.add(pendingCascade.rootProjectId);
+          }
+
+          setProjects((prev) =>
+            prev.map((p) => {
+              if (
+                pendingCascade.rootProjectId &&
+                p.id === pendingCascade.rootProjectId &&
+                pendingCascade.nextRootStart &&
+                pendingCascade.nextRootEnd
+              ) {
+                return {
+                  ...p,
+                  startDate: pendingCascade.nextRootStart,
+                  endDate: pendingCascade.nextRootEnd,
+                  shiftMonths: pendingCascade.nextRootShift ?? 0,
+                  ...(overrideReason !== undefined
+                    ? {
+                        cabDecisionReason: overrideReason,
+                        isOverrideDecision: true
+                      }
+                    : {})
+                };
+              }
+              const ch = changesById.get(p.id);
+              if (!ch) return p;
+              return {
+                ...p,
+                startDate: ch.newStartDate,
+                endDate: ch.newEndDate,
+                shiftMonths: ch.shiftMonths,
+                ...(overrideReason !== undefined &&
+                (ch.isMandatory || ch.exceedsHardDeadline)
+                  ? {
+                      cabDecisionReason: overrideReason,
+                      isOverrideDecision: true
+                    }
+                  : {})
+              };
+            })
+          );
+
+          setAppliedChangeIds((prev) =>
+            prev.filter((id) => !touchedIds.has(id))
+          );
+
+          const count = activeCascadePreview.changes.length;
+          setPendingCascade(null);
+          setNotification({
+            type: 'success',
+            message: `${count} abhängige${
+              count === 1 ? 's Projekt' : ' Projekte'
+            } automatisch nachgezogen.`,
+            undoAction: () => {
+              setScenarios((prevSc) =>
+                prevSc.map((sc) =>
+                  sc.id === targetScenarioId
+                    ? {
+                        ...sc,
+                        overrides: prevOverridesSnapshot,
+                        appliedChangeIds: prevAppliedSnapshot
+                      }
+                    : sc
+                )
+              );
+              setNotification(null);
+            }
+          });
+        }}
+        onCancel={() => setPendingCascade(null)}
+      />
+
       {notification && (
         <div className="fixed top-4 right-4 z-50 max-w-md">
           <div
@@ -1851,7 +2511,19 @@ export function App() {
             ) : (
               <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
             )}
-            <span className="flex-1 leading-relaxed">{notification.message}</span>
+            <div className="flex-1 space-y-1.5">
+              <div className="leading-relaxed">{notification.message}</div>
+              {notification.undoAction && (
+                <button
+                  type="button"
+                  onClick={notification.undoAction}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-[11px] font-semibold transition-colors"
+                >
+                  <Undo2 className="w-3 h-3" />
+                  Rückgängig
+                </button>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => setNotification(null)}

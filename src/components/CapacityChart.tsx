@@ -29,6 +29,8 @@ interface CapacityChartProps {
   scenarioView: ScenarioView;
   scopeLabel: string;
   hasChanges: boolean;
+  compareScenarioLabel?: string | null;
+  compareScenarioColor?: string;
 }
 
 interface CustomTooltipProps {
@@ -36,13 +38,15 @@ interface CustomTooltipProps {
   payload?: Array<{ payload: MonthlyCapacityPoint }>;
   layers: LayerConfig[];
   scenarioView: ScenarioView;
+  compareScenarioLabel?: string | null;
 }
 
 const CustomChartTooltip: React.FC<CustomTooltipProps> = ({
   active,
   payload,
   layers,
-  scenarioView
+  scenarioView,
+  compareScenarioLabel
 }) => {
   if (!active || !payload || payload.length === 0) return null;
   const point = payload[0].payload;
@@ -99,6 +103,12 @@ const CustomChartTooltip: React.FC<CustomTooltipProps> = ({
               <span>{point.originalTotalDemand.toFixed(1)} PT</span>
             </div>
           )}
+        {compareScenarioLabel && point.compareTotalDemand !== undefined && (
+          <div className="flex items-center justify-between text-violet-700 font-medium">
+            <span>{compareScenarioLabel}</span>
+            <span>{point.compareTotalDemand.toFixed(1)} PT</span>
+          </div>
+        )}
         {point.isOverloaded && (
           <div className="mt-1 pt-1 border-t border-red-100 flex items-center justify-between text-red-600 font-semibold">
             <span>Überlastung</span>
@@ -116,9 +126,12 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
   layerMix,
   scenarioView,
   scopeLabel,
-  hasChanges
+  hasChanges,
+  compareScenarioLabel,
+  compareScenarioColor = '#7c3aed'
 }) => {
   const [showOriginalLine, setShowOriginalLine] = useState(true);
+  const [showCompareLine, setShowCompareLine] = useState(true);
 
   const effectiveLayers = useMemo(() => {
     const result: LayerConfig[] = [...layers];
@@ -135,6 +148,16 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
   }, [layers, data]);
 
   const netCapacity = data[0]?.netCapacity ?? 0;
+  const capacityRange = useMemo(() => {
+    if (data.length === 0) return { min: 0, max: 0, varies: false };
+    let min = data[0].netCapacity;
+    let max = data[0].netCapacity;
+    data.forEach((d) => {
+      if (d.netCapacity < min) min = d.netCapacity;
+      if (d.netCapacity > max) max = d.netCapacity;
+    });
+    return { min, max, varies: Math.abs(max - min) > 0.05 };
+  }, [data]);
   const overloadedMonths = useMemo(
     () => data.filter((d) => d.isOverloaded),
     [data]
@@ -160,7 +183,13 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
   const maxY = useMemo(() => {
     const maxDemand = data.reduce(
       (max, d) =>
-        Math.max(max, d.totalDemand, d.originalTotalDemand ?? 0),
+        Math.max(
+          max,
+          d.totalDemand,
+          d.originalTotalDemand ?? 0,
+          d.compareTotalDemand ?? 0,
+          d.netCapacity
+        ),
       0
     );
     return Math.ceil(Math.max(maxDemand, netCapacity) * 1.18) || 100;
@@ -177,9 +206,18 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
             </h2>
             <span className="text-xs px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
               {scopeLabel} · Project{' '}
-              <span className="tabular-nums font-semibold">{netCapacity} PT</span>
+              <span className="tabular-nums font-semibold">
+                {capacityRange.varies
+                  ? `${capacityRange.min}–${capacityRange.max} PT`
+                  : `${netCapacity} PT`}
+              </span>
               /Mon.
             </span>
+            {capacityRange.varies && (
+              <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 font-semibold">
+                Veränderliche Kapazität (Vertragsende Externer)
+              </span>
+            )}
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
             Lineare Verteilung aktiver Projekte auf überlappende Monate nach
@@ -198,6 +236,17 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
                 className="rounded border-slate-300 text-slate-700 focus:ring-0"
               />
               Original-Linie anzeigen
+            </label>
+          )}
+          {compareScenarioLabel && (
+            <label className="inline-flex items-center gap-1.5 text-xs text-violet-800 cursor-pointer select-none bg-violet-50 border border-violet-200 rounded-lg px-2.5 py-1 font-medium">
+              <input
+                type="checkbox"
+                checked={showCompareLine}
+                onChange={(e) => setShowCompareLine(e.target.checked)}
+                className="rounded border-violet-300 text-violet-700 focus:ring-0"
+              />
+              Vergleich: {compareScenarioLabel}
             </label>
           )}
           <div className="flex flex-wrap items-center gap-3 text-xs">
@@ -318,12 +367,13 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
                 <CustomChartTooltip
                   layers={effectiveLayers}
                   scenarioView={scenarioView}
+                  compareScenarioLabel={compareScenarioLabel}
                 />
               }
               cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}
             />
 
-            {netCapacity > 0 && (
+            {!capacityRange.varies && netCapacity > 0 && (
               <ReferenceLine
                 y={netCapacity}
                 stroke="#dc2626"
@@ -336,6 +386,20 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
                   fontSize: 11,
                   fontWeight: 600
                 }}
+              />
+            )}
+
+            {capacityRange.varies && (
+              <Line
+                type="stepAfter"
+                dataKey="netCapacity"
+                name="Project-Kapazität"
+                stroke="#dc2626"
+                strokeWidth={2}
+                strokeDasharray="5 4"
+                dot={{ r: 2, fill: '#dc2626' }}
+                activeDot={{ r: 4 }}
+                isAnimationActive={false}
               />
             )}
 
@@ -414,6 +478,19 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
                 strokeWidth={2}
                 strokeDasharray="4 4"
                 dot={{ r: 2.5, fill: '#64748b' }}
+                activeDot={{ r: 4 }}
+              />
+            )}
+
+            {compareScenarioLabel && showCompareLine && (
+              <Line
+                type="monotone"
+                dataKey="compareTotalDemand"
+                name={compareScenarioLabel}
+                stroke={compareScenarioColor}
+                strokeWidth={2.2}
+                strokeDasharray="6 3"
+                dot={{ r: 2.5, fill: compareScenarioColor }}
                 activeDot={{ r: 4 }}
               />
             )}

@@ -130,6 +130,20 @@ export function diffDaysInclusive(startIso: string, endIso: string): number {
 }
 
 /**
+ * Adds deltaDays (UTC) to an ISO date string (YYYY-MM-DD).
+ */
+export function addDaysISO(iso: string, deltaDays: number): string {
+  const ms = isoToUtcMs(iso);
+  if (Number.isNaN(ms)) return iso;
+  const target = new Date(ms + Math.round(deltaDays) * MS_PER_DAY);
+  return toIsoDate(
+    target.getUTCFullYear(),
+    target.getUTCMonth() + 1,
+    target.getUTCDate()
+  );
+}
+
+/**
  * Adds deltaMonths to an ISO date, clamping day to the target month's max days.
  */
 export function addMonthsISO(iso: string, deltaMonths: number): string {

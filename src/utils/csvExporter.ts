@@ -271,7 +271,8 @@ export function exportDecisionListCsv(
   conflictsMap: Map<string, DependencyConflict[]>,
   people: PersonCapacity[] = [],
   layers: LayerConfig[] = DEFAULT_LAYERS,
-  governanceWarningsMap?: Map<string, GovernanceWarning[]>
+  governanceWarningsMap?: Map<string, GovernanceWarning[]>,
+  scenarioName?: string
 ): void {
   const csv = generateDecisionListCsvContent(
     projects,
@@ -281,11 +282,26 @@ export function exportDecisionListCsv(
     governanceWarningsMap
   );
   const today = new Date().toISOString().slice(0, 10);
-  triggerTextDownload(csv, `portfolio-entscheidungsliste-${today}.csv`);
+  const slug = scenarioName
+    ? scenarioName
+        .toLowerCase()
+        .replace(/ä/g, 'ae')
+        .replace(/ö/g, 'oe')
+        .replace(/ü/g, 'ue')
+        .replace(/ß/g, 'ss')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 24)
+    : '';
+  const filename = slug
+    ? `portfolio-entscheidungsliste-${slug}-${today}.csv`
+    : `portfolio-entscheidungsliste-${today}.csv`;
+  triggerTextDownload(csv, filename);
 }
 
 export function buildCabSummaryMarkdown(params: {
   datasetName: string;
+  scenarioName?: string;
   projects: Project[];
   layers: LayerConfig[];
   people: PersonCapacity[];
@@ -295,6 +311,7 @@ export function buildCabSummaryMarkdown(params: {
 }): string {
   const {
     datasetName,
+    scenarioName,
     projects,
     layers,
     people,
@@ -315,6 +332,7 @@ export function buildCabSummaryMarkdown(params: {
     ``,
     `- **Stand:** ${todayDe}`,
     `- **Datenbasis:** ${datasetName || 'Portfolio'}`,
+    ...(scenarioName ? [`- **Szenario:** ${scenarioName}`] : []),
     `- **Geänderte Vorhaben:** ${modified.length}`
   ];
 

@@ -1,0 +1,332 @@
+import React, { useState } from 'react';
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  GitCompare,
+  Pencil,
+  Trash2,
+  X
+} from 'lucide-react';
+import { PortfolioKpis, ScenarioVariant } from '../types/portfolio';
+import { MAX_SCENARIOS } from '../utils/scenarioHelpers';
+
+export interface ScenarioComparisonRow {
+  id: string;
+  name: string;
+  color: string;
+  isOriginal?: boolean;
+  isActive: boolean;
+  isCompared: boolean;
+  kpis: PortfolioKpis;
+  overridesCount: number;
+}
+
+interface ScenarioComparisonPanelProps {
+  rows: ScenarioComparisonRow[];
+  scenarios: ScenarioVariant[];
+  onSelectScenario: (scenarioId: string) => void;
+  onSelectOriginal: () => void;
+  onToggleCompare: (scenarioId: string) => void;
+  onCloneScenario: (sourceScenarioId: string) => void;
+  onRenameScenario: (scenarioId: string, newName: string) => void;
+  onDeleteScenario: (scenarioId: string) => void;
+}
+
+export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = ({
+  rows,
+  scenarios,
+  onSelectScenario,
+  onSelectOriginal,
+  onToggleCompare,
+  onCloneScenario,
+  onRenameScenario,
+  onDeleteScenario
+}) => {
+  const [expanded, setExpanded] = useState(scenarios.length > 1);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftName, setDraftName] = useState('');
+
+  const canClone = scenarios.length < MAX_SCENARIOS;
+
+  const startRename = (row: ScenarioComparisonRow) => {
+    setEditingId(row.id);
+    setDraftName(row.name);
+  };
+
+  const commitRename = (id: string) => {
+    const trimmed = draftName.trim();
+    if (trimmed) {
+      onRenameScenario(id, trimmed);
+    }
+    setEditingId(null);
+  };
+
+  return (
+    <section className="no-print bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+      <div className="px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5 bg-slate-50/70">
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="inline-flex items-center gap-2 text-left"
+        >
+          <GitCompare className="w-4 h-4 text-violet-600" />
+          <span className="text-sm font-bold text-slate-900">
+            What-If-Szenario-Vergleich ({scenarios.length}{' '}
+            {scenarios.length === 1 ? 'Variante' : 'Varianten'})
+          </span>
+          {expanded ? (
+            <ChevronUp className="w-4 h-4 text-slate-500" />
+          ) : (
+            <ChevronDown className="w-4 h-4 text-slate-500" />
+          )}
+        </button>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={!canClone}
+            onClick={() => {
+              const active = rows.find((r) => !r.isOriginal && r.isActive);
+              onCloneScenario(active?.id || scenarios[0]?.id);
+              setExpanded(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 disabled:opacity-40 text-blue-700 text-xs font-semibold transition-colors"
+            title={
+              canClone
+                ? 'Aktives Szenario als neue What-If-Variante klonen (z.B. Constrained / Accelerated)'
+                : `Maximal ${MAX_SCENARIOS} Szenario-Varianten möglich`
+            }
+          >
+            <Copy className="w-3 h-3" />
+            Variante klonen
+          </button>
+        </div>
+      </div>
+
+      {expanded && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <th className="py-2 px-4 min-w-[230px]">Szenario</th>
+                <th className="py-2 px-3 text-right">Überlast / Peak</th>
+                <th className="py-2 px-3 text-right">Freie Kap. Q+1</th>
+                <th className="py-2 px-3 text-right">Paus. / Gestoppt</th>
+                <th className="py-2 px-3 text-right">Konflikte / Gov.</th>
+                <th className="py-2 px-3 text-right">Änderungen</th>
+                <th className="py-2 px-4 text-right min-w-[210px]">Aktionen</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {rows.map((row) => {
+                const isEditing = editingId === row.id;
+                const overloaded = row.isOriginal
+                  ? row.kpis.originalOverloadedMonthsCount
+                  : row.kpis.overloadedMonthsCount;
+                const peak = row.isOriginal
+                  ? row.kpis.originalMaxUtilizationPct
+                  : row.kpis.maxUtilizationPct;
+                const freeQ = row.isOriginal
+                  ? row.kpis.originalFreeQuarterCapacityPt
+                  : row.kpis.freeQuarterCapacityPt;
+
+                return (
+                  <tr
+                    key={row.id}
+                    className={`transition-colors ${
+                      row.isActive
+                        ? 'bg-blue-50/45'
+                        : row.isCompared
+                        ? 'bg-violet-50/40'
+                        : 'hover:bg-slate-50/70'
+                    }`}
+                  >
+                    <td className="py-2.5 px-4">
+                      {isEditing ? (
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="text"
+                            autoFocus
+                            value={draftName}
+                            onChange={(e) => setDraftName(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') commitRename(row.id);
+                              if (e.key === 'Escape') setEditingId(null);
+                            }}
+                            className="px-2 py-1 rounded border border-blue-400 bg-white text-xs font-semibold text-slate-900 w-40 focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => commitRename(row.id)}
+                            className="p-1 rounded bg-blue-600 text-white"
+                          >
+                            <Check className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingId(null)}
+                            className="p-1 rounded border border-slate-200 bg-white text-slate-500"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: row.color }}
+                          />
+                          <span className="font-semibold text-slate-900">
+                            {row.name}
+                          </span>
+                          {row.isActive && (
+                            <span className="px-1.5 py-0.2 rounded bg-blue-600 text-white text-[10px] font-bold">
+                              Aktiv
+                            </span>
+                          )}
+                          {row.isCompared && (
+                            <span className="px-1.5 py-0.2 rounded bg-violet-100 text-violet-800 border border-violet-200 text-[10px] font-bold">
+                              Chart-Vergleich
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </td>
+
+                    <td className="py-2.5 px-3 text-right tabular-nums">
+                      <span
+                        className={`font-bold ${
+                          overloaded > 0 ? 'text-red-600' : 'text-emerald-700'
+                        }`}
+                      >
+                        {overloaded} Mon.
+                      </span>{' '}
+                      <span className="text-slate-500">({peak}%)</span>
+                    </td>
+
+                    <td
+                      className={`py-2.5 px-3 text-right tabular-nums font-semibold ${
+                        freeQ < 0 ? 'text-red-600' : 'text-slate-800'
+                      }`}
+                    >
+                      {freeQ > 0 ? `+${freeQ}` : freeQ} PT
+                    </td>
+
+                    <td className="py-2.5 px-3 text-right tabular-nums text-slate-700">
+                      {row.isOriginal ? (
+                        <span className="text-slate-400">—</span>
+                      ) : (
+                        <>
+                          {row.kpis.pausedProjectsCount} /{' '}
+                          {row.kpis.stoppedProjectsCount}{' '}
+                          <span className="text-slate-400">
+                            ({row.kpis.freedEffortPt} PT)
+                          </span>
+                        </>
+                      )}
+                    </td>
+
+                    <td className="py-2.5 px-3 text-right tabular-nums">
+                      <span
+                        className={
+                          row.kpis.totalConflictsCount +
+                            row.kpis.governanceWarningsCount >
+                          0
+                            ? 'text-amber-700 font-semibold'
+                            : 'text-emerald-700'
+                        }
+                      >
+                        {row.kpis.totalConflictsCount} /{' '}
+                        {row.kpis.governanceWarningsCount}
+                      </span>
+                    </td>
+
+                    <td className="py-2.5 px-3 text-right tabular-nums text-slate-700">
+                      {row.isOriginal ? (
+                        <span className="text-slate-400">Basis</span>
+                      ) : (
+                        <>
+                          {row.kpis.modifiedProjectsCount}
+                          {row.overridesCount > 0 && (
+                            <span className="ml-1 text-[10px] font-bold text-rose-600">
+                              ({row.overridesCount} Ovr.)
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </td>
+
+                    <td className="py-2.5 px-4 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        {!row.isActive && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              row.isOriginal
+                                ? onSelectOriginal()
+                                : onSelectScenario(row.id)
+                            }
+                            className="px-2 py-1 rounded border border-slate-200 bg-white hover:bg-blue-50 hover:text-blue-700 text-[11px] font-semibold text-slate-700"
+                          >
+                            Aktivieren
+                          </button>
+                        )}
+                        {!row.isOriginal && !row.isActive && (
+                          <button
+                            type="button"
+                            onClick={() => onToggleCompare(row.id)}
+                            className={`px-2 py-1 rounded border text-[11px] font-semibold ${
+                              row.isCompared
+                                ? 'border-violet-300 bg-violet-100 text-violet-800'
+                                : 'border-slate-200 bg-white hover:bg-violet-50 text-slate-600'
+                            }`}
+                            title="Bedarfslinie im Kapazitäts-Chart ein-/ausblenden"
+                          >
+                            {row.isCompared ? 'Ausblenden' : 'Vergleichen'}
+                          </button>
+                        )}
+                        {!row.isOriginal && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => startRename(row)}
+                              className="p-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-500"
+                              title="Umbenennen"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!canClone}
+                              onClick={() => onCloneScenario(row.id)}
+                              className="p-1 rounded border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30 text-slate-500"
+                              title="Klonen"
+                            >
+                              <Copy className="w-3 h-3" />
+                            </button>
+                            {scenarios.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteScenario(row.id)}
+                                className="p-1 rounded border border-slate-200 bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600"
+                                title="Variante löschen"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+};

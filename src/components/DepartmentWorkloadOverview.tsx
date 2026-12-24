@@ -230,7 +230,7 @@ export const DepartmentWorkloadOverview: React.FC<
                           >
                             <div
                               className={`mx-auto rounded px-1 py-1 text-[10px] tabular-nums leading-none ${cellClass}`}
-                              title={`${department.name} · ${ml.label}: ${ml.demand} / ${summary.netCapacity} PT (${ml.utilizationPct}%)`}
+                              title={`${department.name} · ${ml.label}: ${ml.demand} / ${ml.netCapacity ?? summary.netCapacity} PT (${ml.utilizationPct}%)`}
                             >
                               {text}
                             </div>

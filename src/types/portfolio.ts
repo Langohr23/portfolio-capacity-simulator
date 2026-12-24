@@ -86,6 +86,7 @@ export interface PersonMonthLoad {
   shortLabel: string;
   label: string;
   demand: number;
+  netCapacity?: number;
   utilizationPct: number;
   isOverloaded: boolean;
   overloadDelta: number;
@@ -109,6 +110,7 @@ export interface DepartmentMonthLoad {
   shortLabel: string;
   label: string;
   demand: number;
+  netCapacity?: number;
   utilizationPct: number;
   isOverloaded: boolean;
   overloadDelta: number;
@@ -224,6 +226,7 @@ export interface MonthlyCapacityPoint {
   isOverloaded: boolean;
   overloadDelta: number;
   originalTotalDemand?: number;
+  compareTotalDemand?: number;
 }
 
 export interface DependencyConflict {
@@ -249,6 +252,42 @@ export interface PortfolioKpis {
   governanceWarningsCount: number;
 }
 
+export const SCENARIO_COLORS: string[] = [
+  '#2563eb',
+  '#7c3aed',
+  '#0d9488',
+  '#d97706',
+  '#e11d48'
+];
+
+export interface ProjectScenarioPatch {
+  layer?: PortfolioLayer;
+  teams?: string[];
+  multiTeamMode?: 'split' | 'single';
+  pinnedTeam?: string;
+  assignments?: ProjectAssignment[];
+  projectLeadId?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  effortDays?: number;
+  status?: ProjectStatus;
+  shiftMonths?: number;
+  isMandatoryOverride?: boolean | null;
+  hardDeadline?: string | null;
+  deadlineLabel?: string;
+  exclusiveGroup?: string | null;
+  cabDecisionReason?: string;
+  isOverrideDecision?: boolean;
+}
+
+export interface ScenarioVariant {
+  id: string;
+  name: string;
+  color: string;
+  overrides: Record<string, ProjectScenarioPatch>;
+  appliedChangeIds: string[];
+}
+
 export interface PersistedState {
   version: number;
   datasetName: string;
@@ -261,6 +300,9 @@ export interface PersistedState {
   people?: PersonCapacity[];
   jiraBaseUrl?: string;
   appliedChangeIds?: string[];
+  scenarios?: ScenarioVariant[];
+  activeScenarioId?: string;
+  compareScenarioId?: string | null;
 }
 
 export interface ScenarioSnapshot extends PersistedState {
