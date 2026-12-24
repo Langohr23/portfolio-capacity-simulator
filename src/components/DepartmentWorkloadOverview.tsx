@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  HelpCircle,
   Sliders
 } from 'lucide-react';
 import {
@@ -55,31 +56,32 @@ export const DepartmentWorkloadOverview: React.FC<
           <div className="w-8 h-8 rounded-lg bg-violet-50 text-violet-600 flex items-center justify-center shrink-0">
             <Building2 className="w-4 h-4" />
           </div>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-base font-bold text-slate-900">
-                Abteilungs-Auslastung &amp; Bereichs-Engpässe
-              </h2>
-              {summaries.length > 0 &&
-                (overloadedCount > 0 ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-red-700 text-[11px] font-semibold">
-                    <AlertTriangle className="w-3 h-3" />
-                    {overloadedCount} von {summaries.length} Abteilungen überlastet
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
-                    <CheckCircle2 className="w-3 h-3" />
-                    Alle {summaries.length} Abteilungen im grünen Bereich
-                  </span>
-                ))}
-            </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Aggregierte Auslastung oberhalb der Teams (
-              {scenarioView === 'original'
-                ? 'Original CSV-Stand'
-                : 'Simuliertes Szenario'}
-              ) · Zeile anklicken zum Filtern.
-            </p>
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="text-base font-bold text-slate-900">
+              Abteilungs-Auslastung &amp; Bereichs-Engpässe
+            </h2>
+            <span
+              className="text-slate-400 hover:text-slate-600 cursor-help"
+              title={`Aggregierte Auslastung oberhalb der Teams (${
+                scenarioView === 'original'
+                  ? 'Original CSV-Stand'
+                  : 'Simuliertes Szenario'
+              }) · Zeile anklicken zum Filtern.`}
+            >
+              <HelpCircle className="w-4 h-4" />
+            </span>
+            {summaries.length > 0 &&
+              (overloadedCount > 0 ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-red-700 text-[11px] font-semibold">
+                  <AlertTriangle className="w-3 h-3" />
+                  {overloadedCount} von {summaries.length} Abteilungen überlastet
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
+                  <CheckCircle2 className="w-3 h-3" />
+                  Alle {summaries.length} Abteilungen im grünen Bereich
+                </span>
+              ))}
           </div>
         </div>
 

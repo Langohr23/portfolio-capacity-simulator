@@ -12,7 +12,7 @@ import {
   XAxis,
   YAxis
 } from 'recharts';
-import { AlertCircle, ChevronDown, ChevronUp } from 'lucide-react';
+import { AlertCircle, ChevronDown, ChevronUp, HelpCircle } from 'lucide-react';
 import {
   DEFAULT_LAYERS,
   LayerConfig,
@@ -167,6 +167,12 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
     [data]
   );
 
+  const mixByLayerId = useMemo(() => {
+    const map = new Map<string, LayerMixItem>();
+    (layerMix || []).forEach((item) => map.set(item.layer.id, item));
+    return map;
+  }, [layerMix]);
+
   // Use safe synthetic keys for Recharts so layer IDs with "/" or spaces stack cleanly
   const chartData = useMemo(
     () =>
@@ -202,38 +208,38 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
   return (
     <section className="bg-white rounded-xl border border-slate-200 shadow-xs p-4 sm:p-5">
       {/* Chart Header */}
-      <div className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 ${collapsed ? '' : 'mb-3'}`}>
-        <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="text-base font-bold text-slate-900">
-              Monatliche Kapazitätsauslastung
-            </h2>
-            <span className="text-xs px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
-              {scopeLabel} · Project{' '}
-              <span className="tabular-nums font-semibold">
-                {capacityRange.varies
-                  ? `${capacityRange.min}–${capacityRange.max} PT`
-                  : `${netCapacity} PT`}
-              </span>
-              /Mon.
+      <div className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 ${collapsed ? '' : 'mb-2.5'}`}>
+        <div className="flex items-center gap-2 flex-wrap">
+          <h2 className="text-base font-bold text-slate-900">
+            Monatliche Kapazitätsauslastung
+          </h2>
+          <span
+            className="text-slate-400 hover:text-slate-600 cursor-help"
+            title={`Lineare Verteilung aktiver Projekte auf überlappende Monate nach Portfolio-Layer (${
+              scenarioView === 'original' ? 'Original CSV-Stand' : 'Simuliertes Szenario'
+            })`}
+          >
+            <HelpCircle className="w-4 h-4" />
+          </span>
+          <span className="text-xs px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
+            {scopeLabel} · Project{' '}
+            <span className="tabular-nums font-semibold">
+              {capacityRange.varies
+                ? `${capacityRange.min}–${capacityRange.max} PT`
+                : `${netCapacity} PT`}
             </span>
-            {capacityRange.varies && (
-              <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 font-semibold">
-                Veränderliche Kapazität (Vertragsende Externer)
-              </span>
-            )}
-            {collapsed && overloadedMonths.length > 0 && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-red-700 text-[11px] font-semibold">
-                <AlertCircle className="w-3 h-3" />
-                {overloadedMonths.length} überlastet
-              </span>
-            )}
-          </div>
-          {!collapsed && (
-            <p className="text-xs text-slate-500 mt-0.5">
-              Lineare Verteilung aktiver Projekte auf überlappende Monate nach
-              Portfolio-Layer ({scenarioView === 'original' ? 'Original CSV-Stand' : 'Simuliertes Szenario'})
-            </p>
+            /Mon.
+          </span>
+          {capacityRange.varies && (
+            <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 font-semibold">
+              Veränderliche Kapazität (Vertragsende Externer)
+            </span>
+          )}
+          {collapsed && overloadedMonths.length > 0 && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-red-700 text-[11px] font-semibold">
+              <AlertCircle className="w-3 h-3" />
+              {overloadedMonths.length} überlastet
+            </span>
           )}
         </div>
 
@@ -262,16 +268,32 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
             </label>
           )}
           {!collapsed && (
-            <div className="flex flex-wrap items-center gap-2.5 text-xs">
-              {effectiveLayers.map((layer) => (
-                <div key={layer.id} className="flex items-center gap-1.5 text-slate-600">
-                  <span
-                    className="w-2.5 h-2.5 rounded-sm inline-block"
-                    style={{ backgroundColor: layer.color }}
-                  />
-                  <span>{layer.shortLabel}</span>
-                </div>
-              ))}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+              {effectiveLayers.map((layer) => {
+                const mixItem = mixByLayerId.get(layer.id);
+                return (
+                  <div
+                    key={layer.id}
+                    className="flex items-center gap-1.5 text-slate-600"
+                    title={
+                      mixItem
+                        ? `${layer.label}: ${mixItem.effortDays} PT (${mixItem.sharePct}%, ${mixItem.projectsCount} Projekte)`
+                        : layer.label
+                    }
+                  >
+                    <span
+                      className="w-2.5 h-2.5 rounded-sm inline-block shrink-0"
+                      style={{ backgroundColor: layer.color }}
+                    />
+                    <span>{layer.shortLabel}</span>
+                    {mixItem && (
+                      <span className="text-[11px] text-slate-400 tabular-nums">
+                        {mixItem.sharePct}%
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
           {collapsible && (
@@ -306,62 +328,44 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
       {!collapsed && (
         <>
 
-      {/* Portfolio Mix Bar */}
+      {/* Slim Portfolio Mix Progress Bar (percentages shown in legend above) */}
       {layerMix && layerMix.length > 0 && (
-        <div className="mb-4 px-3.5 py-2.5 rounded-lg bg-slate-50 border border-slate-200">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] mb-1.5">
-            <span className="font-semibold text-slate-700">
-              Portfolio-Mix (aktive Vorhaben nach Layer)
-            </span>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums text-slate-600">
-              {layerMix.map((item) => (
-                <span key={item.layer.id} className="inline-flex items-center gap-1">
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{ backgroundColor: item.layer.color }}
-                  />
-                  <span className="font-medium text-slate-700">
-                    {item.layer.shortLabel}:
-                  </span>
-                  <span>
-                    {item.sharePct}% ({item.effortDays} PT)
-                  </span>
-                </span>
-              ))}
-            </div>
-          </div>
-          <div className="h-2.5 w-full rounded-full overflow-hidden flex bg-slate-200">
-            {layerMix.map((item) => (
-              <div
-                key={item.layer.id}
-                style={{
-                  width: `${item.sharePct}%`,
-                  backgroundColor: item.layer.color
-                }}
-                title={`${item.layer.label}: ${item.effortDays} PT (${item.sharePct}%, ${item.projectsCount} Projekte)`}
-              />
-            ))}
-          </div>
+        <div className="mb-3 h-1.5 w-full rounded-full overflow-hidden flex bg-slate-100">
+          {layerMix.map((item) => (
+            <div
+              key={item.layer.id}
+              style={{
+                width: `${item.sharePct}%`,
+                backgroundColor: item.layer.color
+              }}
+              title={`${item.layer.label}: ${item.effortDays} PT (${item.sharePct}%, ${item.projectsCount} Projekte)`}
+            />
+          ))}
         </div>
       )}
 
-      {/* Overload Warning Banner */}
+      {/* Compact Single-Line Overload Warning Banner */}
       {overloadedMonths.length > 0 && (
-        <div className="mb-4 px-3.5 py-2.5 rounded-lg bg-red-50 border border-red-200 flex items-start sm:items-center gap-2.5 text-xs text-red-800">
-          <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5 sm:mt-0" />
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="font-semibold">
-              Kapazitätsüberlastung (&gt;100 %) in {overloadedMonths.length}{' '}
-              {overloadedMonths.length === 1 ? 'Monat' : 'Monaten'}:
-            </span>
-            {overloadedMonths.map((m) => (
+        <div className="mb-3 px-3 py-1.5 rounded-lg bg-red-50 border border-red-200 flex items-center gap-2 text-xs text-red-800 overflow-x-auto">
+          <AlertCircle className="w-3.5 h-3.5 text-red-600 shrink-0" />
+          <span className="font-semibold shrink-0">
+            Überlast (&gt;100 %) in {overloadedMonths.length}{' '}
+            {overloadedMonths.length === 1 ? 'Monat' : 'Monaten'}:
+          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {overloadedMonths.slice(0, 6).map((m) => (
               <span
                 key={m.monthKey}
-                className="inline-flex items-center px-1.5 py-0.5 rounded bg-red-100 text-red-800 font-semibold tabular-nums"
+                className="inline-flex items-center px-1.5 py-0.5 rounded bg-red-100 text-red-800 text-[11px] font-semibold tabular-nums"
               >
-                {m.label} ({m.utilizationPct}%, +{m.overloadDelta} PT)
+                {m.label} ({m.utilizationPct}%)
               </span>
             ))}
+            {overloadedMonths.length > 6 && (
+              <span className="text-[11px] font-semibold text-red-700 tabular-nums">
+                +{overloadedMonths.length - 6} weitere
+              </span>
+            )}
           </div>
         </div>
       )}

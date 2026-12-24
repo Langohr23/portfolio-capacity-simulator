@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
@@ -11,8 +11,10 @@ import {
   ChevronRight,
   Flag,
   GitBranch,
+  HelpCircle,
   Lock,
   MessageSquare,
+  MoreHorizontal,
   Pencil,
   RotateCcw,
   Search,
@@ -124,11 +126,42 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
   const [quickFilter, setQuickFilter] = useState<TableQuickFilter>('all');
   const [sortField, setSortField] = useState<SortField>('score');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
+  const [density, setDensity] = useState<'compact' | 'detailed'>('compact');
+  const [openMenuProjectId, setOpenMenuProjectId] = useState<string | null>(
+    null
+  );
+  const menuContainerRef = useRef<HTMLDivElement | null>(null);
   const [editingDatesProjectId, setEditingDatesProjectId] = useState<string | null>(
     null
   );
   const [draftStartDate, setDraftStartDate] = useState('');
   const [draftEndDate, setDraftEndDate] = useState('');
+
+  useEffect(() => {
+    if (!openMenuProjectId) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        menuContainerRef.current &&
+        !menuContainerRef.current.contains(e.target as Node)
+      ) {
+        setOpenMenuProjectId(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenMenuProjectId(null);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openMenuProjectId]);
+
+  const isCompact = density === 'compact';
+  const cellPy = isCompact ? 'py-2' : 'py-3';
 
   const startEditDates = (project: Project) => {
     setEditingDatesProjectId(project.id);
@@ -314,19 +347,51 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
   return (
     <section className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
       {/* Table Toolbar */}
-      <div className="px-5 py-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-        <div>
+      <div className="px-5 py-3.5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div className="flex items-center gap-2">
           <h2 className="text-base font-bold text-slate-900">
             Projekt-Steuerungstabelle &amp; Timeline ({filteredAndSorted.length})
           </h2>
-          <p className="text-xs text-slate-500">
-            {isOriginalView
-              ? 'Ansicht „Original (CSV-Stand)“ aktiv — wechseln Sie auf „Simuliertes Szenario“, um Projekte zu verschieben oder zu pausieren.'
-              : 'Aktivieren/Pausieren oder verschieben Sie Projekte monatlich und prüfen Sie sofort Kapazitäts- & Abhängigkeitswirkungen.'}
-          </p>
+          <span
+            className="text-slate-400 hover:text-slate-600 cursor-help"
+            title={
+              isOriginalView
+                ? 'Ansicht „Original (CSV-Stand)“ aktiv — wechseln Sie auf „Simuliertes Szenario“, um Projekte zu verschieben oder zu pausieren.'
+                : 'Projekte aktivieren/pausieren/stoppen, monatlich oder taggenau verschieben und sofort Kapazitäts- & Abhängigkeitswirkungen prüfen.'
+            }
+          >
+            <HelpCircle className="w-4 h-4" />
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div
+            className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px]"
+            title="Tabellendichte umschalten"
+          >
+            <button
+              type="button"
+              onClick={() => setDensity('compact')}
+              className={`px-2 py-1 rounded-md font-semibold transition-colors ${
+                isCompact
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              Kompakt
+            </button>
+            <button
+              type="button"
+              onClick={() => setDensity('detailed')}
+              className={`px-2 py-1 rounded-md font-semibold transition-colors ${
+                !isCompact
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              Details
+            </button>
+          </div>
           {!isOriginalView &&
             onResolveDependencyConflicts &&
             conflictsMap.size > 0 && (
@@ -456,7 +521,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                 </td>
               </tr>
             ) : (
-              filteredAndSorted.map((p) => {
+              filteredAndSorted.map((p, rowIndex) => {
                 const layerCfg = resolveLayerConfig(
                   getProjectLayerForMode(p, scenarioView),
                   layers
@@ -529,9 +594,9 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                         : 'hover:bg-slate-50/80'
                     }`}
                   >
-                    {/* Status Selector & Backlog Action */}
-                    <td className="py-3 px-4 align-top">
-                      <div className="flex flex-col gap-1.5 w-[124px]">
+                    {/* Status Selector */}
+                    <td className={`${cellPy} px-4 align-top`}>
+                      <div className="flex flex-col gap-1 w-[116px]">
                         <select
                           aria-label={`Status für ${p.key}`}
                           disabled={isOriginalView}
@@ -556,44 +621,62 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                           <option value="stopped">Gestoppt</option>
                           <option value="completed">Abgeschlossen</option>
                         </select>
-                        {!isOriginalView && !isCompleted && startDate && endDate && (
-                          <button
-                            type="button"
-                            onClick={() => onMoveToBacklog(p.id)}
-                            className="inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded border border-slate-200 bg-white hover:bg-amber-50 hover:border-amber-200 hover:text-amber-800 text-slate-500 text-[10px] font-medium transition-colors"
-                            title="Projekt aus der Planung nehmen und zurück ins Backlog setzen"
-                          >
-                            <ArrowDownToLine className="w-2.5 h-2.5" />
-                            Ins Backlog
-                          </button>
-                        )}
+                        {!isCompact &&
+                          !isOriginalView &&
+                          !isCompleted &&
+                          startDate &&
+                          endDate && (
+                            <button
+                              type="button"
+                              onClick={() => onMoveToBacklog(p.id)}
+                              className="inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded border border-slate-200 bg-white hover:bg-amber-50 hover:border-amber-200 hover:text-amber-800 text-slate-500 text-[10px] font-medium transition-colors"
+                              title="Projekt aus der Planung nehmen und zurück ins Backlog setzen"
+                            >
+                              <ArrowDownToLine className="w-2.5 h-2.5" />
+                              Ins Backlog
+                            </button>
+                          )}
                       </div>
                     </td>
 
                     {/* Project & Layer & Conflicts */}
-                    <td className="py-3 px-3 align-top">
+                    <td className={`${cellPy} px-3 align-top`}>
                       <div className="flex items-start gap-2">
-                        <span className="font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 shrink-0">
+                        <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0 mt-0.5">
                           {p.key}
                         </span>
                         <div className="min-w-0">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onOpenProjectDrawer(p, 'governance')
-                            }
-                            className={`font-semibold leading-snug text-left hover:text-blue-700 hover:underline underline-offset-2 transition-colors ${
-                              isPaused || isStopped
-                                ? 'line-through text-slate-500'
-                                : isCompleted
-                                ? 'text-slate-600'
-                                : 'text-slate-900'
-                            }`}
-                            title="Projekt-Details im Seitenpanel öffnen"
-                          >
-                            {p.title}
-                          </button>
-                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenProjectDrawer(p, 'governance')
+                              }
+                              className={`font-semibold leading-snug text-left hover:text-blue-700 hover:underline underline-offset-2 transition-colors ${
+                                isPaused || isStopped
+                                  ? 'line-through text-slate-500'
+                                  : isCompleted
+                                  ? 'text-slate-600'
+                                  : 'text-slate-900'
+                              }`}
+                              title="Projekt-Details im Seitenpanel öffnen"
+                            >
+                              {p.title}
+                            </button>
+                            {p.cabDecisionReason?.trim() && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onOpenProjectDrawer(p, 'governance')
+                                }
+                                className="inline-flex items-center text-blue-600 hover:text-blue-800"
+                                title={`CAB-Notiz: ${p.cabDecisionReason}`}
+                              >
+                                <MessageSquare className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                             {isOriginalView ? (
                               <span
                                 className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border"
@@ -654,10 +737,10 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                             )}
                             {p.hardDeadline && (
                               <span
-                                className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded border tabular-nums ${
+                                className={`inline-flex items-center gap-1 text-[10px] font-medium tabular-nums ${
                                   deadlineExceeded
-                                    ? 'bg-red-50 text-red-700 border-red-300'
-                                    : 'bg-slate-50 text-slate-600 border-slate-200'
+                                    ? 'px-1.5 py-0.5 rounded border bg-red-50 text-red-700 border-red-300 font-semibold'
+                                    : 'text-slate-500'
                                 }`}
                                 title={`Harte Frist${
                                   p.deadlineLabel ? ` (${p.deadlineLabel})` : ''
@@ -672,50 +755,41 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                             )}
                             {p.exclusiveGroup && (
                               <span
-                                className="inline-flex items-center text-[10px] font-medium text-violet-700 bg-violet-50 border border-violet-200 px-1.5 py-0.5 rounded"
-                                title={`Entweder-oder-Gruppe „${p.exclusiveGroup}“ (Mutually Exclusive): Projekte derselben Gruppe schließen sich gegenseitig aus.`}
+                                className="inline-flex items-center text-[10px] font-medium text-violet-700"
+                                title={`Entweder-oder-Gruppe „${p.exclusiveGroup}“ (Mutually Exclusive)`}
                               >
-                                Entweder-oder: {p.exclusiveGroup}
+                                {isCompact
+                                  ? `⊻ ${p.exclusiveGroup}`
+                                  : `Entweder-oder: ${p.exclusiveGroup}`}
                               </span>
                             )}
-                            {p.issueType && (
-                              <span className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
+                            {!isCompact && p.issueType && (
+                              <span className="text-[10px] text-slate-400">
                                 {p.issueType}
                               </span>
                             )}
                             {p.dependencies.length > 0 && (
                               <span
-                                className="inline-flex items-center gap-1 text-[10px] text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded"
+                                className="inline-flex items-center gap-0.5 text-[10px] text-slate-500"
                                 title={`Abhängig von: ${p.dependencies.join(', ')}`}
                               >
                                 <GitBranch className="w-2.5 h-2.5" />
                                 {p.dependencies.join(', ')}
                               </span>
                             )}
-                            {p.cabDecisionReason?.trim() && (
+                            {!isCompact && (
                               <button
                                 type="button"
                                 onClick={() =>
                                   onOpenProjectDrawer(p, 'governance')
                                 }
-                                className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded border bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100 transition-colors"
-                                title={`CAB-Notiz: ${p.cabDecisionReason}`}
+                                className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors"
+                                title="Ressourcen, Governance/CAB & Termine im Seitenpanel öffnen"
                               >
-                                <MessageSquare className="w-2.5 h-2.5" />
-                                Notiz
+                                <Sliders className="w-2.5 h-2.5" />
+                                Details
                               </button>
                             )}
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onOpenProjectDrawer(p, 'governance')
-                              }
-                              className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 hover:border-slate-300 transition-colors"
-                              title="Ressourcen, Governance/CAB & Termine im Seitenpanel öffnen"
-                            >
-                              <Sliders className="w-2.5 h-2.5" />
-                              Details
-                            </button>
                           </div>
 
                           {/* Dependency & Governance Warnings */}
@@ -784,8 +858,146 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                     </td>
 
                     {/* Teams & People */}
-                    <td className="py-3 px-3 align-top">
-                      <div className="flex flex-col gap-1.5">
+                    <td className={`${cellPy} px-3 align-top`}>
+                      {isCompact ? (
+                        <div className="flex flex-col gap-0.5">
+                          <div className="flex flex-wrap items-center gap-x-1.5 text-[10px] text-slate-500 leading-tight">
+                            <span className="truncate max-w-[180px]" title={effectiveTeams.join(', ')}>
+                              {effectiveTeams.join(', ')}
+                            </span>
+                            {(() => {
+                              const leadId = getProjectLeadIdForMode(p, scenarioView);
+                              if (!leadId) return null;
+                              const leadPerson = peopleById.get(leadId);
+                              const isHighlighted = selectedPersonId === leadId;
+                              return (
+                                <span
+                                  className={`inline-flex items-center gap-0.5 font-semibold ${
+                                    isHighlighted
+                                      ? 'text-sky-700 underline'
+                                      : 'text-sky-700/85'
+                                  }`}
+                                  title={
+                                    leadPerson
+                                      ? `Projektleiter: ${leadPerson.name} (${leadPerson.teamName})`
+                                      : `Projektleiter: ${leadId}`
+                                  }
+                                >
+                                  · PL: {leadPerson ? leadPerson.name : leadId}
+                                </span>
+                              );
+                            })()}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            {assignments.length > 0 ? (() => {
+                              const fullListTitle = assignments
+                                .map((a) => {
+                                  const person = peopleById.get(a.personId);
+                                  const ext = person && getPersonResourceType(person) === 'external'
+                                    ? ' [Extern]'
+                                    : '';
+                                  return `${person ? person.name : a.personId}${ext}: ${round1(a.effortDays)} PT`;
+                                })
+                                .join('\n');
+                              const anyHighlighted = assignments.some(
+                                (a) => a.personId === selectedPersonId
+                              );
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenProjectDrawer(p, 'resources')}
+                                  className={`inline-flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[11px] font-medium text-left hover:text-blue-700 hover:underline underline-offset-2 leading-snug ${
+                                    anyHighlighted ? 'text-blue-700 font-semibold' : 'text-slate-700'
+                                  }`}
+                                  title={`${fullListTitle}\n\nKlicken zum Bearbeiten`}
+                                >
+                                  <User className="w-3 h-3 text-slate-400 shrink-0" />
+                                  {assignments.map((a, idx) => {
+                                    const person = peopleById.get(a.personId);
+                                    const name = person ? person.name : a.personId;
+                                    const isExternal = person
+                                      ? getPersonResourceType(person) === 'external'
+                                      : false;
+                                    const isHighlighted = selectedPersonId === a.personId;
+                                    return (
+                                      <span
+                                        key={a.personId}
+                                        className={`inline-flex items-center gap-0.5 ${
+                                          isHighlighted ? 'text-blue-700 font-semibold' : ''
+                                        }`}
+                                      >
+                                        <span>{name}</span>
+                                        {isExternal && (
+                                          <span className="px-1 rounded bg-amber-100 text-amber-900 text-[9px] font-bold">
+                                            Ext
+                                          </span>
+                                        )}
+                                        {idx < assignments.length - 1 && (
+                                          <span className="text-slate-400">,</span>
+                                        )}
+                                      </span>
+                                    );
+                                  })}
+                                </button>
+                              );
+                            })() : !isOriginalView && !isCompleted ? (
+                              <button
+                                type="button"
+                                onClick={() => onOpenProjectDrawer(p, 'resources')}
+                                className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 hover:text-amber-900 hover:underline underline-offset-2"
+                                title="Personen & PT-Anteile zuweisen"
+                              >
+                                <UserPlus className="w-3 h-3" />
+                                Zuweisen
+                              </button>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">Offen</span>
+                            )}
+                            {unassignedPt > 0.1 && assignments.length > 0 && (
+                              <span
+                                className="text-[10px] font-semibold text-amber-700 tabular-nums"
+                                title="Noch nicht auf Personen aufgeteilter Aufwand"
+                              >
+                                +{unassignedPt} offen
+                              </span>
+                            )}
+                          </div>
+
+                          {p.teams.length > 1 &&
+                            assignments.length === 0 &&
+                            !isOriginalView &&
+                            !isCompleted && (
+                              <select
+                                value={
+                                  p.multiTeamMode === 'single' && p.pinnedTeam
+                                    ? p.pinnedTeam
+                                    : '__SPLIT__'
+                                }
+                                onChange={(e) =>
+                                  onSetMultiTeamPin(
+                                    p.id,
+                                    e.target.value === '__SPLIT__'
+                                      ? null
+                                      : e.target.value
+                                  )
+                                }
+                                className="text-[10px] text-slate-500 bg-white border border-slate-200 rounded px-1.5 py-0.5 focus:outline-none w-fit mt-0.5"
+                                title="Multi-Team-Verteilung anpassen"
+                              >
+                                <option value="__SPLIT__">
+                                  Aufgeteilt (je {round1(p.effortDays / p.teams.length)} PT)
+                                </option>
+                                {p.teams.map((t) => (
+                                  <option key={t} value={t}>
+                                    Nur {t}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                        </div>
+                      ) : (
+                        <div className="flex flex-col gap-1.5">
                         <div className="flex flex-wrap gap-1">
                           {effectiveTeams.map((t) => (
                             <span
@@ -935,10 +1147,11 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                             )}
                         </div>
                       </div>
+                      )}
                     </td>
 
                     {/* Priority / Score */}
-                    <td className="py-3 px-3 align-top text-right tabular-nums">
+                    <td className={`${cellPy} px-3 align-top text-right tabular-nums`}>
                       {(() => {
                         const meta = getPriorityMeta(p.score);
                         if (!meta || p.score === null) {
@@ -954,16 +1167,18 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                             >
                               {meta.label}
                             </span>
-                            <span className="text-[10px] text-slate-400 pr-0.5">
-                              {p.score}
-                            </span>
+                            {!isCompact && (
+                              <span className="text-[10px] text-slate-400 pr-0.5">
+                                {p.score}
+                              </span>
+                            )}
                           </div>
                         );
                       })()}
                     </td>
 
                     {/* Effort */}
-                    <td className="py-3 px-3 align-top text-right tabular-nums">
+                    <td className={`${cellPy} px-3 align-top text-right tabular-nums`}>
                       <div className="font-semibold text-slate-900">
                         {p.effortDays} PT
                       </div>
@@ -979,7 +1194,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                     </td>
 
                     {/* Mini Timeline Bar */}
-                    <td className="py-3 px-3 align-top">
+                    <td className={`${cellPy} px-3 align-top`}>
                       <div className="relative h-6 bg-slate-100 rounded-md overflow-hidden border border-slate-200/70">
                         {/* Subtle quarter dividers */}
                         {[25, 50, 75].map((pct) => (
@@ -1036,7 +1251,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                     </td>
 
                     {/* Dates & Shift Controls */}
-                    <td className="py-3 px-4 align-top">
+                    <td className={`${cellPy} px-4 align-top`}>
                       {isEditingDates ? (
                         <div className="space-y-1.5 rounded-lg border border-blue-200 bg-blue-50/60 p-2">
                           <div className="grid grid-cols-2 gap-1.5">
@@ -1166,46 +1381,128 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                             )}
                           </div>
 
-                          {!isOriginalView && !isCompleted && (
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => startEditDates(p)}
-                                className="p-1 rounded border border-slate-200 bg-white hover:bg-blue-50 text-slate-500 hover:text-blue-700"
-                                title="Start- und Enddatum exakt bearbeiten"
-                              >
-                                <Calendar className="w-3 h-3" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onShiftMonths(p.id, -1)}
-                                className="inline-flex items-center px-1.5 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-semibold text-[11px]"
-                                title="Um 1 Monat vorziehen (-1 Mon.)"
-                              >
-                                <ChevronLeft className="w-3 h-3" />
-                                1M
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onShiftMonths(p.id, 1)}
-                                className="inline-flex items-center px-1.5 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-semibold text-[11px]"
-                                title="Um 1 Monat nach hinten verschieben (+1 Mon.)"
-                              >
-                                1M
-                                <ChevronRight className="w-3 h-3" />
-                              </button>
-                              {modified && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            {!isOriginalView && !isCompleted && (
+                              <>
                                 <button
                                   type="button"
-                                  onClick={() => onRevertProject(p.id)}
-                                  className="p-1 rounded border border-slate-200 bg-white hover:bg-amber-50 text-slate-500 hover:text-amber-700"
-                                  title="Auf CSV-Original zurücksetzen"
+                                  onClick={() => onShiftMonths(p.id, -1)}
+                                  className="inline-flex items-center px-1.5 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-semibold text-[11px]"
+                                  title="Um 1 Monat vorziehen (-1 Mon.)"
                                 >
-                                  <RotateCcw className="w-3 h-3" />
+                                  <ChevronLeft className="w-3 h-3" />
+                                  1M
                                 </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onShiftMonths(p.id, 1)}
+                                  className="inline-flex items-center px-1.5 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-semibold text-[11px]"
+                                  title="Um 1 Monat nach hinten verschieben (+1 Mon.)"
+                                >
+                                  1M
+                                  <ChevronRight className="w-3 h-3" />
+                                </button>
+                              </>
+                            )}
+                            <div
+                              className="relative"
+                              ref={openMenuProjectId === p.id ? menuContainerRef : undefined}
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setOpenMenuProjectId((prev) =>
+                                    prev === p.id ? null : p.id
+                                  )
+                                }
+                                className={`p-1 rounded border transition-colors ${
+                                  openMenuProjectId === p.id
+                                    ? 'border-blue-300 bg-blue-50 text-blue-700'
+                                    : 'border-slate-200 bg-white hover:bg-slate-100 text-slate-500 hover:text-slate-800'
+                                }`}
+                                title="Weitere Aktionen"
+                                aria-label={`Aktionen für ${p.key}`}
+                              >
+                                <MoreHorizontal className="w-3.5 h-3.5" />
+                              </button>
+                              {openMenuProjectId === p.id && (
+                                <div
+                                  className={`absolute right-0 w-52 rounded-xl border border-slate-200 bg-white shadow-xl py-1 z-30 text-xs ${
+                                    rowIndex >= filteredAndSorted.length - 2 &&
+                                    filteredAndSorted.length > 2
+                                      ? 'bottom-full mb-1'
+                                      : 'top-full mt-1'
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuProjectId(null);
+                                      onOpenProjectDrawer(p, 'governance');
+                                    }}
+                                    className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-slate-50 text-slate-700 font-medium"
+                                  >
+                                    <Sliders className="w-3.5 h-3.5 text-slate-400" />
+                                    Details &amp; Governance
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuProjectId(null);
+                                      onOpenProjectDrawer(p, 'resources');
+                                    }}
+                                    className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-slate-50 text-slate-700 font-medium"
+                                  >
+                                    <User className="w-3.5 h-3.5 text-slate-400" />
+                                    Personen &amp; Teams
+                                  </button>
+                                  {!isOriginalView && !isCompleted && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenMenuProjectId(null);
+                                          startEditDates(p);
+                                        }}
+                                        className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-slate-50 text-slate-700 font-medium"
+                                      >
+                                        <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                                        Datum exakt bearbeiten
+                                      </button>
+                                      {startDate && endDate && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setOpenMenuProjectId(null);
+                                            onMoveToBacklog(p.id);
+                                          }}
+                                          className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-amber-50 text-amber-800 font-medium"
+                                        >
+                                          <ArrowDownToLine className="w-3.5 h-3.5 text-amber-600" />
+                                          Ins Backlog verschieben
+                                        </button>
+                                      )}
+                                    </>
+                                  )}
+                                  {!isOriginalView && modified && (
+                                    <div className="mt-1 pt-1 border-t border-slate-100">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenMenuProjectId(null);
+                                          onRevertProject(p.id);
+                                        }}
+                                        className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-amber-50 text-amber-800 font-semibold"
+                                      >
+                                        <RotateCcw className="w-3.5 h-3.5 text-amber-600" />
+                                        Auf Original zurücksetzen
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
                               )}
                             </div>
-                          )}
+                          </div>
                         </div>
                       )}
                     </td>
