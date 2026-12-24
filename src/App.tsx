@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import { CapacityChart } from './components/CapacityChart';
 import { CapacityConfigView } from './components/CapacityConfigView';
+import { ChangesChecklistView } from './components/ChangesChecklistView';
 import { CsvImportModal } from './components/CsvImportModal';
 import { EmptyStateLanding } from './components/EmptyStateLanding';
 import { KpiCards } from './components/KpiCards';
@@ -61,6 +62,12 @@ export function App() {
   const [horizonMonths, setHorizonMonths] = useState<12 | 15 | 18>(
     () => initialPersisted?.horizonMonths ?? 15
   );
+  const [jiraBaseUrl, setJiraBaseUrl] = useState<string>(
+    () => initialPersisted?.jiraBaseUrl ?? ''
+  );
+  const [appliedChangeIds, setAppliedChangeIds] = useState<string[]>(
+    () => initialPersisted?.appliedChangeIds ?? []
+  );
 
   const [selectedTeam, setSelectedTeam] = useState<string>('ALL');
   const [selectedPersonId, setSelectedPersonId] = useState<string>('ALL');
@@ -101,10 +108,47 @@ export function App() {
         horizonMonths,
         projects,
         teamCapacities,
-        people
+        people,
+        jiraBaseUrl,
+        appliedChangeIds
       });
     }
-  }, [projects, teamCapacities, people, datasetName, isDemo, horizonMonths]);
+  }, [
+    projects,
+    teamCapacities,
+    people,
+    datasetName,
+    isDemo,
+    horizonMonths,
+    jiraBaseUrl,
+    appliedChangeIds
+  ]);
+
+  const unmarkApplied = (projectId: string) => {
+    setAppliedChangeIds((prev) =>
+      prev.includes(projectId) ? prev.filter((id) => id !== projectId) : prev
+    );
+  };
+
+  const handleToggleApplied = (projectId: string) => {
+    setAppliedChangeIds((prev) =>
+      prev.includes(projectId)
+        ? prev.filter((id) => id !== projectId)
+        : [...prev, projectId]
+    );
+  };
+
+  const handleMarkAllApplied = (projectIds: string[]) => {
+    setAppliedChangeIds((prev) => {
+      const set = new Set(prev);
+      projectIds.forEach((id) => set.add(id));
+      return Array.from(set);
+    });
+  };
+
+  const handleClearApplied = () => {
+    setAppliedChangeIds([]);
+  };
 
   // Horizon starting from current month
   const months = useMemo(() => {
@@ -123,6 +167,7 @@ export function App() {
     setSelectedPersonId('ALL');
     setSelectedLayer('ALL');
     setScenarioView('simulated');
+    setAppliedChangeIds([]);
   };
 
   const handleLandingFileSelected = (file: File) => {
@@ -150,6 +195,7 @@ export function App() {
     setSelectedPersonId('ALL');
     setSelectedLayer('ALL');
     setScenarioView('simulated');
+    setAppliedChangeIds([]);
     setCsvModalOpen(false);
     setPendingCsvFile(null);
   };
@@ -185,6 +231,7 @@ export function App() {
         return { ...p, status: p.status === 'active' ? 'paused' : 'active' };
       })
     );
+    unmarkApplied(projectId);
   };
 
   const handleShiftMonths = (projectId: string, delta: number) => {
@@ -199,6 +246,7 @@ export function App() {
         };
       })
     );
+    unmarkApplied(projectId);
   };
 
   const handleScheduleFromBacklog = (
@@ -219,6 +267,7 @@ export function App() {
           : p
       )
     );
+    unmarkApplied(projectId);
   };
 
   const handleRevertProject = (projectId: string) => {
@@ -238,6 +287,7 @@ export function App() {
           : p
       )
     );
+    unmarkApplied(projectId);
   };
 
   const handleSetMultiTeamPin = (
@@ -255,6 +305,7 @@ export function App() {
           : p
       )
     );
+    unmarkApplied(projectId);
   };
 
   const handleResetSimulation = () => {
@@ -270,6 +321,7 @@ export function App() {
         assignments: (p.originalAssignments || []).map((a) => ({ ...a }))
       }))
     );
+    setAppliedChangeIds([]);
     setScenarioView('simulated');
   };
 
@@ -299,6 +351,7 @@ export function App() {
         };
       })
     );
+    unmarkApplied(projectId);
   };
 
   const handleQuickAddPerson = (newPerson: PersonCapacity) => {
@@ -389,7 +442,9 @@ export function App() {
       selectedTeam,
       selectedPersonId,
       selectedLayer,
-      scenarioView
+      scenarioView,
+      jiraBaseUrl,
+      appliedChangeIds
     });
     setNotification({
       type: 'success',
@@ -418,6 +473,10 @@ export function App() {
     setSelectedPersonId(loaded.selectedPersonId ?? 'ALL');
     setSelectedLayer(loaded.selectedLayer ?? 'ALL');
     setScenarioView(loaded.scenarioView ?? 'simulated');
+    if (loaded.jiraBaseUrl) {
+      setJiraBaseUrl(loaded.jiraBaseUrl);
+    }
+    setAppliedChangeIds(loaded.appliedChangeIds ?? []);
     setCsvModalOpen(false);
     setPendingCsvFile(null);
     setActiveView('projects');
@@ -428,10 +487,17 @@ export function App() {
     });
   };
 
-  const hasChanges = useMemo(
-    () => projects.some(isProjectModified),
+  const modifiedProjects = useMemo(
+    () => projects.filter(isProjectModified),
     [projects]
   );
+
+  const hasChanges = modifiedProjects.length > 0;
+
+  const openChangesCount = useMemo(() => {
+    const appliedSet = new Set(appliedChangeIds);
+    return modifiedProjects.filter((p) => !appliedSet.has(p.id)).length;
+  }, [modifiedProjects, appliedChangeIds]);
 
   // Filter projects for table & backlog according to selected Team, Person and Layer
   const filteredProjects = useMemo(() => {
@@ -543,6 +609,11 @@ export function App() {
   const conflictsMap = useMemo(
     () => detectDependencyConflicts(projects, scenarioView),
     [projects, scenarioView]
+  );
+
+  const simulatedConflictsMap = useMemo(
+    () => detectDependencyConflicts(projects, 'simulated'),
+    [projects]
   );
 
   const kpis = useMemo(
@@ -674,9 +745,13 @@ export function App() {
             scenarioView={scenarioView}
             onChangeScenarioView={setScenarioView}
             hasChanges={hasChanges}
+            modifiedCount={modifiedProjects.length}
+            openChangesCount={openChangesCount}
             onResetSimulation={handleResetSimulation}
             onOpenCsvImport={handleOpenCsvModal}
-            onExportCsv={() => exportDecisionListCsv(projects, conflictsMap, people)}
+            onExportCsv={() =>
+              exportDecisionListCsv(projects, simulatedConflictsMap, people)
+            }
             onExportScenario={handleExportScenario}
             onImportScenarioFile={handleImportScenarioFile}
             onLoadDemo={handleLoadDemo}
@@ -732,6 +807,23 @@ export function App() {
                   />
                 )}
               </>
+            ) : activeView === 'changes' ? (
+              <ChangesChecklistView
+                projects={projects}
+                people={people}
+                conflictsMap={simulatedConflictsMap}
+                appliedChangeIds={appliedChangeIds}
+                jiraBaseUrl={jiraBaseUrl}
+                onChangeJiraBaseUrl={setJiraBaseUrl}
+                onToggleApplied={handleToggleApplied}
+                onMarkAllApplied={handleMarkAllApplied}
+                onClearApplied={handleClearApplied}
+                onRevertProject={handleRevertProject}
+                onExportCsv={() =>
+                  exportDecisionListCsv(projects, simulatedConflictsMap, people)
+                }
+                onBackToProjects={() => setActiveView('projects')}
+              />
             ) : (
               <CapacityConfigView
                 teams={teamCapacities}

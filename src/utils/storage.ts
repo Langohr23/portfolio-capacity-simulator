@@ -19,6 +19,11 @@ export function loadPersistedState(): PersistedState | null {
     return {
       ...parsed,
       people: Array.isArray(parsed.people) ? parsed.people : [],
+      jiraBaseUrl:
+        typeof parsed.jiraBaseUrl === 'string' ? parsed.jiraBaseUrl : '',
+      appliedChangeIds: Array.isArray(parsed.appliedChangeIds)
+        ? parsed.appliedChangeIds.filter((id) => typeof id === 'string')
+        : [],
       projects: parsed.projects.map((p) => ({
         ...p,
         originalAssignments: Array.isArray(p.originalAssignments)

@@ -36,6 +36,8 @@ export function exportScenarioJson(params: {
   selectedPersonId: string;
   selectedLayer: PortfolioLayer | 'ALL';
   scenarioView: ScenarioView;
+  jiraBaseUrl?: string;
+  appliedChangeIds?: string[];
 }): string {
   const snapshot: ScenarioSnapshot = {
     format: SCENARIO_FORMAT,
@@ -48,6 +50,8 @@ export function exportScenarioJson(params: {
     selectedPersonId: params.selectedPersonId,
     selectedLayer: params.selectedLayer,
     scenarioView: params.scenarioView,
+    jiraBaseUrl: params.jiraBaseUrl ?? '',
+    appliedChangeIds: params.appliedChangeIds ?? [],
     projects: params.projects,
     teamCapacities: params.teamCapacities,
     people: params.people
@@ -454,6 +458,16 @@ export function parseScenarioJson(
   const exportedAt =
     asOptionalNonEmptyString(parsed.exportedAt) ?? new Date().toISOString();
 
+  const jiraBaseUrl =
+    typeof parsed.jiraBaseUrl === 'string' ? parsed.jiraBaseUrl.trim() : '';
+
+  const validProjectIds = new Set(normalizedProjects.map((p) => p.id));
+  const appliedChangeIds = Array.isArray(parsed.appliedChangeIds)
+    ? parsed.appliedChangeIds.filter(
+        (id): id is string => typeof id === 'string' && validProjectIds.has(id)
+      )
+    : [];
+
   return {
     ok: true,
     data: {
@@ -467,6 +481,8 @@ export function parseScenarioJson(
       selectedPersonId,
       selectedLayer,
       scenarioView,
+      jiraBaseUrl,
+      appliedChangeIds,
       projects: normalizedProjects,
       teamCapacities: normalizedTeams,
       people: normalizedPeople

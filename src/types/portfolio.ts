@@ -10,7 +10,7 @@ export type MultiTeamStrategy = 'split' | 'first';
 
 export type ScenarioView = 'simulated' | 'original';
 
-export type AppView = 'projects' | 'capacity-config';
+export type AppView = 'projects' | 'changes' | 'capacity-config';
 
 export type ProjectStatus = 'active' | 'paused' | 'completed';
 
@@ -153,6 +153,8 @@ export interface PersistedState {
   projects: Project[];
   teamCapacities: TeamCapacity[];
   people?: PersonCapacity[];
+  jiraBaseUrl?: string;
+  appliedChangeIds?: string[];
 }
 
 export interface ScenarioSnapshot extends PersistedState {

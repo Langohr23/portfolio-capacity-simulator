@@ -4,6 +4,7 @@ import {
   Download,
   FolderOpen,
   Layers,
+  ListChecks,
   RotateCcw,
   Save,
   Sliders,
@@ -42,6 +43,8 @@ interface TopControlBarProps {
   scenarioView: ScenarioView;
   onChangeScenarioView: (view: ScenarioView) => void;
   hasChanges: boolean;
+  modifiedCount: number;
+  openChangesCount: number;
   onResetSimulation: () => void;
   onOpenCsvImport: () => void;
   onExportCsv: () => void;
@@ -68,6 +71,8 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
   scenarioView,
   onChangeScenarioView,
   hasChanges,
+  modifiedCount,
+  openChangesCount,
   onResetSimulation,
   onOpenCsvImport,
   onExportCsv,
@@ -189,6 +194,33 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
             >
               <BarChart3 className="w-3.5 h-3.5 text-blue-600" />
               Projekte &amp; Kapazitäten (Gantt)
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeView('changes')}
+              className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                activeView === 'changes'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <ListChecks className="w-3.5 h-3.5 text-emerald-600" />
+              Änderungen
+              <span
+                className={`inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold tabular-nums ${
+                  modifiedCount === 0
+                    ? 'bg-slate-100 text-slate-500'
+                    : openChangesCount === 0
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-amber-100 text-amber-800'
+                }`}
+              >
+                {modifiedCount === 0
+                  ? '0'
+                  : openChangesCount === 0
+                  ? `✓ ${modifiedCount}`
+                  : `${openChangesCount} offen`}
+              </span>
             </button>
             <button
               type="button"

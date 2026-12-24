@@ -14,11 +14,13 @@ Reine Frontend-Web-Applikation für die lokale IT-Portfolio-Kapazitätsplanung a
   - Multi-Personen-Zuweisung pro Projekt mit individuellen PT-Anteilen (auch teamübergreifend) sowie CSV-Import von `Bearbeiter`/`Assignee`-Spalten.
   - Monatliche **Personen-Auslastungs-Heatmap** zum sofortigen Erkennen von Spezialisten-Engpässen (`> 100 %`).
   - Lineare Verteilung des Aufwands aktiver Projekte auf überlappende Monate (12, 15 oder 18 Monate Horizont); ungeplante Themen landen im **Unscheduled / Backlog** und lassen sich per Klick einplanen.
-- **Interaktives Dashboard & Export**
-  - Filter nach Team/Rolle und Portfolio-Layer, Szenario-Vergleich (**Original CSV-Stand** vs. **Simuliertes Szenario**) und KPI-Karten.
-  - Gestapeltes Balkendiagramm (Recharts) nach Portfolio-Layer mit Netto-Kapazitätslinie und Überlastungs-Warnungen (`> 100 %`).
-  - Sortierbare Projekt-Steuerungstabelle mit Status-Toggle (**Aktiv/Pausiert**), monatlicher Verschiebung (`-1M` / `+1M`), Abhängigkeitskonflikt-Warnungen und **CSV-Export der Entscheidungsliste** zur manuellen Pflege in Jira.
-  - Vollständiger **Szenario-Export und -Import als JSON-Datei** (inkl. aller Simulationseinstellungen und Team-Kapazitäten) zum dauerhaften Archivieren oder Teilen verschiedener Planungsstände.
+- **Drei spezialisierte Ansichten (Reiter)**
+  - **Projekte & Kapazitäten (Gantt):** Filter nach Team/Rolle, Person und Portfolio-Layer, Szenario-Vergleich (**Original CSV-Stand** vs. **Simuliertes Szenario**), KPI-Karten, gestapeltes Balkendiagramm (Recharts) mit Netto-Kapazitätslinie und Überlastungs-Warnungen (`> 100 %`), Personen-Heatmap, Unscheduled/Backlog sowie sortierbare Steuerungstabelle mit Status-Toggle (**Aktiv/Pausiert**), monatlicher Verschiebung (`-1M` / `+1M`) und Abhängigkeitskonflikt-Warnungen.
+  - **Änderungen (Jira-Checkliste):** Kompakte Vorher/Nachher-Übersicht aller simulierten Anpassungen im gesamten Portfolio (Termine, Status, Personen-Zuweisungen, Team-Fokus) inkl. Abhängigkeits-Hinweisen. Mit **Abhakliste („In Jira eingetragen“)** und Fortschrittsanzeige (im `localStorage` & Szenario-JSON gespeichert), Filtern (*Alle / Offen / Erledigt / Konflikte*), **1-Klick-Kopieren** für Ticket-Key und Jira-Kommentar, optionaler **Jira-Basis-URL** für direkte Ticket-Links sowie einzelnem Verwerfen.
+  - **Kapazitäten konfigurieren:** Zentrale Pflege aller Personen, Skills und Teams (Brutto-PT/Monat sowie Run-&-Compliance- und TechDebt-Abzüge).
+- **Export & Szenario-Speicherung**
+  - **CSV-Export der Entscheidungsliste** zur Ablage oder Weiterbearbeitung in Excel.
+  - Vollständiger **Szenario-Export und -Import als JSON-Datei** (inkl. aller Simulationseinstellungen, Personen-/Team-Kapazitäten, Jira-Basis-URL und Abhak-Status) zum dauerhaften Archivieren oder Teilen verschiedener Planungsstände.
 
 ## Tech-Stack
 
