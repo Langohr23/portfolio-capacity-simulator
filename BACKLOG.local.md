@@ -22,6 +22,7 @@
 
 ## Erledigt
 
+- [x] Exakte, taggenaue Anpassung von Start- und Enddatum per Datumswähler (in Projekttabelle, Backlog-Einplanung und Live-Präsentation) zusätzlich zur `-1M`/`+1M`-Verschiebung inkl. Diff in *Änderungen* & CSV-Export
 - [x] Abteilungsebene oberhalb der Teams (Portfolio & PM, Applications, Netzwerk, Service & Lizenzen) inkl. Abteilungs-Heatmap, globalem Filter, optionaler Personen-Zuordnung & Gantt-Gruppierung (`v3`)
 - [x] Interne vs. externe Ressourcen pro Person (inkl. Dienstleister, Vertragsende, `Alle / Intern / Extern`-Filter, Vertragsende-Warnungen in der Heatmap & JSON/LocalStorage-Support)
 - [x] Separater Präsentations-View (Executive-Ansicht mit synchronisiertem Gantt & Kapazitäten, Fokus-Modus, Live-Simulation und PDF-Druckansicht)

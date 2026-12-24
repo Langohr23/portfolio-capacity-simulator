@@ -41,6 +41,9 @@ export function buildDecisionAction(
   peopleMap?: Map<string, PersonCapacity>
 ): string {
   const actions: string[] = [];
+  const datesChanged =
+    project.startDate !== project.originalStartDate ||
+    project.endDate !== project.originalEndDate;
   if (project.status === 'completed') {
     actions.push('Bereits abgeschlossen');
   } else if (project.status === 'paused') {
@@ -53,6 +56,17 @@ export function buildDecisionAction(
       actions.push(`Verschieben (+${project.shiftMonths} Mon.)`);
     } else if (project.shiftMonths < 0) {
       actions.push(`Vorziehen (${project.shiftMonths} Mon.)`);
+    } else if (
+      !project.wasUnscheduled &&
+      datesChanged &&
+      project.startDate &&
+      project.endDate
+    ) {
+      actions.push(
+        `Zeitraum anpassen (${formatDateDE(project.startDate)} – ${formatDateDE(
+          project.endDate
+        )})`
+      );
     }
     if (project.multiTeamMode === 'single' && project.pinnedTeam) {
       actions.push(`Team fokussieren (${project.pinnedTeam})`);

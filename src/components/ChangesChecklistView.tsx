@@ -100,7 +100,7 @@ function buildJiraComment(
       ? ` (+${project.shiftMonths} Mon. verschoben)`
       : project.shiftMonths < 0
       ? ` (${project.shiftMonths} Mon. vorgezogen)`
-      : '';
+      : ' (Zeitraum angepasst)';
     lines.push(
       `- Zeitraum: ${formatDateDE(project.originalStartDate)} – ${formatDateDE(
         project.originalEndDate
@@ -667,7 +667,11 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
                                 ? `+${p.shiftMonths} Mon.`
                                 : `${p.shiftMonths} Mon.`}
                             </span>
-                          ) : null}
+                          ) : (
+                            <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[10px] font-bold">
+                              Zeitraum angepasst
+                            </span>
+                          )}
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
                           <span className="text-slate-500 line-through">

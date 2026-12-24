@@ -220,3 +220,34 @@ export function getNextQuarterInfo(months: MonthBucket[]): {
     monthKeys: slice.map((s) => s.key)
   };
 }
+
+/**
+ * Returns the exact whole-month shift if newStart/newEnd match addMonthsISO(orig, k)
+ * for the same integer k, or null if dates were adjusted individually (custom day/duration).
+ */
+export function computeExactMonthShift(
+  origStart: string | null,
+  origEnd: string | null,
+  newStart: string | null,
+  newEnd: string | null
+): number | null {
+  if (!origStart || !origEnd || !newStart || !newEnd) return null;
+  const origS = parseIsoParts(origStart);
+  const origE = parseIsoParts(origEnd);
+  const newS = parseIsoParts(newStart);
+  const newE = parseIsoParts(newEnd);
+  if (!origS || !origE || !newS || !newE) return null;
+
+  if (origStart === newStart && origEnd === newEnd) return 0;
+
+  const deltaMonths = (newS.year - origS.year) * 12 + (newS.month - origS.month);
+  if (
+    deltaMonths !== 0 &&
+    addMonthsISO(origStart, deltaMonths) === newStart &&
+    addMonthsISO(origEnd, deltaMonths) === newEnd
+  ) {
+    return deltaMonths;
+  }
+
+  return null;
+}

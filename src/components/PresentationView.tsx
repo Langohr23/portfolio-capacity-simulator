@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
+  Calendar,
+  Check,
   ChevronLeft,
   ChevronRight,
   Layers,
@@ -13,7 +15,8 @@ import {
   Printer,
   SlidersHorizontal,
   UserCheck,
-  Users
+  Users,
+  X
 } from 'lucide-react';
 import {
   Department,
@@ -60,6 +63,7 @@ interface PresentationViewProps {
   onChangeScenarioView: (view: ScenarioView) => void;
   onToggleStatus: (projectId: string) => void;
   onShiftMonths: (projectId: string, delta: number) => void;
+  onUpdateDates?: (projectId: string, startDate: string, endDate: string) => void;
   onOpenPlanningView: () => void;
 }
 
@@ -90,12 +94,34 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
   onChangeScenarioView,
   onToggleStatus,
   onShiftMonths,
+  onUpdateDates,
   onOpenPlanningView
 }) => {
   const [grouping, setGrouping] = useState<GanttGrouping>('layer');
   const [showPaused, setShowPaused] = useState(false);
   const [showOriginalGhosts, setShowOriginalGhosts] = useState(true);
   const [enableLiveSim, setEnableLiveSim] = useState(false);
+  const [editingDatesProjectId, setEditingDatesProjectId] = useState<string | null>(null);
+  const [draftStartDate, setDraftStartDate] = useState('');
+  const [draftEndDate, setDraftEndDate] = useState('');
+
+  const startEditDates = (project: Project) => {
+    setEditingDatesProjectId(project.id);
+    setDraftStartDate(project.startDate || '');
+    setDraftEndDate(project.endDate || '');
+  };
+
+  const cancelEditDates = () => {
+    setEditingDatesProjectId(null);
+  };
+
+  const commitEditDates = (projectId: string) => {
+    if (!onUpdateDates || !draftStartDate || !draftEndDate || draftEndDate < draftStartDate) {
+      return;
+    }
+    onUpdateDates(projectId, draftStartDate, draftEndDate);
+    setEditingDatesProjectId(null);
+  };
 
   const isOriginalView = scenarioView === 'original';
 
@@ -669,6 +695,19 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                                     : `${p.shiftMonths}M`}
                                 </span>
                               )}
+                              {!isOriginalView &&
+                                !p.wasUnscheduled &&
+                                p.shiftMonths === 0 &&
+                                datesChanged && (
+                                  <span
+                                    className="px-1 rounded font-bold shrink-0 bg-indigo-100 text-indigo-700"
+                                    title={`Original: ${formatDateDE(
+                                      p.originalStartDate
+                                    )} – ${formatDateDE(p.originalEndDate)}`}
+                                  >
+                                    Datum
+                                  </span>
+                                )}
                               {!isActive && (
                                 <span className="px-1 rounded bg-amber-100 text-amber-800 font-bold shrink-0">
                                   Pausiert
@@ -694,6 +733,24 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                                 >
                                   <ChevronRight className="w-3 h-3" />
                                 </button>
+                                {onUpdateDates && p.status !== 'completed' && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      editingDatesProjectId === p.id
+                                        ? cancelEditDates()
+                                        : startEditDates(p)
+                                    }
+                                    className={`p-0.5 rounded border ${
+                                      editingDatesProjectId === p.id
+                                        ? 'border-blue-400 bg-blue-50 text-blue-700'
+                                        : 'border-slate-200 bg-white hover:bg-blue-50 text-slate-600 hover:text-blue-700'
+                                    }`}
+                                    title="Start- und Enddatum exakt bearbeiten"
+                                  >
+                                    <Calendar className="w-3 h-3" />
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => onToggleStatus(p.id)}
@@ -709,6 +766,87 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                               </div>
                             )}
                           </div>
+
+                          {showSimControls &&
+                            onUpdateDates &&
+                            p.status !== 'completed' &&
+                            editingDatesProjectId === p.id && (
+                              <div className="no-print mt-1.5 p-1.5 rounded-md border border-blue-200 bg-blue-50/70 space-y-1">
+                                <div className="flex items-center gap-1">
+                                  <input
+                                    type="date"
+                                    value={draftStartDate}
+                                    onChange={(e) =>
+                                      setDraftStartDate(e.target.value)
+                                    }
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        commitEditDates(p.id);
+                                      } else if (e.key === 'Escape') {
+                                        cancelEditDates();
+                                      }
+                                    }}
+                                    className="flex-1 min-w-0 px-1 py-0.5 rounded border border-slate-300 bg-white text-[10px] text-slate-800"
+                                    aria-label="Startdatum"
+                                  />
+                                  <span className="text-[10px] text-slate-400">
+                                    –
+                                  </span>
+                                  <input
+                                    type="date"
+                                    value={draftEndDate}
+                                    onChange={(e) =>
+                                      setDraftEndDate(e.target.value)
+                                    }
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        commitEditDates(p.id);
+                                      } else if (e.key === 'Escape') {
+                                        cancelEditDates();
+                                      }
+                                    }}
+                                    className="flex-1 min-w-0 px-1 py-0.5 rounded border border-slate-300 bg-white text-[10px] text-slate-800"
+                                    aria-label="Enddatum"
+                                  />
+                                </div>
+                                <div className="flex items-center justify-between gap-1">
+                                  {draftStartDate &&
+                                  draftEndDate &&
+                                  draftEndDate < draftStartDate ? (
+                                    <span className="text-[10px] font-semibold text-red-600">
+                                      Ende &lt; Start
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] text-slate-500">
+                                      Start &amp; Ende exakt
+                                    </span>
+                                  )}
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      disabled={
+                                        !draftStartDate ||
+                                        !draftEndDate ||
+                                        draftEndDate < draftStartDate
+                                      }
+                                      onClick={() => commitEditDates(p.id)}
+                                      className="p-0.5 rounded bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white"
+                                      title="Speichern"
+                                    >
+                                      <Check className="w-3 h-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={cancelEditDates}
+                                      className="p-0.5 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-600"
+                                      title="Abbrechen"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            )}
                         </div>
 
                         {/* Timeline Track with Vertical Overload Bands */}

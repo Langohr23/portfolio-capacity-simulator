@@ -4,6 +4,8 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  Calendar,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -15,7 +17,8 @@ import {
   Search,
   User,
   UserCheck,
-  UserPlus
+  UserPlus,
+  X
 } from 'lucide-react';
 import {
   DependencyConflict,
@@ -37,7 +40,12 @@ import {
   isProjectModified,
   round1
 } from '../utils/capacityEngine';
-import { formatDateShortDE, isoToUtcMs } from '../utils/dateUtils';
+import {
+  diffDaysInclusive,
+  formatDateDE,
+  formatDateShortDE,
+  isoToUtcMs
+} from '../utils/dateUtils';
 
 export type SortField = 'score' | 'startDate' | 'effort' | 'key';
 export type SortDirection = 'asc' | 'desc';
@@ -58,6 +66,7 @@ interface ProjectTableProps {
   conflictsMap: Map<string, DependencyConflict[]>;
   onToggleStatus: (projectId: string) => void;
   onShiftMonths: (projectId: string, delta: number) => void;
+  onUpdateDates: (projectId: string, startDate: string, endDate: string) => void;
   onRevertProject: (projectId: string) => void;
   onSetMultiTeamPin: (projectId: string, pinnedTeam: string | null) => void;
   onOpenAssignModal: (project: Project) => void;
@@ -73,6 +82,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
   conflictsMap,
   onToggleStatus,
   onShiftMonths,
+  onUpdateDates,
   onRevertProject,
   onSetMultiTeamPin,
   onOpenAssignModal
@@ -81,6 +91,29 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
   const [quickFilter, setQuickFilter] = useState<TableQuickFilter>('all');
   const [sortField, setSortField] = useState<SortField>('score');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
+  const [editingDatesProjectId, setEditingDatesProjectId] = useState<string | null>(
+    null
+  );
+  const [draftStartDate, setDraftStartDate] = useState('');
+  const [draftEndDate, setDraftEndDate] = useState('');
+
+  const startEditDates = (project: Project) => {
+    setEditingDatesProjectId(project.id);
+    setDraftStartDate(project.startDate || '');
+    setDraftEndDate(project.endDate || '');
+  };
+
+  const cancelEditDates = () => {
+    setEditingDatesProjectId(null);
+  };
+
+  const commitEditDates = (projectId: string) => {
+    if (!draftStartDate || !draftEndDate || draftEndDate < draftStartDate) {
+      return;
+    }
+    onUpdateDates(projectId, draftStartDate, draftEndDate);
+    setEditingDatesProjectId(null);
+  };
 
   const isOriginalView = scenarioView === 'original';
   const horizonStartMs = months[0] ? isoToUtcMs(months[0].startIso) : 0;
@@ -327,7 +360,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                 Timeline ({months[0]?.shortLabel} –{' '}
                 {months[months.length - 1]?.label})
               </th>
-              <th className="py-2.5 px-4 w-64">
+              <th className="py-2.5 px-4 w-72">
                 <button
                   type="button"
                   onClick={() => handleSort('startDate')}
@@ -381,6 +414,17 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                   p.originalStartDate,
                   p.originalEndDate
                 );
+                const datesChanged =
+                  p.startDate !== p.originalStartDate ||
+                  p.endDate !== p.originalEndDate;
+                const isEditingDates =
+                  !isOriginalView &&
+                  !isCompleted &&
+                  editingDatesProjectId === p.id;
+                const isDraftRangeValid =
+                  Boolean(draftStartDate) &&
+                  Boolean(draftEndDate) &&
+                  draftEndDate >= draftStartDate;
 
                 return (
                   <tr
@@ -705,7 +749,9 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                         {/* Original ghost bar when shifted */}
                         {origBar.visible &&
                           scenarioView === 'simulated' &&
-                          (p.shiftMonths !== 0 || p.wasUnscheduled) && (
+                          (p.shiftMonths !== 0 ||
+                            p.wasUnscheduled ||
+                            datesChanged) && (
                             <div
                               className="absolute top-1.5 h-3 rounded-sm border border-dashed border-slate-400 bg-slate-300/35"
                               style={{
@@ -736,65 +782,177 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
 
                     {/* Dates & Shift Controls */}
                     <td className="py-3 px-4 align-top">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="tabular-nums">
-                          <div className="font-medium text-slate-800">
-                            {formatDateShortDE(startDate)} –{' '}
-                            {formatDateShortDE(endDate)}
+                      {isEditingDates ? (
+                        <div className="space-y-1.5 rounded-lg border border-blue-200 bg-blue-50/60 p-2">
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <label className="block text-[10px] font-semibold text-slate-600">
+                              Start
+                              <input
+                                type="date"
+                                value={draftStartDate}
+                                onChange={(e) =>
+                                  setDraftStartDate(e.target.value)
+                                }
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    commitEditDates(p.id);
+                                  } else if (e.key === 'Escape') {
+                                    cancelEditDates();
+                                  }
+                                }}
+                                className="mt-0.5 w-full px-1.5 py-1 rounded border border-slate-300 bg-white text-[11px] font-medium text-slate-800"
+                              />
+                            </label>
+                            <label className="block text-[10px] font-semibold text-slate-600">
+                              Ende
+                              <input
+                                type="date"
+                                value={draftEndDate}
+                                onChange={(e) => setDraftEndDate(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    commitEditDates(p.id);
+                                  } else if (e.key === 'Escape') {
+                                    cancelEditDates();
+                                  }
+                                }}
+                                className="mt-0.5 w-full px-1.5 py-1 rounded border border-slate-300 bg-white text-[11px] font-medium text-slate-800"
+                              />
+                            </label>
                           </div>
-                          {scenarioView === 'simulated' && p.shiftMonths !== 0 && (
-                            <span
-                              className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold ${
-                                p.shiftMonths > 0
-                                  ? 'bg-blue-50 text-blue-700'
-                                  : 'bg-violet-50 text-violet-700'
-                              }`}
-                            >
-                              {p.shiftMonths > 0
-                                ? `+${p.shiftMonths} Mon. verschoben`
-                                : `${p.shiftMonths} Mon. vorgezogen`}
-                            </span>
-                          )}
-                          {scenarioView === 'simulated' && p.wasUnscheduled && (
-                            <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700">
-                              Neu eingeplant
-                            </span>
-                          )}
-                        </div>
-
-                        {!isOriginalView && !isCompleted && (
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => onShiftMonths(p.id, -1)}
-                              className="inline-flex items-center px-1.5 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-semibold text-[11px]"
-                              title="Um 1 Monat vorziehen (-1 Mon.)"
-                            >
-                              <ChevronLeft className="w-3 h-3" />
-                              1M
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onShiftMonths(p.id, 1)}
-                              className="inline-flex items-center px-1.5 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-semibold text-[11px]"
-                              title="Um 1 Monat nach hinten verschieben (+1 Mon.)"
-                            >
-                              1M
-                              <ChevronRight className="w-3 h-3" />
-                            </button>
-                            {modified && (
+                          <div className="flex items-center justify-between gap-2">
+                            {!isDraftRangeValid &&
+                            draftStartDate &&
+                            draftEndDate ? (
+                              <span className="text-[10px] font-semibold text-red-600">
+                                Enddatum muss ≥ Startdatum sein
+                              </span>
+                            ) : (
+                              <span className="text-[10px] text-slate-600 tabular-nums">
+                                {isDraftRangeValid
+                                  ? `${diffDaysInclusive(
+                                      draftStartDate,
+                                      draftEndDate
+                                    )} Tage`
+                                  : 'Datum wählen'}
+                              </span>
+                            )}
+                            <div className="flex items-center gap-1 shrink-0">
                               <button
                                 type="button"
-                                onClick={() => onRevertProject(p.id)}
-                                className="p-1 rounded border border-slate-200 bg-white hover:bg-amber-50 text-slate-500 hover:text-amber-700"
-                                title="Auf CSV-Original zurücksetzen"
+                                disabled={!isDraftRangeValid}
+                                onClick={() => commitEditDates(p.id)}
+                                className="inline-flex items-center gap-0.5 px-2 py-1 rounded bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-[10px] font-semibold"
+                                title="Zeitraum speichern"
                               >
-                                <RotateCcw className="w-3 h-3" />
+                                <Check className="w-3 h-3" />
+                                Speichern
                               </button>
+                              <button
+                                type="button"
+                                onClick={cancelEditDates}
+                                className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-600 text-[10px] font-semibold"
+                                title="Abbrechen"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="tabular-nums">
+                            {!isOriginalView && !isCompleted ? (
+                              <button
+                                type="button"
+                                onClick={() => startEditDates(p)}
+                                className="font-medium text-slate-800 hover:text-blue-700 hover:underline underline-offset-2 text-left transition-colors"
+                                title="Start- und Enddatum exakt bearbeiten"
+                              >
+                                {formatDateShortDE(startDate)} –{' '}
+                                {formatDateShortDE(endDate)}
+                              </button>
+                            ) : (
+                              <div className="font-medium text-slate-800">
+                                {formatDateShortDE(startDate)} –{' '}
+                                {formatDateShortDE(endDate)}
+                              </div>
+                            )}
+                            {scenarioView === 'simulated' && p.shiftMonths !== 0 && (
+                              <span
+                                className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                  p.shiftMonths > 0
+                                    ? 'bg-blue-50 text-blue-700'
+                                    : 'bg-violet-50 text-violet-700'
+                                }`}
+                              >
+                                {p.shiftMonths > 0
+                                  ? `+${p.shiftMonths} Mon. verschoben`
+                                  : `${p.shiftMonths} Mon. vorgezogen`}
+                              </span>
+                            )}
+                            {scenarioView === 'simulated' &&
+                              !p.wasUnscheduled &&
+                              p.shiftMonths === 0 &&
+                              datesChanged && (
+                                <span
+                                  className="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-700"
+                                  title={`Original: ${formatDateDE(
+                                    p.originalStartDate
+                                  )} – ${formatDateDE(p.originalEndDate)}`}
+                                >
+                                  Zeitraum angepasst
+                                </span>
+                              )}
+                            {scenarioView === 'simulated' && p.wasUnscheduled && (
+                              <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700">
+                                Neu eingeplant
+                              </span>
                             )}
                           </div>
-                        )}
-                      </div>
+
+                          {!isOriginalView && !isCompleted && (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => startEditDates(p)}
+                                className="p-1 rounded border border-slate-200 bg-white hover:bg-blue-50 text-slate-500 hover:text-blue-700"
+                                title="Start- und Enddatum exakt bearbeiten"
+                              >
+                                <Calendar className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onShiftMonths(p.id, -1)}
+                                className="inline-flex items-center px-1.5 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-semibold text-[11px]"
+                                title="Um 1 Monat vorziehen (-1 Mon.)"
+                              >
+                                <ChevronLeft className="w-3 h-3" />
+                                1M
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onShiftMonths(p.id, 1)}
+                                className="inline-flex items-center px-1.5 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-semibold text-[11px]"
+                                title="Um 1 Monat nach hinten verschieben (+1 Mon.)"
+                              >
+                                1M
+                                <ChevronRight className="w-3 h-3" />
+                              </button>
+                              {modified && (
+                                <button
+                                  type="button"
+                                  onClick={() => onRevertProject(p.id)}
+                                  className="p-1 rounded border border-slate-200 bg-white hover:bg-amber-50 text-slate-500 hover:text-amber-700"
+                                  title="Auf CSV-Original zurücksetzen"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </td>
                   </tr>
                 );

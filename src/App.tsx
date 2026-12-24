@@ -51,8 +51,10 @@ import {
 import { exportScenarioJson, readScenarioFile } from './utils/scenarioIO';
 import {
   addMonthsISO,
+  computeExactMonthShift,
   generateMonthHorizon,
-  getCurrentMonthStart
+  getCurrentMonthStart,
+  parseIsoParts
 } from './utils/dateUtils';
 import { loadPersistedState, savePersistedState } from './utils/storage';
 
@@ -311,12 +313,74 @@ export function App() {
   const handleShiftMonths = (projectId: string, delta: number) => {
     setProjects((prev) =>
       prev.map((p) => {
-        if (p.id !== projectId || !p.startDate || !p.endDate) return p;
+        if (
+          p.id !== projectId ||
+          p.status === 'completed' ||
+          !p.startDate ||
+          !p.endDate
+        ) {
+          return p;
+        }
+        const isPureShift =
+          !p.wasUnscheduled &&
+          p.originalStartDate &&
+          p.originalEndDate &&
+          p.startDate === addMonthsISO(p.originalStartDate, p.shiftMonths) &&
+          p.endDate === addMonthsISO(p.originalEndDate, p.shiftMonths);
+        if (isPureShift && p.originalStartDate && p.originalEndDate) {
+          const nextShift = p.shiftMonths + delta;
+          return {
+            ...p,
+            startDate: addMonthsISO(p.originalStartDate, nextShift),
+            endDate: addMonthsISO(p.originalEndDate, nextShift),
+            shiftMonths: nextShift
+          };
+        }
+        const nextStart = addMonthsISO(p.startDate, delta);
+        const nextEnd = addMonthsISO(p.endDate, delta);
+        const exactShift = !p.wasUnscheduled
+          ? computeExactMonthShift(
+              p.originalStartDate,
+              p.originalEndDate,
+              nextStart,
+              nextEnd
+            )
+          : 0;
         return {
           ...p,
-          startDate: addMonthsISO(p.startDate, delta),
-          endDate: addMonthsISO(p.endDate, delta),
-          shiftMonths: p.shiftMonths + delta
+          startDate: nextStart,
+          endDate: nextEnd,
+          shiftMonths: exactShift ?? 0
+        };
+      })
+    );
+    unmarkApplied(projectId);
+  };
+
+  const handleUpdateProjectDates = (
+    projectId: string,
+    startIso: string,
+    endIso: string
+  ) => {
+    if (!parseIsoParts(startIso) || !parseIsoParts(endIso) || endIso < startIso) {
+      return;
+    }
+    setProjects((prev) =>
+      prev.map((p) => {
+        if (p.id !== projectId || p.status === 'completed') return p;
+        const exactShift = !p.wasUnscheduled
+          ? computeExactMonthShift(
+              p.originalStartDate,
+              p.originalEndDate,
+              startIso,
+              endIso
+            )
+          : 0;
+        return {
+          ...p,
+          startDate: startIso,
+          endDate: endIso,
+          shiftMonths: exactShift ?? 0
         };
       })
     );
@@ -1056,6 +1120,7 @@ export function App() {
                   conflictsMap={conflictsMap}
                   onToggleStatus={handleToggleStatus}
                   onShiftMonths={handleShiftMonths}
+                  onUpdateDates={handleUpdateProjectDates}
                   onRevertProject={handleRevertProject}
                   onSetMultiTeamPin={handleSetMultiTeamPin}
                   onOpenAssignModal={(project) => setAssigningProjectId(project.id)}
@@ -1125,6 +1190,7 @@ export function App() {
                 onChangeScenarioView={setScenarioView}
                 onToggleStatus={handleToggleStatus}
                 onShiftMonths={handleShiftMonths}
+                onUpdateDates={handleUpdateProjectDates}
                 onOpenPlanningView={() => {
                   setIsPresentationFocus(false);
                   setActiveView('projects');

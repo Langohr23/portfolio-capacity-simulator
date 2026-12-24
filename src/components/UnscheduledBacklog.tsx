@@ -15,7 +15,7 @@ import {
   Project
 } from '../types/portfolio';
 import { round1 } from '../utils/capacityEngine';
-import { addMonthsISO, daysInMonth } from '../utils/dateUtils';
+import { addMonthsISO, daysInMonth, diffDaysInclusive } from '../utils/dateUtils';
 
 interface UnscheduledBacklogProps {
   projects: Project[];
@@ -38,6 +38,8 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
     months[0]?.key || ''
   );
   const [durationMonths, setDurationMonths] = useState<number>(3);
+  const [draftStartIso, setDraftStartIso] = useState<string>('');
+  const [draftEndIso, setDraftEndIso] = useState<string>('');
 
   const peopleById = useMemo(() => {
     const map = new Map<string, PersonCapacity>();
@@ -49,28 +51,59 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
     return null;
   }
 
-  const openScheduler = (project: Project) => {
-    setActiveProjectId(project.id);
-    setSelectedStartKey(months[Math.min(2, months.length - 1)]?.key || months[0]?.key || '');
-    const suggestedDuration = Math.min(
-      6,
-      Math.max(1, Math.round(project.effortDays / 35))
-    );
-    setDurationMonths(suggestedDuration);
-  };
-
-  const confirmSchedule = (projectId: string) => {
+  const computeRangeFromMonthAndDuration = (
+    monthKey: string,
+    duration: number
+  ): { startIso: string; endIso: string } => {
     const startBucket =
-      months.find((m) => m.key === selectedStartKey) || months[0];
-    if (!startBucket) return;
-    const endMonthStart = addMonthsISO(startBucket.startIso, durationMonths - 1);
+      months.find((m) => m.key === monthKey) || months[0];
+    if (!startBucket) return { startIso: '', endIso: '' };
+    const endMonthStart = addMonthsISO(startBucket.startIso, duration - 1);
     const [ey, em] = endMonthStart.split('-').map(Number);
     const endIso = `${String(ey).padStart(4, '0')}-${String(em).padStart(
       2,
       '0'
     )}-${String(daysInMonth(ey, em)).padStart(2, '0')}`;
+    return { startIso: startBucket.startIso, endIso };
+  };
 
-    onScheduleProject(projectId, startBucket.startIso, endIso);
+  const openScheduler = (project: Project) => {
+    const startKey =
+      months[Math.min(2, months.length - 1)]?.key || months[0]?.key || '';
+    const suggestedDuration = Math.min(
+      6,
+      Math.max(1, Math.round(project.effortDays / 35))
+    );
+    const range = computeRangeFromMonthAndDuration(startKey, suggestedDuration);
+    setActiveProjectId(project.id);
+    setSelectedStartKey(startKey);
+    setDurationMonths(suggestedDuration);
+    setDraftStartIso(range.startIso);
+    setDraftEndIso(range.endIso);
+  };
+
+  const handleStartMonthChange = (nextKey: string) => {
+    setSelectedStartKey(nextKey);
+    const range = computeRangeFromMonthAndDuration(nextKey, durationMonths);
+    setDraftStartIso(range.startIso);
+    setDraftEndIso(range.endIso);
+  };
+
+  const handleDurationChange = (nextDuration: number) => {
+    setDurationMonths(nextDuration);
+    const range = computeRangeFromMonthAndDuration(selectedStartKey, nextDuration);
+    setDraftStartIso(range.startIso);
+    setDraftEndIso(range.endIso);
+  };
+
+  const isDateRangeValid =
+    Boolean(draftStartIso) &&
+    Boolean(draftEndIso) &&
+    draftEndIso >= draftStartIso;
+
+  const confirmSchedule = (projectId: string) => {
+    if (!isDateRangeValid) return;
+    onScheduleProject(projectId, draftStartIso, draftEndIso);
     setActiveProjectId(null);
   };
 
@@ -107,8 +140,14 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
           {projects.map((p) => {
             const layerCfg = LAYER_CONFIG[p.layer];
             const isScheduling = activeProjectId === p.id;
+            const customDays =
+              isScheduling && isDateRangeValid
+                ? diffDaysInclusive(draftStartIso, draftEndIso)
+                : 0;
             const monthlyPt =
-              durationMonths > 0
+              customDays > 0
+                ? round1(p.effortDays / Math.max(0.25, customDays / 30.4375))
+                : durationMonths > 0
                 ? Math.round((p.effortDays / durationMonths) * 10) / 10
                 : p.effortDays;
 
@@ -190,7 +229,7 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
                       Start:
                       <select
                         value={selectedStartKey}
-                        onChange={(e) => setSelectedStartKey(e.target.value)}
+                        onChange={(e) => handleStartMonthChange(e.target.value)}
                         className="ml-1.5 px-2 py-1 rounded border border-slate-300 bg-white text-xs font-semibold text-slate-800"
                       >
                         {months.map((m) => (
@@ -204,7 +243,9 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
                       Dauer:
                       <select
                         value={durationMonths}
-                        onChange={(e) => setDurationMonths(Number(e.target.value))}
+                        onChange={(e) =>
+                          handleDurationChange(Number(e.target.value))
+                        }
                         className="ml-1.5 px-2 py-1 rounded border border-slate-300 bg-white text-xs font-semibold text-slate-800"
                       >
                         {[1, 2, 3, 4, 5, 6, 9, 12].map((d) => (
@@ -214,13 +255,38 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
                         ))}
                       </select>
                     </label>
-                    <span className="text-xs text-slate-500 tabular-nums px-1">
-                      ≈ {monthlyPt} PT/Mon.
-                    </span>
+                    <label className="text-xs text-slate-600 font-medium">
+                      Von:
+                      <input
+                        type="date"
+                        value={draftStartIso}
+                        onChange={(e) => setDraftStartIso(e.target.value)}
+                        className="ml-1.5 px-2 py-1 rounded border border-slate-300 bg-white text-xs font-semibold text-slate-800"
+                      />
+                    </label>
+                    <label className="text-xs text-slate-600 font-medium">
+                      Bis:
+                      <input
+                        type="date"
+                        value={draftEndIso}
+                        onChange={(e) => setDraftEndIso(e.target.value)}
+                        className="ml-1.5 px-2 py-1 rounded border border-slate-300 bg-white text-xs font-semibold text-slate-800"
+                      />
+                    </label>
+                    {!isDateRangeValid ? (
+                      <span className="text-xs font-semibold text-red-600 px-1">
+                        Enddatum ≥ Startdatum erforderlich
+                      </span>
+                    ) : (
+                      <span className="text-xs text-slate-500 tabular-nums px-1">
+                        {customDays} Tg. · ≈ {monthlyPt} PT/Mon.
+                      </span>
+                    )}
                     <button
                       type="button"
+                      disabled={!isDateRangeValid}
                       onClick={() => confirmSchedule(p.id)}
-                      className="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+                      className="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-semibold"
                     >
                       Übernehmen
                     </button>
