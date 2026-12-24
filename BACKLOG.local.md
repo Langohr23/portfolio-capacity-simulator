@@ -7,7 +7,6 @@
 
 ## Ideen / Mittelfristig
 
-- [ ] **UI-Übersichtlichkeit – Schritt 2 (Einheitlicher Projekt-Detail-Drawer):** `ProjectAssignmentModal`, `ProjectDetailsModal` und Notiz-Edit zu einem rechten Slide-Over-Panel (3 Tabs: *Ressourcen · Governance & CAB · Termine & Status*) zusammenlegen; `CabDecisionModal` bleibt als reiner Pflicht-Schutz-Guard.
 - [ ] **UI-Übersichtlichkeit – Schritt 3 (Projekttabelle & Chart entschlacken):** Ruhigere Farbhierarchie/weniger Badges, kompakte Personenanzeige, seltene Zeilen-Aktionen (`Ins Backlog`, `Zurücksetzen`) im `⋯`-Kontextmenü, optionaler Kompakt-Modus sowie integrierte Layer-Mix-Legende & `?`-Tooltips statt langer Untertitel.
 - [ ] Projekte nicht nur pausieren, sondern auch komplett aus der Planung herausnehmen können (ins Backlog setzen lassen und komplett beenden)
 - [ ] README um Screenshots der Anwendung erweitern
@@ -16,12 +15,12 @@
 
 ## Später / Nice-to-have
 
-- [ ] **UI-Übersichtlichkeit – Paket 3 (Detail-Drawer):** Projekt-Detail-Panel (Slide-Over-Drawer rechts) statt Modal, um Personen, Projektleiter, Layer, Termine und Abhängigkeiten im Kontext von Chart & Tabelle zu bearbeiten.
 - [ ] Automatischer CI-Build-Check bei jedem Push auf `main` (`.github/workflows/ci.yml`)
 - [ ] Abwesenheiten / Urlaubszeiten pro Person monatsgenau pflegen
 
 ## Erledigt
 
+- [x] **UI-Übersichtlichkeit – Schritt 2 (Einheitlicher Projekt-Detail-Drawer):** `ProjectAssignmentModal`, `ProjectDetailsModal` und Notiz-Edit in einem rechten Slide-Over-Panel (`ProjectDetailDrawer`, 3 Tabs: *Ressourcen · Governance & CAB · Termine & Status*) zusammengeführt; `CabDecisionModal` bleibt als reiner Pflicht-Schutz-Guard
 - [x] **UI-Übersichtlichkeit – Schritt 1 (Header & 3-Zonen-Layout):** Schlanke 2-Zeilen-Kopfzeile mit Filter-Popover & entfernbaren Filter-Chips, kompakte KPIs & ein-/umschaltbares Kapazitäts-Chart nach oben über die Projekttabelle sowie gemeinsamer Analyse-Tab-Container (*Abteilungen / Personen / Szenario-Vergleich / Backlog*) mit Überlastungs-Badges
 - [x] Eigenständige Ansicht „Import / Export & Datenverwaltung“ getrennt von „Organisation & Kapazitäten“ (Jira-CSV, Szenario-JSON, Kapazitäts-Vorlage, Entscheidungsliste-CSV, Jira-Basis-URL & lokaler Browser-Reset) inkl. aufgeräumter Kopfzeile
 - [x] Konfigurierbare Projekt-Layer inkl. Defaults (*Mandatory / Compliance*, *TechDebt*, *Grow*, *Transform*, *Run*), Reihenfolge, Farben, CSV-Auto-Erkennung, Zuweisungsdialog-Dropdown, Änderungs-Diff & JSON-Export/-Import (`v4`)

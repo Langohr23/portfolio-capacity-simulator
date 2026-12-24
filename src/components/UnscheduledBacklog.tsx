@@ -6,8 +6,7 @@ import {
   Inbox,
   Sliders,
   User,
-  UserCheck,
-  UserPlus
+  UserCheck
 } from 'lucide-react';
 import {
   LayerConfig,
@@ -20,6 +19,7 @@ import {
 } from '../types/portfolio';
 import { round1 } from '../utils/capacityEngine';
 import { addMonthsISO, daysInMonth, diffDaysInclusive } from '../utils/dateUtils';
+import { ProjectDrawerTab } from './ProjectDetailDrawer';
 
 interface UnscheduledBacklogProps {
   projects: Project[];
@@ -27,9 +27,8 @@ interface UnscheduledBacklogProps {
   people: PersonCapacity[];
   months: MonthBucket[];
   onScheduleProject: (projectId: string, startIso: string, endIso: string) => void;
-  onOpenAssignModal: (project: Project) => void;
+  onOpenProjectDrawer: (project: Project, tab?: ProjectDrawerTab) => void;
   onChangeLayer?: (projectId: string, layer: PortfolioLayer) => void;
-  onOpenDetailsModal?: (project: Project) => void;
   embedded?: boolean;
 }
 
@@ -39,9 +38,8 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
   people,
   months,
   onScheduleProject,
-  onOpenAssignModal,
+  onOpenProjectDrawer,
   onChangeLayer,
-  onOpenDetailsModal,
   embedded = false
 }) => {
   const [expanded, setExpanded] = useState(true);
@@ -282,25 +280,14 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
 
                 {!isScheduling ? (
                   <div className="flex items-center gap-2 self-start lg:self-auto shrink-0">
-                    {onOpenDetailsModal && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenDetailsModal(p)}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
-                        title="Layer, Pflicht-Schutz, harte Frist, Entweder-oder-Gruppe & CAB-Notiz bearbeiten"
-                      >
-                        <Sliders className="w-3.5 h-3.5 text-slate-500" />
-                        CAB / Details
-                      </button>
-                    )}
                     <button
                       type="button"
-                      onClick={() => onOpenAssignModal(p)}
+                      onClick={() => onOpenProjectDrawer(p, 'resources')}
                       className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
-                      title="Personen zuweisen"
+                      title="Ressourcen, Governance/CAB & Termine im Seitenpanel bearbeiten"
                     >
-                      <UserPlus className="w-3.5 h-3.5 text-slate-500" />
-                      Personen
+                      <Sliders className="w-3.5 h-3.5 text-slate-500" />
+                      Details &amp; Personen
                     </button>
                     <button
                       type="button"

@@ -59,6 +59,8 @@ import {
   isoToUtcMs
 } from '../utils/dateUtils';
 
+import { ProjectDrawerTab } from './ProjectDetailDrawer';
+
 export type SortField = 'score' | 'startDate' | 'effort' | 'key';
 export type SortDirection = 'asc' | 'desc';
 export type TableQuickFilter =
@@ -89,9 +91,7 @@ interface ProjectTableProps {
   onUpdateDates: (projectId: string, startDate: string, endDate: string) => void;
   onRevertProject: (projectId: string) => void;
   onSetMultiTeamPin: (projectId: string, pinnedTeam: string | null) => void;
-  onOpenAssignModal: (project: Project) => void;
-  onOpenDetailsModal: (project: Project) => void;
-  onOpenCabNote: (project: Project) => void;
+  onOpenProjectDrawer: (project: Project, tab?: ProjectDrawerTab) => void;
   onPauseExclusivePeers?: (project: Project) => void;
   onResolveDependencyConflicts?: (projectId?: string) => void;
 }
@@ -116,9 +116,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
   onUpdateDates,
   onRevertProject,
   onSetMultiTeamPin,
-  onOpenAssignModal,
-  onOpenDetailsModal,
-  onOpenCabNote,
+  onOpenProjectDrawer,
   onPauseExclusivePeers,
   onResolveDependencyConflicts
 }) => {
@@ -579,17 +577,22 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                           {p.key}
                         </span>
                         <div className="min-w-0">
-                          <div
-                            className={`font-semibold leading-snug ${
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onOpenProjectDrawer(p, 'governance')
+                            }
+                            className={`font-semibold leading-snug text-left hover:text-blue-700 hover:underline underline-offset-2 transition-colors ${
                               isPaused || isStopped
                                 ? 'line-through text-slate-500'
                                 : isCompleted
                                 ? 'text-slate-600'
                                 : 'text-slate-900'
                             }`}
+                            title="Projekt-Details im Seitenpanel öffnen"
                           >
                             {p.title}
-                          </div>
+                          </button>
                           <div className="mt-1 flex flex-wrap items-center gap-1.5">
                             {isOriginalView ? (
                               <span
@@ -689,36 +692,30 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                                 {p.dependencies.join(', ')}
                               </span>
                             )}
-                            {!isOriginalView && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => onOpenDetailsModal(p)}
-                                  className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 hover:border-slate-300 transition-colors"
-                                  title="Layer, Pflicht-Schutz, harte Frist, Entweder-oder-Gruppe & CAB-Notiz bearbeiten"
-                                >
-                                  <Sliders className="w-2.5 h-2.5" />
-                                  CAB / Details
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => onOpenCabNote(p)}
-                                  className={`inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded border transition-colors ${
-                                    p.cabDecisionReason?.trim()
-                                      ? 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
-                                      : 'bg-white text-slate-400 border-slate-200 hover:text-slate-700 hover:border-slate-300'
-                                  }`}
-                                  title={
-                                    p.cabDecisionReason?.trim()
-                                      ? `CAB-Begründung: ${p.cabDecisionReason}`
-                                      : 'CAB-Begründung / Notiz hinterlegen'
-                                  }
-                                >
-                                  <MessageSquare className="w-2.5 h-2.5" />
-                                  {p.cabDecisionReason?.trim() ? 'Notiz' : '+ Notiz'}
-                                </button>
-                              </>
+                            {p.cabDecisionReason?.trim() && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onOpenProjectDrawer(p, 'governance')
+                                }
+                                className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded border bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100 transition-colors"
+                                title={`CAB-Notiz: ${p.cabDecisionReason}`}
+                              >
+                                <MessageSquare className="w-2.5 h-2.5" />
+                                Notiz
+                              </button>
                             )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenProjectDrawer(p, 'governance')
+                              }
+                              className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 hover:border-slate-300 transition-colors"
+                              title="Ressourcen, Governance/CAB & Termine im Seitenpanel öffnen"
+                            >
+                              <Sliders className="w-2.5 h-2.5" />
+                              Details
+                            </button>
                           </div>
 
                           {/* Dependency & Governance Warnings */}
@@ -885,7 +882,9 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                           {!isOriginalView && !isCompleted && (
                             <button
                               type="button"
-                              onClick={() => onOpenAssignModal(p)}
+                              onClick={() =>
+                                onOpenProjectDrawer(p, 'resources')
+                              }
                               className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 text-slate-600 text-[10px] font-semibold transition-colors"
                               title="Personen & PT-Anteile zuweisen"
                             >

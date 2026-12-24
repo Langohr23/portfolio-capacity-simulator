@@ -21,11 +21,11 @@ import { EmptyStateLanding } from './components/EmptyStateLanding';
 import { KpiCards } from './components/KpiCards';
 import { PersonWorkloadOverview } from './components/PersonWorkloadOverview';
 import { PresentationView } from './components/PresentationView';
-import { ProjectAssignmentModal } from './components/ProjectAssignmentModal';
 import {
-  ProjectDetailsModal,
-  ProjectDetailsPatch
-} from './components/ProjectDetailsModal';
+  ProjectDetailDrawer,
+  ProjectDrawerSavePayload,
+  ProjectDrawerTab
+} from './components/ProjectDetailDrawer';
 import { ProjectTable } from './components/ProjectTable';
 import {
   ScenarioComparisonPanel,
@@ -242,10 +242,10 @@ export function App() {
   const [isPresentationFocus, setIsPresentationFocus] = useState(false);
   const [capacityConfigTab, setCapacityConfigTab] =
     useState<ConfigTab>('people');
-  const [assigningProjectId, setAssigningProjectId] = useState<string | null>(
-    null
-  );
-  const [detailsProjectId, setDetailsProjectId] = useState<string | null>(null);
+  const [projectDrawer, setProjectDrawer] = useState<{
+    projectId: string;
+    initialTab: ProjectDrawerTab;
+  } | null>(null);
   const [pendingCabGuard, setPendingCabGuard] = useState<{
     projectId: string;
     actionSummary: string;
@@ -407,7 +407,7 @@ export function App() {
     setSelectedLayer('ALL');
     setScenarioView('simulated');
     setActiveView('projects');
-    setAssigningProjectId(null);
+    setProjectDrawer(null);
     setNotification({
       type: 'success',
       message: 'Alle lokalen Browser-Daten wurden entfernt.'
@@ -631,23 +631,15 @@ export function App() {
     };
   };
 
+  const handleOpenProjectDrawer = (
+    project: Project,
+    tab: ProjectDrawerTab = 'resources'
+  ) => {
+    setProjectDrawer({ projectId: project.id, initialTab: tab });
+  };
+
   const handleOpenCabNote = (project: Project) => {
-    setPendingCabGuard({
-      projectId: project.id,
-      actionSummary: 'CAB-Begründung / Notiz pflegen',
-      warningText: project.isOverrideDecision
-        ? 'Für dieses Vorhaben ist ein CAB-Override markiert.'
-        : null,
-      requireReason: false,
-      onApply: (reason: string) => {
-        setProjects((prev) =>
-          prev.map((p) =>
-            p.id === project.id ? { ...p, cabDecisionReason: reason } : p
-          )
-        );
-        unmarkApplied(project.id);
-      }
-    });
+    setProjectDrawer({ projectId: project.id, initialTab: 'governance' });
   };
 
   const handleChangeStatus = (projectId: string, nextStatus: ProjectStatus) => {
@@ -1092,18 +1084,15 @@ export function App() {
     setScenarioView('simulated');
   };
 
-  const handleSaveProjectAssignments = (
+  const handleSaveProjectDrawer = (
     projectId: string,
-    assignments: ProjectAssignment[],
-    updatedEffortDays?: number,
-    updatedTeams?: string[],
-    updatedProjectLeadId?: string | null
+    payload: ProjectDrawerSavePayload
   ) => {
     setProjects((prev) =>
       prev.map((p) => {
         if (p.id !== projectId) return p;
         const nextTeams =
-          updatedTeams && updatedTeams.length > 0 ? updatedTeams : p.teams;
+          payload.updatedTeams.length > 0 ? payload.updatedTeams : p.teams;
         const keepPin =
           p.pinnedTeam && nextTeams.includes(p.pinnedTeam)
             ? p.pinnedTeam
@@ -1113,13 +1102,18 @@ export function App() {
           teams: nextTeams,
           multiTeamMode: keepPin ? p.multiTeamMode : 'split',
           pinnedTeam: keepPin,
-          assignments: assignments.map((a) => ({ ...a })),
-          projectLeadId:
-            updatedProjectLeadId !== undefined
-              ? updatedProjectLeadId
-              : p.projectLeadId ?? null,
+          assignments: payload.assignments.map((a) => ({ ...a })),
+          projectLeadId: payload.updatedProjectLeadId,
           effortDays:
-            updatedEffortDays !== undefined ? updatedEffortDays : p.effortDays
+            payload.updatedEffortDays !== undefined
+              ? payload.updatedEffortDays
+              : p.effortDays,
+          layer: payload.layer,
+          isMandatoryOverride: payload.isMandatoryOverride,
+          hardDeadline: payload.hardDeadline,
+          deadlineLabel: payload.deadlineLabel,
+          exclusiveGroup: payload.exclusiveGroup,
+          cabDecisionReason: payload.cabDecisionReason
         };
       })
     );
@@ -1134,28 +1128,6 @@ export function App() {
       prev.map((p) =>
         p.id === projectId && p.layer !== nextLayer
           ? { ...p, layer: nextLayer }
-          : p
-      )
-    );
-    unmarkApplied(projectId);
-  };
-
-  const handleSaveProjectDetails = (
-    projectId: string,
-    patch: ProjectDetailsPatch
-  ) => {
-    setProjects((prev) =>
-      prev.map((p) =>
-        p.id === projectId
-          ? {
-              ...p,
-              layer: patch.layer,
-              isMandatoryOverride: patch.isMandatoryOverride,
-              hardDeadline: patch.hardDeadline,
-              deadlineLabel: patch.deadlineLabel,
-              exclusiveGroup: patch.exclusiveGroup,
-              cabDecisionReason: patch.cabDecisionReason
-            }
           : p
       )
     );
@@ -1444,8 +1416,7 @@ export function App() {
     setCsvModalOpen(false);
     setPendingCsvFile(null);
     setActiveView('projects');
-    setAssigningProjectId(null);
-    setDetailsProjectId(null);
+    setProjectDrawer(null);
     setNotification({
       type: 'success',
       message: `Szenario geladen: ${loaded.datasetName} (${loaded.projects.length} Projekte, ${init.scenarios.length} Variante(n))`
@@ -2002,14 +1973,12 @@ export function App() {
     return Array.from(set);
   }, [projects]);
 
-  const assigningProject = useMemo(
-    () => projects.find((p) => p.id === assigningProjectId) || null,
-    [projects, assigningProjectId]
-  );
-
-  const detailsProject = useMemo(
-    () => projects.find((p) => p.id === detailsProjectId) || null,
-    [projects, detailsProjectId]
+  const drawerProject = useMemo(
+    () =>
+      projectDrawer
+        ? projects.find((p) => p.id === projectDrawer.projectId) || null
+        : null,
+    [projects, projectDrawer]
   );
 
   const chartScopeLabel = useMemo(() => {
@@ -2150,9 +2119,7 @@ export function App() {
                   onUpdateDates={handleUpdateProjectDates}
                   onRevertProject={handleRevertProject}
                   onSetMultiTeamPin={handleSetMultiTeamPin}
-                  onOpenAssignModal={(project) => setAssigningProjectId(project.id)}
-                  onOpenDetailsModal={(project) => setDetailsProjectId(project.id)}
-                  onOpenCabNote={handleOpenCabNote}
+                  onOpenProjectDrawer={handleOpenProjectDrawer}
                   onPauseExclusivePeers={handlePauseExclusivePeers}
                   onResolveDependencyConflicts={handleOpenResolveConflicts}
                 />
@@ -2305,9 +2272,8 @@ export function App() {
                       people={people}
                       months={months}
                       onScheduleProject={handleScheduleFromBacklog}
-                      onOpenAssignModal={(project) => setAssigningProjectId(project.id)}
+                      onOpenProjectDrawer={handleOpenProjectDrawer}
                       onChangeLayer={handleChangeProjectLayer}
-                      onOpenDetailsModal={(project) => setDetailsProjectId(project.id)}
                       embedded
                     />
                   ) : (
@@ -2445,25 +2411,34 @@ export function App() {
         onImportComplete={handleCsvImportComplete}
       />
 
-      <ProjectAssignmentModal
-        isOpen={assigningProject !== null}
-        project={assigningProject}
+      <ProjectDetailDrawer
+        isOpen={drawerProject !== null && projectDrawer !== null}
+        project={drawerProject}
+        initialTab={projectDrawer?.initialTab ?? 'resources'}
         layers={layers}
         people={people}
         teams={teamCapacities}
         personSummaries={allPersonSimulatedSummaries}
-        onClose={() => setAssigningProjectId(null)}
-        onSave={handleSaveProjectAssignments}
-        onQuickAddPerson={handleQuickAddPerson}
-      />
-
-      <ProjectDetailsModal
-        isOpen={detailsProject !== null}
-        project={detailsProject}
-        layers={layers}
         existingExclusiveGroups={existingExclusiveGroups}
-        onClose={() => setDetailsProjectId(null)}
-        onSave={handleSaveProjectDetails}
+        conflicts={
+          drawerProject ? conflictsMap.get(drawerProject.id) || [] : []
+        }
+        governanceWarnings={
+          drawerProject ? governanceWarningsMap.get(drawerProject.id) || [] : []
+        }
+        readOnly={scenarioView === 'original'}
+        onClose={() => setProjectDrawer(null)}
+        onSave={handleSaveProjectDrawer}
+        onQuickAddPerson={handleQuickAddPerson}
+        onChangeStatus={handleChangeStatus}
+        onShiftMonths={handleShiftMonths}
+        onUpdateDates={handleUpdateProjectDates}
+        onMoveToBacklog={handleMoveToBacklog}
+        onRevertProject={handleRevertProject}
+        onResolveDependencyConflicts={(projectId) =>
+          handleOpenResolveConflicts(projectId)
+        }
+        onPauseExclusivePeers={handlePauseExclusivePeers}
       />
 
       <CabDecisionModal
