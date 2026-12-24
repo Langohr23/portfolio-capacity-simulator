@@ -10,7 +10,11 @@ export type MultiTeamStrategy = 'split' | 'first';
 
 export type ScenarioView = 'simulated' | 'original';
 
-export type AppView = 'projects' | 'changes' | 'capacity-config';
+export type AppView =
+  | 'projects'
+  | 'presentation'
+  | 'changes'
+  | 'capacity-config';
 
 export type ProjectStatus = 'active' | 'paused' | 'completed';
 
@@ -218,3 +222,37 @@ export const LAYER_CONFIG: Record<
     borderClass: 'border-teal-200'
   }
 };
+
+export function getPriorityMeta(
+  score: number | null
+): { label: string; badgeClass: string } | null {
+  if (score === null) return null;
+  if (score >= 90) {
+    return {
+      label: 'Höchste',
+      badgeClass: 'bg-rose-50 text-rose-700 border-rose-200'
+    };
+  }
+  if (score >= 75) {
+    return {
+      label: 'Hoch',
+      badgeClass: 'bg-amber-50 text-amber-800 border-amber-200'
+    };
+  }
+  if (score >= 45) {
+    return {
+      label: 'Mittel',
+      badgeClass: 'bg-blue-50 text-blue-700 border-blue-200'
+    };
+  }
+  if (score >= 25) {
+    return {
+      label: 'Niedrig',
+      badgeClass: 'bg-slate-100 text-slate-700 border-slate-200'
+    };
+  }
+  return {
+    label: 'Niedrigste',
+    badgeClass: 'bg-slate-100 text-slate-500 border-slate-200'
+  };
+}

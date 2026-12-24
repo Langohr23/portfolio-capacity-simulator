@@ -7,6 +7,7 @@ import { CsvImportModal } from './components/CsvImportModal';
 import { EmptyStateLanding } from './components/EmptyStateLanding';
 import { KpiCards } from './components/KpiCards';
 import { PersonWorkloadOverview } from './components/PersonWorkloadOverview';
+import { PresentationView } from './components/PresentationView';
 import { ProjectAssignmentModal } from './components/ProjectAssignmentModal';
 import { ProjectTable } from './components/ProjectTable';
 import { TopControlBar } from './components/TopControlBar';
@@ -85,6 +86,7 @@ export function App() {
   const [csvModalOpen, setCsvModalOpen] = useState(false);
   const [pendingCsvFile, setPendingCsvFile] = useState<File | null>(null);
   const [activeView, setActiveView] = useState<AppView>('projects');
+  const [isPresentationFocus, setIsPresentationFocus] = useState(false);
   const [capacityConfigTab, setCapacityConfigTab] = useState<'people' | 'teams'>(
     'people'
   );
@@ -801,37 +803,50 @@ export function App() {
         />
       ) : (
         <>
-          <TopControlBar
-            activeView={activeView}
-            onChangeView={setActiveView}
-            datasetName={datasetName}
-            isDemo={isDemo}
-            teamCapacities={teamCapacities}
-            people={people}
-            selectedTeam={selectedTeam}
-            onSelectTeam={handleSelectTeam}
-            selectedPersonId={selectedPersonId}
-            onSelectPerson={handleSelectPerson}
-            selectedLayer={selectedLayer}
-            onSelectLayer={setSelectedLayer}
-            horizonMonths={horizonMonths}
-            onChangeHorizon={setHorizonMonths}
-            scenarioView={scenarioView}
-            onChangeScenarioView={setScenarioView}
-            hasChanges={hasChanges}
-            modifiedCount={modifiedProjects.length}
-            openChangesCount={openChangesCount}
-            onResetSimulation={handleResetSimulation}
-            onOpenCsvImport={handleOpenCsvModal}
-            onExportCsv={() =>
-              exportDecisionListCsv(projects, simulatedConflictsMap, people)
-            }
-            onExportScenario={handleExportScenario}
-            onImportScenarioFile={handleImportScenarioFile}
-            onLoadDemo={handleLoadDemo}
-          />
+          {!(activeView === 'presentation' && isPresentationFocus) && (
+            <TopControlBar
+              activeView={activeView}
+              onChangeView={(view) => {
+                setActiveView(view);
+                if (view !== 'presentation') {
+                  setIsPresentationFocus(false);
+                }
+              }}
+              datasetName={datasetName}
+              isDemo={isDemo}
+              teamCapacities={teamCapacities}
+              people={people}
+              selectedTeam={selectedTeam}
+              onSelectTeam={handleSelectTeam}
+              selectedPersonId={selectedPersonId}
+              onSelectPerson={handleSelectPerson}
+              selectedLayer={selectedLayer}
+              onSelectLayer={setSelectedLayer}
+              horizonMonths={horizonMonths}
+              onChangeHorizon={setHorizonMonths}
+              scenarioView={scenarioView}
+              onChangeScenarioView={setScenarioView}
+              hasChanges={hasChanges}
+              modifiedCount={modifiedProjects.length}
+              openChangesCount={openChangesCount}
+              onResetSimulation={handleResetSimulation}
+              onOpenCsvImport={handleOpenCsvModal}
+              onExportCsv={() =>
+                exportDecisionListCsv(projects, simulatedConflictsMap, people)
+              }
+              onExportScenario={handleExportScenario}
+              onImportScenarioFile={handleImportScenarioFile}
+              onLoadDemo={handleLoadDemo}
+            />
+          )}
 
-          <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+          <main
+            className={`mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 ${
+              activeView === 'presentation' && isPresentationFocus
+                ? 'max-w-[1600px]'
+                : 'max-w-7xl'
+            }`}
+          >
             {activeView === 'projects' ? (
               <>
                 <ProjectTable
@@ -881,6 +896,29 @@ export function App() {
                   />
                 )}
               </>
+            ) : activeView === 'presentation' ? (
+              <PresentationView
+                projects={filteredProjects}
+                unscheduledCount={unscheduledProjects.length}
+                people={people}
+                months={months}
+                chartSeries={chartSeries}
+                kpis={kpis}
+                scopeLabel={chartScopeLabel}
+                datasetName={datasetName}
+                scenarioView={scenarioView}
+                hasChanges={hasChanges}
+                conflictsMap={conflictsMap}
+                isFocusMode={isPresentationFocus}
+                onToggleFocusMode={() => setIsPresentationFocus((v) => !v)}
+                onChangeScenarioView={setScenarioView}
+                onToggleStatus={handleToggleStatus}
+                onShiftMonths={handleShiftMonths}
+                onOpenPlanningView={() => {
+                  setIsPresentationFocus(false);
+                  setActiveView('projects');
+                }}
+              />
             ) : activeView === 'changes' ? (
               <ChangesChecklistView
                 projects={projects}

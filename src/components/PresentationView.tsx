@@ -1,0 +1,774 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  Layers,
+  ListOrdered,
+  Maximize2,
+  Minimize2,
+  Pause,
+  Play,
+  Printer,
+  SlidersHorizontal,
+  UserCheck,
+  Users
+} from 'lucide-react';
+import {
+  DependencyConflict,
+  LAYER_CONFIG,
+  MonthBucket,
+  MonthlyCapacityPoint,
+  PORTFOLIO_LAYERS,
+  PersonCapacity,
+  PortfolioKpis,
+  Project,
+  ScenarioView
+} from '../types/portfolio';
+import {
+  getEffectiveTeams,
+  getProjectDatesForMode,
+  getProjectLeadIdForMode,
+  round1
+} from '../utils/capacityEngine';
+import { formatDateDE, isoToUtcMs } from '../utils/dateUtils';
+import { CapacityChart } from './CapacityChart';
+import { KpiCards } from './KpiCards';
+
+type GanttGrouping = 'layer' | 'team' | 'priority';
+
+interface PresentationViewProps {
+  projects: Project[];
+  unscheduledCount: number;
+  people: PersonCapacity[];
+  months: MonthBucket[];
+  chartSeries: MonthlyCapacityPoint[];
+  kpis: PortfolioKpis;
+  scopeLabel: string;
+  datasetName: string;
+  scenarioView: ScenarioView;
+  hasChanges: boolean;
+  conflictsMap: Map<string, DependencyConflict[]>;
+  isFocusMode: boolean;
+  onToggleFocusMode: () => void;
+  onChangeScenarioView: (view: ScenarioView) => void;
+  onToggleStatus: (projectId: string) => void;
+  onShiftMonths: (projectId: string, delta: number) => void;
+  onOpenPlanningView: () => void;
+}
+
+interface GanttGroup {
+  id: string;
+  label: string;
+  color?: string;
+  projects: Project[];
+  totalEffort: number;
+}
+
+export const PresentationView: React.FC<PresentationViewProps> = ({
+  projects,
+  unscheduledCount,
+  people,
+  months,
+  chartSeries,
+  kpis,
+  scopeLabel,
+  datasetName,
+  scenarioView,
+  hasChanges,
+  conflictsMap,
+  isFocusMode,
+  onToggleFocusMode,
+  onChangeScenarioView,
+  onToggleStatus,
+  onShiftMonths,
+  onOpenPlanningView
+}) => {
+  const [grouping, setGrouping] = useState<GanttGrouping>('layer');
+  const [showPaused, setShowPaused] = useState(false);
+  const [showOriginalGhosts, setShowOriginalGhosts] = useState(true);
+  const [enableLiveSim, setEnableLiveSim] = useState(false);
+
+  const isOriginalView = scenarioView === 'original';
+
+  const peopleById = useMemo(() => {
+    const map = new Map<string, PersonCapacity>();
+    people.forEach((p) => map.set(p.id, p));
+    return map;
+  }, [people]);
+
+  const horizonStartMs = months[0] ? isoToUtcMs(months[0].startIso) : 0;
+  const horizonEndMs = months[months.length - 1]
+    ? isoToUtcMs(months[months.length - 1].endIso)
+    : 1;
+  const horizonSpanMs = Math.max(1, horizonEndMs - horizonStartMs);
+
+  const visibleProjects = useMemo(() => {
+    return projects.filter((p) => {
+      const { startDate, endDate, isActive } = getProjectDatesForMode(
+        p,
+        scenarioView
+      );
+      if (!startDate || !endDate) return false;
+      if (p.status === 'completed' && !isOriginalView) return false;
+      if (!isActive && !showPaused) return false;
+      return true;
+    });
+  }, [projects, scenarioView, showPaused, isOriginalView]);
+
+  const groups: GanttGroup[] = useMemo(() => {
+    const sortByStartThenScore = (a: Project, b: Project) => {
+      const da = getProjectDatesForMode(a, scenarioView).startDate || '9999-12-31';
+      const db = getProjectDatesForMode(b, scenarioView).startDate || '9999-12-31';
+      if (da !== db) return da.localeCompare(db);
+      return (b.score ?? 0) - (a.score ?? 0);
+    };
+
+    if (grouping === 'priority') {
+      const sorted = [...visibleProjects].sort((a, b) => {
+        const sa = a.score ?? -1;
+        const sb = b.score ?? -1;
+        if (sa !== sb) return sb - sa;
+        return sortByStartThenScore(a, b);
+      });
+      return [
+        {
+          id: 'all',
+          label: 'Alle eingeplanten Initiativen (nach Score)',
+          projects: sorted,
+          totalEffort: round1(sorted.reduce((s, p) => s + p.effortDays, 0))
+        }
+      ];
+    }
+
+    if (grouping === 'layer') {
+      return PORTFOLIO_LAYERS.map((layer) => {
+        const items = visibleProjects
+          .filter((p) => p.layer === layer)
+          .sort(sortByStartThenScore);
+        return {
+          id: layer,
+          label: LAYER_CONFIG[layer].label,
+          color: LAYER_CONFIG[layer].color,
+          projects: items,
+          totalEffort: round1(items.reduce((s, p) => s + p.effortDays, 0))
+        };
+      }).filter((g) => g.projects.length > 0);
+    }
+
+    // grouping === 'team'
+    const map = new Map<string, Project[]>();
+    visibleProjects.forEach((p) => {
+      const primaryTeam = getEffectiveTeams(p)[0] || 'Allgemein';
+      const arr = map.get(primaryTeam) || [];
+      arr.push(p);
+      map.set(primaryTeam, arr);
+    });
+
+    return Array.from(map.entries())
+      .sort(([a], [b]) => a.localeCompare(b, 'de'))
+      .map(([teamName, items]) => {
+        const sorted = [...items].sort(sortByStartThenScore);
+        return {
+          id: teamName,
+          label: teamName,
+          projects: sorted,
+          totalEffort: round1(sorted.reduce((s, p) => s + p.effortDays, 0))
+        };
+      });
+  }, [visibleProjects, grouping, scenarioView]);
+
+  const computeBarMetrics = (
+    startIso: string | null,
+    endIso: string | null
+  ): { leftPct: number; widthPct: number; visible: boolean } => {
+    if (!startIso || !endIso) {
+      return { leftPct: 0, widthPct: 0, visible: false };
+    }
+    const s = isoToUtcMs(startIso);
+    const e = isoToUtcMs(endIso);
+    if (e < horizonStartMs || s > horizonEndMs) {
+      return { leftPct: 0, widthPct: 0, visible: false };
+    }
+    const clampedS = Math.max(horizonStartMs, s);
+    const clampedE = Math.min(horizonEndMs, e);
+    const leftPct = ((clampedS - horizonStartMs) / horizonSpanMs) * 100;
+    const widthPct = Math.max(
+      2.2,
+      ((clampedE - clampedS) / horizonSpanMs) * 100
+    );
+    return { leftPct, widthPct, visible: true };
+  };
+
+  const overloadedCount = chartSeries.filter((m) => m.isOverloaded).length;
+  const colWidthPct = months.length > 0 ? 100 / months.length : 100;
+  const showSimControls = enableLiveSim && !isOriginalView;
+
+  return (
+    <div className="space-y-5">
+      {/* Compact Print Header (only visible when printing / PDF export) */}
+      <div className="hidden print:flex items-center justify-between border-b border-slate-300 pb-2 mb-3">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">
+            Portfolio Roadmap &amp; Kapazitätsauslastung
+          </h1>
+          <p className="text-xs text-slate-600">
+            {datasetName} · Fokus: {scopeLabel} ·{' '}
+            {isOriginalView ? 'Original (CSV-Stand)' : 'Simuliertes Szenario'}
+          </p>
+        </div>
+        <span className="text-xs text-slate-500">
+          Stand: {new Date().toLocaleDateString('de-DE')}
+        </span>
+      </div>
+
+      {/* Executive Toolbar */}
+      <section className="no-print bg-white rounded-xl border border-slate-200 shadow-xs px-5 py-3.5 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {isFocusMode ? (
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <div className="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center font-bold text-xs">
+                PCS
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-sm font-bold text-slate-900">
+                    Portfolio Roadmap &amp; Kapazität
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700">
+                    {scopeLabel}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500">{datasetName}</p>
+              </div>
+              <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs ml-1">
+                <button
+                  type="button"
+                  onClick={() => onChangeScenarioView('original')}
+                  className={`px-2.5 py-1 rounded-md font-semibold ${
+                    isOriginalView
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  Original
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeScenarioView('simulated')}
+                  className={`px-2.5 py-1 rounded-md font-semibold ${
+                    !isOriginalView
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  Simuliert
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                Executive Präsentation — Gantt &amp; Kapazitätsauslastung
+              </h2>
+              <p className="text-xs text-slate-500">
+                {scopeLabel} · {visibleProjects.length} dargestellte Initiativen ·{' '}
+                {overloadedCount > 0 ? (
+                  <span className="text-red-600 font-semibold">
+                    {overloadedCount}{' '}
+                    {overloadedCount === 1
+                      ? 'überlasteter Monat'
+                      : 'überlastete Monate'}
+                  </span>
+                ) : (
+                  <span className="text-emerald-700 font-semibold">
+                    Keine Engpässe im Horizont
+                  </span>
+                )}
+              </p>
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Grouping Toggle */}
+          <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setGrouping('layer')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-all ${
+                grouping === 'layer'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Layers className="w-3 h-3" />
+              Layer
+            </button>
+            <button
+              type="button"
+              onClick={() => setGrouping('team')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-all ${
+                grouping === 'team'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Users className="w-3 h-3" />
+              Team
+            </button>
+            <button
+              type="button"
+              onClick={() => setGrouping('priority')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-all ${
+                grouping === 'priority'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <ListOrdered className="w-3 h-3" />
+              Priorität
+            </button>
+          </div>
+
+          {/* Toggle Pills */}
+          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-700 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={showPaused}
+              onChange={(e) => setShowPaused(e.target.checked)}
+              className="rounded border-slate-300 text-slate-800"
+            />
+            Pausierte
+          </label>
+
+          {!isOriginalView && hasChanges && (
+            <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={showOriginalGhosts}
+                onChange={(e) => setShowOriginalGhosts(e.target.checked)}
+                className="rounded border-slate-300 text-slate-800"
+              />
+              Original-Balken
+            </label>
+          )}
+
+          {!isOriginalView && (
+            <button
+              type="button"
+              onClick={() => setEnableLiveSim((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+                enableLiveSim
+                  ? 'border-blue-300 bg-blue-50 text-blue-800'
+                  : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+              }`}
+              title="Dezente -1M/+1M und Pause-Steuerung direkt an den Gantt-Balken einblenden"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              Live-Simulation
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onToggleFocusMode}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
+            title={
+              isFocusMode
+                ? 'Navigationsleiste wieder einblenden'
+                : 'Kopfzeile ausblenden für Beamer / Screen-Sharing'
+            }
+          >
+            {isFocusMode ? (
+              <>
+                <Minimize2 className="w-3.5 h-3.5" />
+                Fokus beenden
+              </>
+            ) : (
+              <>
+                <Maximize2 className="w-3.5 h-3.5" />
+                Fokus-Modus
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors"
+            title="Präsentationsansicht im Querformat drucken oder als PDF speichern"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            Drucken / PDF
+          </button>
+        </div>
+      </section>
+
+      {/* KPI Summary Strip */}
+      <KpiCards kpis={kpis} scenarioView={scenarioView} />
+
+      {/* Synchronized Gantt & Monthly Capacity Matrix */}
+      <section className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="overflow-x-auto">
+          <div className="min-w-[980px]">
+            {/* Sticky Month & Capacity Header Row */}
+            <div className="flex border-b border-slate-200 bg-slate-50">
+              <div className="w-[290px] min-w-[290px] shrink-0 px-4 py-3 border-r border-slate-200 flex flex-col justify-end sticky left-0 bg-slate-50 z-20">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  Initiative / Roadmap
+                </span>
+                <span className="text-[10px] text-slate-400">
+                  Key · Titel · PL · Aufwand
+                </span>
+              </div>
+
+              <div className="flex-1 grid" style={{ gridTemplateColumns: `repeat(${months.length}, minmax(0, 1fr))` }}>
+                {chartSeries.map((pt) => {
+                  const barFillPct = Math.min(100, pt.utilizationPct);
+                  return (
+                    <div
+                      key={pt.monthKey}
+                      className={`px-1 py-2 border-r last:border-r-0 border-slate-200/80 text-center flex flex-col justify-between gap-1 ${
+                        pt.isOverloaded ? 'bg-red-50' : ''
+                      }`}
+                      title={`${pt.label}: ${pt.totalDemand} / ${pt.netCapacity} PT (${pt.utilizationPct}%)`}
+                    >
+                      <span
+                        className={`text-[11px] font-bold ${
+                          pt.isOverloaded ? 'text-red-700' : 'text-slate-700'
+                        }`}
+                      >
+                        {pt.label}
+                      </span>
+
+                      <div className="h-1.5 w-full bg-slate-200/80 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${
+                            pt.isOverloaded
+                              ? 'bg-red-600'
+                              : pt.utilizationPct >= 85
+                              ? 'bg-amber-500'
+                              : 'bg-emerald-500'
+                          }`}
+                          style={{ width: `${barFillPct}%` }}
+                        />
+                      </div>
+
+                      <div className="tabular-nums leading-tight">
+                        <div
+                          className={`inline-block px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                            pt.isOverloaded
+                              ? 'bg-red-600 text-white'
+                              : 'text-slate-600'
+                          }`}
+                        >
+                          {pt.utilizationPct >= 999
+                            ? '>999%'
+                            : `${pt.utilizationPct}%`}
+                        </div>
+                        <div className="text-[9px] text-slate-500 mt-0.5 truncate">
+                          {Math.round(pt.totalDemand)}/{Math.round(pt.netCapacity)} PT
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Gantt Body */}
+            {visibleProjects.length === 0 ? (
+              <div className="py-12 px-6 text-center text-xs text-slate-500">
+                Keine einzuplanenden Projekte für die aktuelle Filterauswahl
+                gefunden.
+              </div>
+            ) : (
+              groups.map((group) => (
+                <div key={group.id}>
+                  {/* Group Header */}
+                  <div className="flex border-b border-slate-200 bg-slate-100/80">
+                    <div className="w-[290px] min-w-[290px] shrink-0 px-4 py-1.5 border-r border-slate-200 flex items-center justify-between gap-2 sticky left-0 bg-slate-100 z-10">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {group.color && (
+                          <span
+                            className="w-2.5 h-2.5 rounded-sm shrink-0"
+                            style={{ backgroundColor: group.color }}
+                          />
+                        )}
+                        <span className="text-[11px] font-bold text-slate-800 truncate">
+                          {group.label}
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-semibold text-slate-500 tabular-nums shrink-0">
+                        {group.projects.length} · {group.totalEffort} PT
+                      </span>
+                    </div>
+
+                    <div className="flex-1 flex">
+                      {chartSeries.map((pt) => (
+                        <div
+                          key={`grp-${group.id}-${pt.monthKey}`}
+                          className={`border-r last:border-r-0 border-slate-200/60 ${
+                            pt.isOverloaded ? 'bg-red-100/50' : ''
+                          }`}
+                          style={{ width: `${colWidthPct}%` }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Project Rows */}
+                  {group.projects.map((p) => {
+                    const layerCfg = LAYER_CONFIG[p.layer];
+                    const { startDate, endDate, isActive } =
+                      getProjectDatesForMode(p, scenarioView);
+                    const activeBar = computeBarMetrics(startDate, endDate);
+                    const origBar = computeBarMetrics(
+                      p.originalStartDate,
+                      p.originalEndDate
+                    );
+                    const leadId = getProjectLeadIdForMode(p, scenarioView);
+                    const leadPerson = leadId
+                      ? peopleById.get(leadId)
+                      : undefined;
+                    const conflicts = conflictsMap.get(p.id) || [];
+                    const datesChanged =
+                      p.startDate !== p.originalStartDate ||
+                      p.endDate !== p.originalEndDate;
+
+                    const tooltipText = [
+                      `${p.key} — ${p.title}`,
+                      `Layer: ${layerCfg.label}`,
+                      `Zeitraum: ${formatDateDE(startDate)} – ${formatDateDE(endDate)}`,
+                      `Aufwand: ${p.effortDays} PT`,
+                      `Teams: ${getEffectiveTeams(p).join(', ')}`,
+                      leadPerson ? `Projektleiter: ${leadPerson.name}` : null,
+                      conflicts.length > 0
+                        ? `Konflikte: ${conflicts.map((c) => c.reason).join('; ')}`
+                        : null
+                    ]
+                      .filter(Boolean)
+                      .join('\n');
+
+                    return (
+                      <div
+                        key={`${group.id}-${p.id}`}
+                        className={`flex border-b border-slate-100 last:border-b-0 transition-colors ${
+                          !isActive
+                            ? 'bg-slate-50/70 opacity-75'
+                            : 'hover:bg-slate-50/80'
+                        }`}
+                      >
+                        {/* Sticky Left Project Cell */}
+                        <div className="w-[290px] min-w-[290px] shrink-0 px-4 py-2 border-r border-slate-200 sticky left-0 bg-white z-10 flex flex-col justify-center">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: layerCfg.color }}
+                            />
+                            <span className="font-mono text-[10px] font-bold text-slate-700 bg-slate-100 px-1.5 py-0.2 rounded shrink-0">
+                              {p.key}
+                            </span>
+                            <span
+                              className={`text-xs font-semibold truncate ${
+                                !isActive
+                                  ? 'line-through text-slate-500'
+                                  : 'text-slate-900'
+                              }`}
+                              title={p.title}
+                            >
+                              {p.title}
+                            </span>
+                            {conflicts.length > 0 && (
+                              <span
+                                className="shrink-0 text-amber-600"
+                                title={conflicts.map((c) => c.reason).join(' | ')}
+                              >
+                                <AlertTriangle className="w-3.5 h-3.5" />
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="mt-0.5 flex items-center justify-between gap-2 text-[10px] text-slate-500">
+                            <div className="flex items-center gap-1.5 min-w-0 truncate">
+                              {leadPerson && (
+                                <span className="inline-flex items-center gap-0.5 text-sky-700 font-semibold truncate">
+                                  <UserCheck className="w-2.5 h-2.5 shrink-0" />
+                                  {leadPerson.name}
+                                </span>
+                              )}
+                              <span className="tabular-nums shrink-0">
+                                {p.effortDays} PT
+                              </span>
+                              {!isOriginalView && p.shiftMonths !== 0 && (
+                                <span
+                                  className={`px-1 rounded font-bold tabular-nums shrink-0 ${
+                                    p.shiftMonths > 0
+                                      ? 'bg-blue-100 text-blue-700'
+                                      : 'bg-violet-100 text-violet-700'
+                                  }`}
+                                >
+                                  {p.shiftMonths > 0
+                                    ? `+${p.shiftMonths}M`
+                                    : `${p.shiftMonths}M`}
+                                </span>
+                              )}
+                              {!isActive && (
+                                <span className="px-1 rounded bg-amber-100 text-amber-800 font-bold shrink-0">
+                                  Pausiert
+                                </span>
+                              )}
+                            </div>
+
+                            {showSimControls && (
+                              <div className="no-print flex items-center gap-0.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => onShiftMonths(p.id, -1)}
+                                  className="p-0.5 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-600"
+                                  title="1 Monat vorziehen"
+                                >
+                                  <ChevronLeft className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onShiftMonths(p.id, 1)}
+                                  className="p-0.5 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-600"
+                                  title="1 Monat nach hinten schieben"
+                                >
+                                  <ChevronRight className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onToggleStatus(p.id)}
+                                  className="p-0.5 rounded border border-slate-200 bg-white hover:bg-amber-50 text-slate-600 hover:text-amber-700"
+                                  title={isActive ? 'Pausieren' : 'Aktivieren'}
+                                >
+                                  {isActive ? (
+                                    <Pause className="w-3 h-3" />
+                                  ) : (
+                                    <Play className="w-3 h-3" />
+                                  )}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Timeline Track with Vertical Overload Bands */}
+                        <div className="flex-1 relative min-h-[44px]">
+                          {/* Background Month Columns */}
+                          <div className="absolute inset-0 flex pointer-events-none">
+                            {chartSeries.map((pt) => (
+                              <div
+                                key={`bg-${p.id}-${pt.monthKey}`}
+                                className={`h-full border-r last:border-r-0 border-slate-100 ${
+                                  pt.isOverloaded ? 'bg-red-50/60' : ''
+                                }`}
+                                style={{ width: `${colWidthPct}%` }}
+                              />
+                            ))}
+                          </div>
+
+                          {/* Original Ghost Bar when shifted */}
+                          {!isOriginalView &&
+                            showOriginalGhosts &&
+                            datesChanged &&
+                            origBar.visible && (
+                              <div
+                                className="absolute top-2.5 h-6 rounded-md border border-dashed border-slate-400 bg-slate-300/30 pointer-events-none"
+                                style={{
+                                  left: `${origBar.leftPct}%`,
+                                  width: `${origBar.widthPct}%`
+                                }}
+                                title={`Original: ${formatDateDE(
+                                  p.originalStartDate
+                                )} – ${formatDateDE(p.originalEndDate)}`}
+                              />
+                            )}
+
+                          {/* Active Gantt Bar */}
+                          {activeBar.visible && (
+                            <div
+                              className={`absolute top-2.5 h-6 rounded-md px-2 flex items-center gap-1.5 text-[10px] font-semibold text-white shadow-xs transition-all overflow-hidden ${
+                                !isActive
+                                  ? 'opacity-45 border border-dashed border-white/70'
+                                  : ''
+                              } ${
+                                conflicts.length > 0
+                                  ? 'ring-2 ring-amber-400 ring-offset-0'
+                                  : ''
+                              }`}
+                              style={{
+                                left: `${activeBar.leftPct}%`,
+                                width: `${activeBar.widthPct}%`,
+                                backgroundColor: layerCfg.color
+                              }}
+                              title={tooltipText}
+                            >
+                              {activeBar.widthPct >= 9 && (
+                                <span className="truncate">
+                                  {p.key} · {p.effortDays} PT
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
+        {/* Legend Footer */}
+        <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 text-[11px] text-slate-600">
+          <div className="flex flex-wrap items-center gap-3.5">
+            {PORTFOLIO_LAYERS.map((layer) => (
+              <span key={layer} className="inline-flex items-center gap-1.5">
+                <span
+                  className="w-2.5 h-2.5 rounded-sm inline-block"
+                  style={{ backgroundColor: LAYER_CONFIG[layer].color }}
+                />
+                {LAYER_CONFIG[layer].shortLabel}
+              </span>
+            ))}
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-3.5 h-2.5 rounded-sm border border-dashed border-slate-400 bg-slate-200/70 inline-block" />
+              Original-Zeitraum
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-3 h-2.5 rounded-sm bg-red-100 border border-red-300 inline-block" />
+              Monat &gt; 100 % ausgelastet
+            </span>
+            <span className="inline-flex items-center gap-1 text-amber-700 font-medium">
+              <AlertTriangle className="w-3 h-3" />
+              Abhängigkeitskonflikt
+            </span>
+          </div>
+
+          {unscheduledCount > 0 && (
+            <button
+              type="button"
+              onClick={onOpenPlanningView}
+              className="no-print text-xs font-semibold text-blue-600 hover:text-blue-700"
+            >
+              +{unscheduledCount} ungeplante Backlog-Projekte →
+            </button>
+          )}
+        </div>
+      </section>
+
+      {/* Stacked Capacity Chart */}
+      <CapacityChart
+        data={chartSeries}
+        scenarioView={scenarioView}
+        scopeLabel={scopeLabel}
+        hasChanges={hasChanges}
+      />
+    </div>
+  );
+};

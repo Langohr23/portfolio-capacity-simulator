@@ -224,6 +224,93 @@ export function normalizeLayer(raw: string | undefined | null): PortfolioLayer {
   return 'Grow';
 }
 
+/**
+ * Parses classic Jira priority labels (English & German, P1–P5, Blocker/Critical/Major/Minor/Trivial)
+ * as well as numeric scores (1–100) into a normalized 1–100 score.
+ */
+export function parsePriorityScore(
+  raw: string | number | null | undefined
+): number | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) && raw > 0
+      ? Math.min(100, Math.max(1, Math.round(raw)))
+      : null;
+  }
+
+  const trimmed = String(raw).trim();
+  if (!trimmed) return null;
+  const val = trimmed.toLowerCase();
+
+  // Check superlatives before base words (e.g. "highest" before "high", "lowest" before "low")
+  if (
+    val.includes('highest') ||
+    val.includes('höchste') ||
+    val.includes('hoechste') ||
+    val.includes('sehr hoch') ||
+    val.includes('critical') ||
+    val.includes('kritisch') ||
+    val.includes('blocker') ||
+    val === 'p1' ||
+    val === 'prio 1' ||
+    val.includes('must')
+  ) {
+    return 95;
+  }
+  if (
+    val.includes('lowest') ||
+    val.includes('niedrigste') ||
+    val.includes('sehr niedrig') ||
+    val.includes('trivial') ||
+    val === 'p5' ||
+    val === 'prio 5' ||
+    val.includes("won't") ||
+    val.includes('wont')
+  ) {
+    return 15;
+  }
+  if (
+    val.includes('high') ||
+    val.includes('hoch') ||
+    val.includes('major') ||
+    val.includes('wichtig') ||
+    val === 'p2' ||
+    val === 'prio 2' ||
+    val.includes('should')
+  ) {
+    return 80;
+  }
+  if (
+    val.includes('medium') ||
+    val.includes('mittel') ||
+    val.includes('normal') ||
+    val.includes('moderate') ||
+    val === 'p3' ||
+    val === 'prio 3' ||
+    val.includes('could')
+  ) {
+    return 55;
+  }
+  if (
+    val.includes('low') ||
+    val.includes('niedrig') ||
+    val.includes('minor') ||
+    val.includes('gering') ||
+    val === 'p4' ||
+    val === 'prio 4'
+  ) {
+    return 30;
+  }
+
+  // Fallback: numeric score (e.g. WSJF or 1–100)
+  const num = parseLocaleNumber(trimmed);
+  if (num > 0) {
+    return Math.min(100, Math.max(1, Math.round(num)));
+  }
+
+  return null;
+}
+
 const FIELD_ALIASES: Record<MappingFieldKey, string[]> = {
   key: [
     'key',
@@ -350,6 +437,7 @@ const FIELD_ALIASES: Record<MappingFieldKey, string[]> = {
     'time spent'
   ],
   score: [
+    'priority',
     'score',
     'priority score',
     'prioritäts-score',
@@ -581,13 +669,7 @@ export function buildProjectsFromCsv(
     const rawEffort = mapping.effort ? parseLocaleNumber(row[mapping.effort]) : 0;
     const effortDays = convertEffortToDays(rawEffort, options.effortUnit);
 
-    let score: number | null = null;
-    if (mapping.score && row[mapping.score]) {
-      const num = parseLocaleNumber(row[mapping.score]);
-      if (num > 0) {
-        score = Math.min(100, Math.max(1, Math.round(num)));
-      }
-    }
+    const score = mapping.score ? parsePriorityScore(row[mapping.score]) : null;
 
     const rawDeps = mapping.dependencies ? row[mapping.dependencies] || '' : '';
     const dependencies = rawDeps

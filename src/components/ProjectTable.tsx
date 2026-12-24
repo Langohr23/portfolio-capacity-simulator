@@ -23,7 +23,8 @@ import {
   MonthBucket,
   PersonCapacity,
   Project,
-  ScenarioView
+  ScenarioView,
+  getPriorityMeta
 } from '../types/portfolio';
 import {
   getEffectiveTeams,
@@ -309,7 +310,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                   onClick={() => handleSort('score')}
                   className="inline-flex items-center gap-1 hover:text-slate-800"
                 >
-                  Score {renderSortIcon('score')}
+                  Priorität {renderSortIcon('score')}
                 </button>
               </th>
               <th className="py-2.5 px-3 w-28 text-right">
@@ -627,23 +628,29 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                       </div>
                     </td>
 
-                    {/* Score */}
+                    {/* Priority / Score */}
                     <td className="py-3 px-3 align-top text-right tabular-nums">
-                      {p.score !== null ? (
-                        <span
-                          className={`inline-flex items-center justify-center min-w-[30px] px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                            p.score >= 85
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : p.score >= 70
-                              ? 'bg-blue-50 text-blue-700'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          {p.score}
-                        </span>
-                      ) : (
-                        <span className="text-slate-400">—</span>
-                      )}
+                      {(() => {
+                        const meta = getPriorityMeta(p.score);
+                        if (!meta || p.score === null) {
+                          return <span className="text-slate-400">—</span>;
+                        }
+                        return (
+                          <div
+                            className="inline-flex flex-col items-end gap-0.5"
+                            title={`Priorität: ${meta.label} (Score ${p.score})`}
+                          >
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${meta.badgeClass}`}
+                            >
+                              {meta.label}
+                            </span>
+                            <span className="text-[10px] text-slate-400 pr-0.5">
+                              {p.score}
+                            </span>
+                          </div>
+                        );
+                      })()}
                     </td>
 
                     {/* Effort */}

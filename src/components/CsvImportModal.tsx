@@ -102,8 +102,8 @@ const TARGET_FIELDS: Array<{
   },
   {
     key: 'score',
-    label: 'Score (1–100, optional)',
-    hint: 'Prioritäts-Score / WSJF'
+    label: 'Priorität / Score (opt.)',
+    hint: 'Hoch/Mittel/Niedrig, Highest–Lowest oder 1–100'
   },
   {
     key: 'dependencies',
