@@ -12,6 +12,7 @@
 - [ ] Projekte nicht nur pausieren, sondern auch komplett aus der Planung herausnehmen können (ins Backlog setzen lassen und komplett beenden)
 - [ ] Explizite Mandatory-Logik im Simulator: Mandatory/Compliance-Vorhaben (z. B. Audits, Security/Regulatorik) im Simulator klar kennzeichnen und gegen versehentliches Pausieren/Verschieben in What-If-Szenarien absichern (z. B. durch Warnhinweis oder Sperre), während Grow/Transform-Vorhaben flexibel simuliert werden.
 - [ ] Um abteilungsübergreifende Engpässe zwischen Portfolio & PM, Applications und Netzwerk (sowie ggf. Service & Lizenzen) schneller zu erkennen, soll oberhalb der Teams eine Bereichsebene eingeführt werden. Teams (und optional Personen) lassen sich einem Bereich zuordnen, die Kapazitäts- und Auslastungsdaten werden pro Bereich aggregiert und im Reiter Projekte & Kapazitäten (inkl. Filter, Auslastungs-Chart und Heatmap) auswertbar gemacht – selbstverständlich unter Beibehaltung der lokalen Browser-/localStorage- und JSON-Export/-Import-Logik.
+- [ ] Im Portfolio Capacity Simulator soll pro Person unterschieden werden können, ob es sich um eine interne oder externe Ressource handelt (inkl. optionaler Metadaten wie Dienstleister/Vertragsende). Damit lassen sich interne Kapazitätsengpässe klarer von externer Unterstützung abgrenzen, What-If-Szenarien gezielter bewerten und die bestehende localStorage- sowie JSON-Export/-Import-Logik sauber fortführen.
 
 
 
