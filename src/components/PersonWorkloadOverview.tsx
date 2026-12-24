@@ -11,8 +11,10 @@ import {
 import {
   MonthBucket,
   PersonLoadSummary,
-  ScenarioView
+  ScenarioView,
+  getPersonResourceType
 } from '../types/portfolio';
+import { formatDateDE } from '../utils/dateUtils';
 
 interface PersonWorkloadOverviewProps {
   summaries: PersonLoadSummary[];
@@ -37,6 +39,12 @@ export const PersonWorkloadOverview: React.FC<PersonWorkloadOverviewProps> = ({
 
   const overloadedPeopleCount = summaries.filter(
     (s) => s.overloadedMonthsCount > 0
+  ).length;
+  const externalPeopleCount = summaries.filter(
+    (s) => getPersonResourceType(s.person) === 'external'
+  ).length;
+  const contractWarningCount = summaries.filter(
+    (s) => (s.afterContractEndMonthsCount ?? 0) > 0
   ).length;
 
   return (
@@ -64,6 +72,18 @@ export const PersonWorkloadOverview: React.FC<PersonWorkloadOverviewProps> = ({
                     Alle {summaries.length} Personen im grünen Bereich
                   </span>
                 )
+              )}
+              {externalPeopleCount > 0 && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold tabular-nums">
+                  {summaries.length - externalPeopleCount} Intern ·{' '}
+                  {externalPeopleCount} Extern
+                </span>
+              )}
+              {contractWarningCount > 0 && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-semibold">
+                  <AlertTriangle className="w-3 h-3" />
+                  {contractWarningCount}× Einsatz nach Vertragsende
+                </span>
               )}
               {unassignedProjectsCount > 0 && (
                 <button
@@ -186,10 +206,20 @@ export const PersonWorkloadOverview: React.FC<PersonWorkloadOverviewProps> = ({
                     >
                       {/* Person & Skills */}
                       <td className="py-2.5 px-4 align-middle">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="font-semibold text-slate-900">
                             {person.name}
                           </span>
+                          {getPersonResourceType(person) === 'external' ? (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">
+                              Extern
+                              {person.vendor ? ` · ${person.vendor}` : ''}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-medium">
+                              Intern
+                            </span>
+                          )}
                           {isSelected && (
                             <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-semibold">
                               <UserCheck className="w-2.5 h-2.5" />
@@ -203,6 +233,21 @@ export const PersonWorkloadOverview: React.FC<PersonWorkloadOverviewProps> = ({
                           <span className="tabular-nums font-medium text-slate-700">
                             {summary.netCapacity} PT Project/Mon.
                           </span>
+                          {getPersonResourceType(person) === 'external' &&
+                            person.contractEndDate && (
+                              <>
+                                <span>·</span>
+                                <span
+                                  className={`tabular-nums font-medium ${
+                                    (summary.afterContractEndMonthsCount ?? 0) > 0
+                                      ? 'text-rose-700 font-semibold'
+                                      : 'text-slate-600'
+                                  }`}
+                                >
+                                  Vertrag bis {formatDateDE(person.contractEndDate)}
+                                </span>
+                              </>
+                            )}
                         </div>
                         {visibleSkills.length > 0 && (
                           <div className="mt-1 flex flex-wrap gap-1">
@@ -270,8 +315,18 @@ export const PersonWorkloadOverview: React.FC<PersonWorkloadOverviewProps> = ({
                         return (
                           <td key={ml.monthKey} className="py-2 px-0.5 text-center align-middle">
                             <div
-                              className={`mx-auto rounded px-1 py-1 text-[10px] tabular-nums leading-none ${cellClass}`}
-                              title={`${person.name} · ${ml.label}: ${ml.demand} / ${summary.netCapacity} PT (${ml.utilizationPct}%)`}
+                              className={`mx-auto rounded px-1 py-1 text-[10px] tabular-nums leading-none ${cellClass} ${
+                                ml.afterContractEnd
+                                  ? 'ring-2 ring-dashed ring-rose-500'
+                                  : ''
+                              }`}
+                              title={`${person.name} · ${ml.label}: ${ml.demand} / ${summary.netCapacity} PT (${ml.utilizationPct}%)${
+                                ml.afterContractEnd
+                                  ? ` — ACHTUNG: Einsatz nach Vertragsende (${formatDateDE(
+                                      person.contractEndDate
+                                    )})`
+                                  : ''
+                              }`}
                             >
                               {text}
                             </div>

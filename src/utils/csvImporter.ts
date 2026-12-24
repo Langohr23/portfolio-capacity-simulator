@@ -736,7 +736,10 @@ export function buildProjectsFromCsv(
               teamName: teams[0] || 'Allgemein',
               skills: [],
               grossCapacityPerMonth: 20,
-              runPct: 40
+              runPct: 40,
+              resourceType: 'internal',
+              vendor: '',
+              contractEndDate: null
             };
           }
           peopleByName.set(low, person);
@@ -791,7 +794,10 @@ export function buildProjectsFromCsv(
               teamName: teams[0] || 'Allgemein',
               skills: [],
               grossCapacityPerMonth: 20,
-              runPct: 40
+              runPct: 40,
+              resourceType: 'internal',
+              vendor: '',
+              contractEndDate: null
             };
           }
           peopleByName.set(lowLead, leadPerson);

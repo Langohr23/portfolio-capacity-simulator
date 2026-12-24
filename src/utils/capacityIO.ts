@@ -1,6 +1,11 @@
-import { PersonCapacity, TeamCapacity } from '../types/portfolio';
+import {
+  PersonCapacity,
+  ResourceType,
+  TeamCapacity
+} from '../types/portfolio';
 import { round1 } from './capacityEngine';
 import { triggerTextDownload } from './csvExporter';
+import { parseFlexibleDate } from './dateUtils';
 import { SCENARIO_FORMAT } from './scenarioIO';
 
 export const CAPACITY_FORMAT =
@@ -105,7 +110,10 @@ export function exportCapacitiesJson(
       teamName: p.teamName,
       skills: [...p.skills],
       grossCapacityPerMonth: p.grossCapacityPerMonth,
-      runPct: p.runPct
+      runPct: p.runPct,
+      resourceType: p.resourceType === 'external' ? 'external' : 'internal',
+      vendor: p.vendor?.trim() || undefined,
+      contractEndDate: p.contractEndDate || null
     }))
   };
 
@@ -250,13 +258,30 @@ export function parseCapacitiesJson(rawText: string): CapacitiesParseResult {
         ? Math.max(0, 100 - clampPct(rawPerson.projectPct))
         : 40;
 
+    const rawResType =
+      typeof rawPerson.resourceType === 'string'
+        ? rawPerson.resourceType.trim().toLowerCase()
+        : '';
+    const resourceType: ResourceType =
+      rawResType === 'external' || rawResType === 'extern'
+        ? 'external'
+        : 'internal';
+    const vendor = asNonEmptyString(rawPerson.vendor) ?? '';
+    const contractEndDate =
+      typeof rawPerson.contractEndDate === 'string'
+        ? parseFlexibleDate(rawPerson.contractEndDate)
+        : null;
+
     normalizedPeople.push({
       id,
       name,
       teamName,
       skills,
       grossCapacityPerMonth: gross,
-      runPct
+      runPct,
+      resourceType,
+      vendor,
+      contractEndDate
     });
 
     if (!teamsByLower.has(teamName.toLowerCase())) {
@@ -364,7 +389,10 @@ export function mergeImportedCapacities(params: {
         teamName: imp.teamName,
         skills: [...imp.skills],
         grossCapacityPerMonth: imp.grossCapacityPerMonth,
-        runPct: imp.runPct
+        runPct: imp.runPct,
+        resourceType: imp.resourceType === 'external' ? 'external' : 'internal',
+        vendor: imp.vendor || '',
+        contractEndDate: imp.contractEndDate ?? null
       });
     } else {
       addedPeopleCount += 1;
@@ -375,7 +403,10 @@ export function mergeImportedCapacities(params: {
         teamName: imp.teamName,
         skills: [...imp.skills],
         grossCapacityPerMonth: imp.grossCapacityPerMonth,
-        runPct: imp.runPct
+        runPct: imp.runPct,
+        resourceType: imp.resourceType === 'external' ? 'external' : 'internal',
+        vendor: imp.vendor || '',
+        contractEndDate: imp.contractEndDate ?? null
       });
     }
   });

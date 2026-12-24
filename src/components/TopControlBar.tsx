@@ -18,8 +18,10 @@ import {
   PORTFOLIO_LAYERS,
   PersonCapacity,
   PortfolioLayer,
+  ResourceTypeFilter,
   ScenarioView,
-  TeamCapacity
+  TeamCapacity,
+  getPersonResourceType
 } from '../types/portfolio';
 import {
   getEffectiveTeamNetCapacity,
@@ -37,6 +39,8 @@ interface TopControlBarProps {
   onSelectTeam: (team: string) => void;
   selectedPersonId: string;
   onSelectPerson: (personId: string) => void;
+  selectedResourceType: ResourceTypeFilter;
+  onSelectResourceType: (filter: ResourceTypeFilter) => void;
   selectedLayer: PortfolioLayer | 'ALL';
   onSelectLayer: (layer: PortfolioLayer | 'ALL') => void;
   horizonMonths: 12 | 15 | 18;
@@ -65,6 +69,8 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
   onSelectTeam,
   selectedPersonId,
   onSelectPerson,
+  selectedResourceType,
+  onSelectResourceType,
   selectedLayer,
   onSelectLayer,
   horizonMonths,
@@ -82,10 +88,16 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
   onLoadDemo
 }) => {
   const scenarioInputRef = useRef<HTMLInputElement | null>(null);
-  const visiblePeople =
-    selectedTeam === 'ALL'
-      ? people
-      : people.filter((p) => p.teamName === selectedTeam);
+  const visiblePeople = people.filter((p) => {
+    if (selectedTeam !== 'ALL' && p.teamName !== selectedTeam) return false;
+    if (
+      selectedResourceType !== 'ALL' &&
+      getPersonResourceType(p) !== selectedResourceType
+    ) {
+      return false;
+    }
+    return true;
+  });
 
   return (
     <header className="no-print bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
@@ -293,7 +305,11 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
                 <option value="UNASSIGNED">Nicht / teilweise zugewiesen</option>
                 {visiblePeople.map((person) => (
                   <option key={person.id} value={person.id}>
-                    {person.name} — {person.teamName} ({getPersonNetCapacity(person)} PT)
+                    {person.name}
+                    {getPersonResourceType(person) === 'external'
+                      ? ' [Extern]'
+                      : ''}{' '}
+                    — {person.teamName} ({getPersonNetCapacity(person)} PT)
                   </option>
                 ))}
               </select>
@@ -319,6 +335,32 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
+              {(
+                [
+                  { id: 'ALL', label: 'Alle' },
+                  { id: 'internal', label: 'Intern' },
+                  { id: 'external', label: 'Extern' }
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onSelectResourceType(item.id)}
+                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                    selectedResourceType === item.id
+                      ? item.id === 'external'
+                        ? 'bg-amber-100 text-amber-900 shadow-sm font-semibold'
+                        : 'bg-white text-slate-900 shadow-sm font-semibold'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                  title="Nach internen oder externen Ressourcen filtern"
+                >
+                  {item.label}
+                </button>
+              ))}
             </div>
 
             <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">

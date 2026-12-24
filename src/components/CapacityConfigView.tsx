@@ -13,7 +13,12 @@ import {
   UserPlus,
   Users
 } from 'lucide-react';
-import { PersonCapacity, TeamCapacity } from '../types/portfolio';
+import {
+  PersonCapacity,
+  ResourceType,
+  TeamCapacity,
+  getPersonResourceType
+} from '../types/portfolio';
 import {
   getNetCapacity,
   getPersonNetCapacity,
@@ -108,6 +113,9 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   const [newPersonTeam, setNewPersonTeam] = useState('');
   const [newPersonSkills, setNewPersonSkills] = useState('');
   const [newPersonGross, setNewPersonGross] = useState(20);
+  const [newPersonType, setNewPersonType] = useState<ResourceType>('internal');
+  const [newPersonVendor, setNewPersonVendor] = useState('');
+  const [newPersonContractEnd, setNewPersonContractEnd] = useState('');
 
   const resetDraftFromProps = () => {
     const copiedTeams: TeamDraftItem[] = teams.map((t, idx) => ({
@@ -135,6 +143,9 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
     setNewPersonTeam(copiedTeams[0]?.teamName || 'Allgemein');
     setNewPersonSkills('');
     setNewPersonGross(20);
+    setNewPersonType('internal');
+    setNewPersonVendor('');
+    setNewPersonContractEnd('');
   };
 
   useEffect(() => {
@@ -146,20 +157,32 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [teams, people]);
 
-  const totalDraftNetCapacity = useMemo(() => {
-    return round1(
-      draftTeams.reduce((sum, team) => {
-        const members = draftPeople.filter(
-          (p) => p.teamName === team.teamName
-        );
-        if (members.length > 0) {
-          return (
-            sum + members.reduce((s, p) => s + getPersonNetCapacity(p), 0)
-          );
-        }
-        return sum + getNetCapacity(team);
-      }, 0)
-    );
+  const draftCapacitySplit = useMemo(() => {
+    let internalPt = 0;
+    let externalPt = 0;
+    let externalCount = 0;
+    draftTeams.forEach((team) => {
+      const members = draftPeople.filter((p) => p.teamName === team.teamName);
+      if (members.length > 0) {
+        members.forEach((p) => {
+          const cap = getPersonNetCapacity(p);
+          if (getPersonResourceType(p) === 'external') {
+            externalPt += cap;
+            externalCount += 1;
+          } else {
+            internalPt += cap;
+          }
+        });
+      } else {
+        internalPt += getNetCapacity(team);
+      }
+    });
+    return {
+      total: round1(internalPt + externalPt),
+      internalPt: round1(internalPt),
+      externalPt: round1(externalPt),
+      externalCount
+    };
   }, [draftTeams, draftPeople]);
 
   const updateTeam = (keyId: string, patch: Partial<TeamDraftItem>) => {
@@ -252,13 +275,17 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
       .filter(Boolean);
     const id = makeUniquePersonId(trimmedName, draftPeople);
 
+    const isExternal = newPersonType === 'external';
     const newPerson: PersonCapacity = {
       id,
       name: trimmedName,
       teamName,
       skills,
       grossCapacityPerMonth: Math.max(0, newPersonGross),
-      runPct: 40
+      runPct: isExternal ? 10 : 40,
+      resourceType: newPersonType,
+      vendor: isExternal ? newPersonVendor.trim() : '',
+      contractEndDate: isExternal && newPersonContractEnd ? newPersonContractEnd : null
     };
 
     setIsDirty(true);
@@ -285,6 +312,9 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
 
     setNewPersonName('');
     setNewPersonSkills('');
+    setNewPersonType('internal');
+    setNewPersonVendor('');
+    setNewPersonContractEnd('');
   };
 
   const handleDeletePerson = (id: string) => {
@@ -418,7 +448,13 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                 Personen &amp; Team-Kapazitäten konfigurieren
               </h2>
               <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-xs font-semibold tabular-nums">
-                Gesamt: {totalDraftNetCapacity} PT Project/Mon.
+                Gesamt: {draftCapacitySplit.total} PT Project/Mon.
+                {draftCapacitySplit.externalCount > 0 && (
+                  <span className="ml-1.5 font-normal text-blue-800/80">
+                    ({draftCapacitySplit.internalPt} Intern ·{' '}
+                    {draftCapacitySplit.externalPt} Extern)
+                  </span>
+                )}
               </span>
               {isDirty && (
                 <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold">
@@ -595,6 +631,9 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                     <th className="py-2.5 px-3 min-w-[160px]">Name</th>
+                    <th className="py-2.5 px-2 min-w-[165px]">
+                      Typ / Dienstleister
+                    </th>
                     <th className="py-2.5 px-3 min-w-[155px]">Team</th>
                     <th className="py-2.5 px-3 min-w-[180px]">
                       Spezialthemen / Skills
@@ -612,7 +651,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                   {draftPeople.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={8}
+                        colSpan={9}
                         className="py-8 text-center text-slate-500 text-xs"
                       >
                         Noch keine Einzelpersonen angelegt. Fügen Sie unten eine Person hinzu (z.B. 20 Brutto-PT für Vollzeit).
@@ -641,6 +680,64 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                               }
                               className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-900"
                             />
+                          </td>
+                          <td className="py-2.5 px-2 align-top">
+                            {(() => {
+                              const isExt =
+                                getPersonResourceType(person) === 'external';
+                              return (
+                                <div className="space-y-1.5">
+                                  <select
+                                    value={isExt ? 'external' : 'internal'}
+                                    onChange={(e) => {
+                                      const nextType = e.target
+                                        .value as ResourceType;
+                                      updatePerson(person.id, {
+                                        resourceType: nextType,
+                                        ...(nextType === 'internal'
+                                          ? { vendor: '', contractEndDate: null }
+                                          : {})
+                                      });
+                                    }}
+                                    className={`w-full px-2 py-1 rounded-lg border text-[11px] font-semibold ${
+                                      isExt
+                                        ? 'border-amber-300 bg-amber-50 text-amber-900'
+                                        : 'border-slate-300 bg-white text-slate-700'
+                                    }`}
+                                  >
+                                    <option value="internal">Intern</option>
+                                    <option value="external">Extern</option>
+                                  </select>
+                                  {isExt && (
+                                    <div className="space-y-1">
+                                      <input
+                                        type="text"
+                                        value={person.vendor || ''}
+                                        onChange={(e) =>
+                                          updatePerson(person.id, {
+                                            vendor: e.target.value
+                                          })
+                                        }
+                                        placeholder="Dienstleister (opt.)"
+                                        className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-[11px] text-slate-800"
+                                      />
+                                      <input
+                                        type="date"
+                                        value={person.contractEndDate || ''}
+                                        onChange={(e) =>
+                                          updatePerson(person.id, {
+                                            contractEndDate:
+                                              e.target.value || null
+                                          })
+                                        }
+                                        title="Vertragsende (optional)"
+                                        className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-[11px] text-slate-800"
+                                      />
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </td>
                           <td className="py-2.5 px-3">
                             <select
@@ -780,6 +877,48 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                   className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-blue-500"
                 />
               </div>
+              <div className="w-28">
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Typ
+                </label>
+                <select
+                  value={newPersonType}
+                  onChange={(e) =>
+                    setNewPersonType(e.target.value as ResourceType)
+                  }
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800"
+                >
+                  <option value="internal">Intern</option>
+                  <option value="external">Extern</option>
+                </select>
+              </div>
+              {newPersonType === 'external' && (
+                <>
+                  <div className="min-w-[140px]">
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Dienstleister (opt.)
+                    </label>
+                    <input
+                      type="text"
+                      value={newPersonVendor}
+                      onChange={(e) => setNewPersonVendor(e.target.value)}
+                      placeholder="z.B. SecConsult GmbH"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
+                    />
+                  </div>
+                  <div className="w-36">
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Vertragsende (opt.)
+                    </label>
+                    <input
+                      type="date"
+                      value={newPersonContractEnd}
+                      onChange={(e) => setNewPersonContractEnd(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
+                    />
+                  </div>
+                </>
+              )}
               <div className="min-w-[160px]">
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                   Team

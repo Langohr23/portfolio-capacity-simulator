@@ -24,6 +24,7 @@ import {
   PersonCapacity,
   Project,
   ScenarioView,
+  getPersonResourceType,
   getPriorityMeta
 } from '../types/portfolio';
 import {
@@ -542,17 +543,40 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                             {assignments.map((a) => {
                               const person = peopleById.get(a.personId);
                               const isHighlighted = selectedPersonId === a.personId;
+                              const isExternal = person
+                                ? getPersonResourceType(person) === 'external'
+                                : false;
                               return (
                                 <span
                                   key={a.personId}
                                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium border ${
                                     isHighlighted
                                       ? 'bg-blue-600 text-white border-blue-600'
+                                      : isExternal
+                                      ? 'bg-amber-50 text-amber-900 border-amber-200'
                                       : 'bg-indigo-50 text-indigo-800 border-indigo-200'
                                   }`}
+                                  title={
+                                    isExternal && person
+                                      ? `Externe Ressource${
+                                          person.vendor
+                                            ? ` (${person.vendor})`
+                                            : ''
+                                        }${
+                                          person.contractEndDate
+                                            ? ` · Vertrag bis ${person.contractEndDate}`
+                                            : ''
+                                        }`
+                                      : undefined
+                                  }
                                 >
                                   <User className="w-2.5 h-2.5 shrink-0" />
                                   <span>{person ? person.name : a.personId}</span>
+                                  {isExternal && (
+                                    <span className="px-1 rounded bg-amber-200/80 text-amber-950 text-[9px] font-bold">
+                                      Ext
+                                    </span>
+                                  )}
                                   <span className="opacity-75 tabular-nums">
                                     ({round1(a.effortDays)} PT)
                                   </span>

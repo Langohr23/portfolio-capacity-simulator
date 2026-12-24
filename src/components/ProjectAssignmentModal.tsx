@@ -16,9 +16,12 @@ import {
   PersonLoadSummary,
   Project,
   ProjectAssignment,
-  TeamCapacity
+  ResourceType,
+  TeamCapacity,
+  getPersonResourceType
 } from '../types/portfolio';
 import { getPersonNetCapacity, round1 } from '../utils/capacityEngine';
+import { formatDateDE } from '../utils/dateUtils';
 
 interface ProjectAssignmentModalProps {
   isOpen: boolean;
@@ -81,6 +84,9 @@ export const ProjectAssignmentModal: React.FC<ProjectAssignmentModalProps> = ({
   const [newTeam, setNewTeam] = useState('');
   const [newSkills, setNewSkills] = useState('');
   const [newGross, setNewGross] = useState(20);
+  const [newType, setNewType] = useState<ResourceType>('internal');
+  const [newVendor, setNewVendor] = useState('');
+  const [newContractEnd, setNewContractEnd] = useState('');
 
   useEffect(() => {
     if (isOpen && project) {
@@ -102,6 +108,9 @@ export const ProjectAssignmentModal: React.FC<ProjectAssignmentModalProps> = ({
       setNewTeam(project.teams[0] || teams[0]?.teamName || 'Allgemein');
       setNewSkills('');
       setNewGross(20);
+      setNewType('internal');
+      setNewVendor('');
+      setNewContractEnd('');
     }
   }, [isOpen, project, teams]);
 
@@ -128,7 +137,11 @@ export const ProjectAssignmentModal: React.FC<ProjectAssignmentModalProps> = ({
     const q = searchQuery.trim().toLowerCase();
     const list = people.filter((p) => {
       if (!q) return true;
-      const hay = `${p.name} ${p.teamName} ${p.skills.join(' ')}`.toLowerCase();
+      const resLabel =
+        getPersonResourceType(p) === 'external'
+          ? `extern ${p.vendor || ''}`
+          : 'intern';
+      const hay = `${p.name} ${p.teamName} ${resLabel} ${p.skills.join(' ')}`.toLowerCase();
       return hay.includes(q);
     });
     // Sort selected people first, then project's own teams, then alphabetically
@@ -216,13 +229,17 @@ export const ProjectAssignmentModal: React.FC<ProjectAssignmentModalProps> = ({
       .split(/[,;]+/)
       .map((s) => s.trim())
       .filter(Boolean);
+    const isExternal = newType === 'external';
     const newPerson: PersonCapacity = {
       id: makeUniquePersonId(trimmed, people),
       name: trimmed,
       teamName: newTeam.trim() || project.teams[0] || 'Allgemein',
       skills,
       grossCapacityPerMonth: Math.max(0, newGross),
-      runPct: 40
+      runPct: isExternal ? 10 : 40,
+      resourceType: newType,
+      vendor: isExternal ? newVendor.trim() : '',
+      contractEndDate: isExternal && newContractEnd ? newContractEnd : null
     };
     onQuickAddPerson(newPerson);
 
@@ -241,6 +258,9 @@ export const ProjectAssignmentModal: React.FC<ProjectAssignmentModalProps> = ({
     }));
     setNewName('');
     setNewSkills('');
+    setNewType('internal');
+    setNewVendor('');
+    setNewContractEnd('');
     setShowAddForm(false);
   };
 
@@ -522,6 +542,46 @@ export const ProjectAssignmentModal: React.FC<ProjectAssignmentModalProps> = ({
                   className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
                 />
               </div>
+              <div className="w-28">
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Typ
+                </label>
+                <select
+                  value={newType}
+                  onChange={(e) => setNewType(e.target.value as ResourceType)}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold"
+                >
+                  <option value="internal">Intern</option>
+                  <option value="external">Extern</option>
+                </select>
+              </div>
+              {newType === 'external' && (
+                <>
+                  <div className="min-w-[140px]">
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Dienstleister (opt.)
+                    </label>
+                    <input
+                      type="text"
+                      value={newVendor}
+                      onChange={(e) => setNewVendor(e.target.value)}
+                      placeholder="z.B. GmbH / AG"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                    />
+                  </div>
+                  <div className="w-36">
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Vertragsende (opt.)
+                    </label>
+                    <input
+                      type="date"
+                      value={newContractEnd}
+                      onChange={(e) => setNewContractEnd(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                    />
+                  </div>
+                </>
+              )}
               <div className="min-w-[150px]">
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                   Team
@@ -613,6 +673,19 @@ export const ProjectAssignmentModal: React.FC<ProjectAssignmentModalProps> = ({
                         <span className="text-xs font-bold text-slate-900">
                           {person.name}
                         </span>
+                        {getPersonResourceType(person) === 'external' ? (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">
+                            Extern
+                            {person.vendor ? ` · ${person.vendor}` : ''}
+                            {person.contractEndDate
+                              ? ` (bis ${formatDateDE(person.contractEndDate)})`
+                              : ''}
+                          </span>
+                        ) : (
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-medium">
+                            Intern
+                          </span>
+                        )}
                         <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-medium">
                           {person.teamName}
                         </span>

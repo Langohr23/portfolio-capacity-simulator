@@ -34,6 +34,14 @@ export const DEMO_TEAMS: TeamCapacity[] = [
   }
 ];
 
+function demoContractEnd(offsetMonths: number): string {
+  const { year, month } = getCurrentMonthStart();
+  const baseFirst = toIsoDate(year, month, 1);
+  const shifted = addMonthsISO(baseFirst, offsetMonths);
+  const [ey, em] = shifted.split('-').map(Number);
+  return toIsoDate(ey, em, daysInMonth(ey, em));
+}
+
 export const DEMO_PEOPLE: PersonCapacity[] = [
   {
     id: 'p-anna-weber',
@@ -41,7 +49,8 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     teamName: 'Security Engineering',
     skills: ['NIS2', 'KRITIS', 'Compliance'],
     grossCapacityPerMonth: 20,
-    runPct: 40
+    runPct: 40,
+    resourceType: 'internal'
   },
   {
     id: 'p-lukas-klein',
@@ -49,7 +58,8 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     teamName: 'Security Engineering',
     skills: ['IAM', 'Zero-Trust', 'Vault'],
     grossCapacityPerMonth: 20,
-    runPct: 40
+    runPct: 40,
+    resourceType: 'internal'
   },
   {
     id: 'p-miriam-koch',
@@ -57,7 +67,8 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     teamName: 'Security Engineering',
     skills: ['SIEM', 'SOC', 'SOAR'],
     grossCapacityPerMonth: 18,
-    runPct: 40
+    runPct: 40,
+    resourceType: 'internal'
   },
   {
     id: 'p-jonas-becker',
@@ -65,7 +76,8 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     teamName: 'Cloud & Platform',
     skills: ['Kubernetes', 'AWS', 'Landing Zone'],
     grossCapacityPerMonth: 20,
-    runPct: 40
+    runPct: 40,
+    resourceType: 'internal'
   },
   {
     id: 'p-elena-wagner',
@@ -73,7 +85,8 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     teamName: 'Cloud & Platform',
     skills: ['Terraform', 'FinOps', 'CI/CD'],
     grossCapacityPerMonth: 20,
-    runPct: 40
+    runPct: 40,
+    resourceType: 'internal'
   },
   {
     id: 'p-timo-schulz',
@@ -81,7 +94,10 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     teamName: 'Cloud & Platform',
     skills: ['Identity', 'Networking', 'SSO'],
     grossCapacityPerMonth: 18,
-    runPct: 40
+    runPct: 10,
+    resourceType: 'external',
+    vendor: 'SecConsult GmbH',
+    contractEndDate: demoContractEnd(3)
   },
   {
     id: 'p-stefan-hoffmann',
@@ -89,7 +105,8 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     teamName: 'Core ERP & Integration',
     skills: ['SAP S/4HANA', 'ABAP', 'Interfaces'],
     grossCapacityPerMonth: 20,
-    runPct: 40
+    runPct: 40,
+    resourceType: 'internal'
   },
   {
     id: 'p-katrin-bauer',
@@ -97,7 +114,10 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     teamName: 'Core ERP & Integration',
     skills: ['Middleware', 'API Gateway', 'B2B'],
     grossCapacityPerMonth: 20,
-    runPct: 40
+    runPct: 10,
+    resourceType: 'external',
+    vendor: 'ERP Partners AG',
+    contractEndDate: demoContractEnd(5)
   },
   {
     id: 'p-markus-neumann',
@@ -105,7 +125,8 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     teamName: 'Data & AI Engineering',
     skills: ['Data Mesh', 'Governance', 'BI'],
     grossCapacityPerMonth: 20,
-    runPct: 40
+    runPct: 40,
+    resourceType: 'internal'
   },
   {
     id: 'p-sophie-richter',
@@ -113,7 +134,8 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     teamName: 'Data & AI Engineering',
     skills: ['GenAI', 'MLOps', 'Fraud'],
     grossCapacityPerMonth: 18,
-    runPct: 40
+    runPct: 40,
+    resourceType: 'internal'
   }
 ];
 

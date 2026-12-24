@@ -19,8 +19,10 @@ import {
   PortfolioLayer,
   Project,
   ProjectAssignment,
+  ResourceTypeFilter,
   ScenarioView,
-  TeamCapacity
+  TeamCapacity,
+  getPersonResourceType
 } from './types/portfolio';
 import {
   calculateMonthlySeries,
@@ -78,6 +80,8 @@ export function App() {
 
   const [selectedTeam, setSelectedTeam] = useState<string>('ALL');
   const [selectedPersonId, setSelectedPersonId] = useState<string>('ALL');
+  const [selectedResourceType, setSelectedResourceType] =
+    useState<ResourceTypeFilter>('ALL');
   const [selectedLayer, setSelectedLayer] = useState<PortfolioLayer | 'ALL'>(
     'ALL'
   );
@@ -173,6 +177,7 @@ export function App() {
     setIsDemo(true);
     setSelectedTeam('ALL');
     setSelectedPersonId('ALL');
+    setSelectedResourceType('ALL');
     setSelectedLayer('ALL');
     setScenarioView('simulated');
     setAppliedChangeIds([]);
@@ -201,6 +206,7 @@ export function App() {
     setIsDemo(false);
     setSelectedTeam('ALL');
     setSelectedPersonId('ALL');
+    setSelectedResourceType('ALL');
     setSelectedLayer('ALL');
     setScenarioView('simulated');
     setAppliedChangeIds([]);
@@ -229,6 +235,23 @@ export function App() {
       if (p && p.teamName !== selectedTeam) {
         setSelectedTeam('ALL');
       }
+    }
+  };
+
+  const handleSelectResourceType = (nextType: ResourceTypeFilter) => {
+    setSelectedResourceType(nextType);
+    if (
+      nextType !== 'ALL' &&
+      selectedPersonId !== 'ALL' &&
+      selectedPersonId !== 'UNASSIGNED'
+    ) {
+      const p = people.find((item) => item.id === selectedPersonId);
+      if (p && getPersonResourceType(p) !== nextType) {
+        setSelectedPersonId('ALL');
+      }
+    }
+    if (nextType === 'external' && selectedPersonId === 'UNASSIGNED') {
+      setSelectedPersonId('ALL');
     }
   };
 
@@ -512,6 +535,7 @@ export function App() {
       people,
       selectedTeam,
       selectedPersonId,
+      selectedResourceType,
       selectedLayer,
       scenarioView,
       jiraBaseUrl,
@@ -542,6 +566,7 @@ export function App() {
     setHorizonMonths(loaded.horizonMonths);
     setSelectedTeam(loaded.selectedTeam ?? 'ALL');
     setSelectedPersonId(loaded.selectedPersonId ?? 'ALL');
+    setSelectedResourceType(loaded.selectedResourceType ?? 'ALL');
     setSelectedLayer(loaded.selectedLayer ?? 'ALL');
     setScenarioView(loaded.scenarioView ?? 'simulated');
     if (loaded.jiraBaseUrl) {
@@ -594,14 +619,30 @@ export function App() {
       }
 
       if (selectedTeam !== 'ALL') {
-        return (
+        const matchesTeam =
           getProjectEffortForFilter(
             p,
             people,
             selectedTeam,
             'ALL',
-            scenarioView
-          ) > 0 || getEffectiveTeams(p).includes(selectedTeam)
+            scenarioView,
+            selectedResourceType
+          ) > 0 ||
+          (selectedResourceType === 'ALL' &&
+            getEffectiveTeams(p).includes(selectedTeam));
+        return matchesTeam;
+      }
+
+      if (selectedResourceType !== 'ALL') {
+        return (
+          getProjectEffortForFilter(
+            p,
+            people,
+            'ALL',
+            'ALL',
+            scenarioView,
+            selectedResourceType
+          ) > 0
         );
       }
       return true;
@@ -611,6 +652,7 @@ export function App() {
     people,
     selectedTeam,
     selectedPersonId,
+    selectedResourceType,
     selectedLayer,
     scenarioView
   ]);
@@ -635,7 +677,8 @@ export function App() {
         selectedLayer,
         'simulated',
         people,
-        selectedPersonId
+        selectedPersonId,
+        selectedResourceType
       ),
     [
       projects,
@@ -644,7 +687,8 @@ export function App() {
       selectedTeam,
       selectedLayer,
       people,
-      selectedPersonId
+      selectedPersonId,
+      selectedResourceType
     ]
   );
 
@@ -658,7 +702,8 @@ export function App() {
         selectedLayer,
         'original',
         people,
-        selectedPersonId
+        selectedPersonId,
+        selectedResourceType
       ),
     [
       projects,
@@ -667,7 +712,8 @@ export function App() {
       selectedTeam,
       selectedLayer,
       people,
-      selectedPersonId
+      selectedPersonId,
+      selectedResourceType
     ]
   );
 
@@ -722,9 +768,18 @@ export function App() {
         months,
         selectedLayer,
         scenarioView,
-        selectedTeam
+        selectedTeam,
+        selectedResourceType
       ),
-    [projects, people, months, selectedLayer, scenarioView, selectedTeam]
+    [
+      projects,
+      people,
+      months,
+      selectedLayer,
+      scenarioView,
+      selectedTeam,
+      selectedResourceType
+    ]
   );
 
   const allPersonSimulatedSummaries = useMemo(
@@ -790,8 +845,11 @@ export function App() {
       const person = people.find((p) => p.id === selectedPersonId);
       if (person) return `${person.name} (${person.teamName})`;
     }
-    return selectedTeam === 'ALL' ? 'Alle Teams' : selectedTeam;
-  }, [selectedPersonId, selectedTeam, people]);
+    const base = selectedTeam === 'ALL' ? 'Alle Teams' : selectedTeam;
+    if (selectedResourceType === 'internal') return `${base} · Intern`;
+    if (selectedResourceType === 'external') return `${base} · Extern`;
+    return base;
+  }, [selectedPersonId, selectedTeam, selectedResourceType, people]);
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -820,6 +878,8 @@ export function App() {
               onSelectTeam={handleSelectTeam}
               selectedPersonId={selectedPersonId}
               onSelectPerson={handleSelectPerson}
+              selectedResourceType={selectedResourceType}
+              onSelectResourceType={handleSelectResourceType}
               selectedLayer={selectedLayer}
               onSelectLayer={setSelectedLayer}
               horizonMonths={horizonMonths}

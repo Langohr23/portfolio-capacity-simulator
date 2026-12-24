@@ -33,7 +33,14 @@ export function loadPersistedState(): PersistedState | null {
         ? parsed.people.map((p) => ({
             ...p,
             skills: Array.isArray(p.skills) ? p.skills : [],
-            runPct: normalizeRunPct(p.runPct)
+            runPct: normalizeRunPct(p.runPct),
+            resourceType:
+              p.resourceType === 'external' ? 'external' : 'internal',
+            vendor: typeof p.vendor === 'string' ? p.vendor.trim() : '',
+            contractEndDate:
+              typeof p.contractEndDate === 'string' && p.contractEndDate.trim()
+                ? p.contractEndDate.trim()
+                : null
           }))
         : [],
       jiraBaseUrl:

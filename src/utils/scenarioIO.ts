@@ -4,11 +4,14 @@ import {
   PortfolioLayer,
   Project,
   ProjectAssignment,
+  ResourceType,
+  ResourceTypeFilter,
   ScenarioSnapshot,
   ScenarioView,
   TeamCapacity
 } from '../types/portfolio';
 import { triggerTextDownload } from './csvExporter';
+import { parseFlexibleDate } from './dateUtils';
 
 export const SCENARIO_FORMAT = 'portfolio-capacity-simulator-scenario' as const;
 
@@ -34,6 +37,7 @@ export function exportScenarioJson(params: {
   people: PersonCapacity[];
   selectedTeam: string;
   selectedPersonId: string;
+  selectedResourceType?: ResourceTypeFilter;
   selectedLayer: PortfolioLayer | 'ALL';
   scenarioView: ScenarioView;
   jiraBaseUrl?: string;
@@ -48,6 +52,7 @@ export function exportScenarioJson(params: {
     horizonMonths: params.horizonMonths,
     selectedTeam: params.selectedTeam,
     selectedPersonId: params.selectedPersonId,
+    selectedResourceType: params.selectedResourceType ?? 'ALL',
     selectedLayer: params.selectedLayer,
     scenarioView: params.scenarioView,
     jiraBaseUrl: params.jiraBaseUrl ?? '',
@@ -207,13 +212,29 @@ export function parseScenarioJson(
       }
       if (!knownPersonIds.has(id)) {
         knownPersonIds.add(id);
+        const rawResType =
+          typeof rawPerson.resourceType === 'string'
+            ? rawPerson.resourceType.trim().toLowerCase()
+            : '';
+        const resourceType: ResourceType =
+          rawResType === 'external' || rawResType === 'extern'
+            ? 'external'
+            : 'internal';
+        const vendor = asOptionalNonEmptyString(rawPerson.vendor) ?? '';
+        const contractEndDate =
+          typeof rawPerson.contractEndDate === 'string'
+            ? parseFlexibleDate(rawPerson.contractEndDate)
+            : null;
         normalizedPeople.push({
           id,
           name,
           teamName,
           skills: asTrimmedStringArray(rawPerson.skills),
           grossCapacityPerMonth: gross,
-          runPct
+          runPct,
+          resourceType,
+          vendor,
+          contractEndDate
         });
       }
     }
@@ -440,6 +461,12 @@ export function parseScenarioJson(
       ? rawSelectedPersonId
       : 'ALL';
 
+  const rawResFilter = parsed.selectedResourceType;
+  const selectedResourceType: ResourceTypeFilter =
+    rawResFilter === 'internal' || rawResFilter === 'external'
+      ? rawResFilter
+      : 'ALL';
+
   const rawSelectedLayer = parsed.selectedLayer;
   const selectedLayer: PortfolioLayer | 'ALL' =
     typeof rawSelectedLayer === 'string' &&
@@ -475,6 +502,7 @@ export function parseScenarioJson(
       horizonMonths,
       selectedTeam,
       selectedPersonId,
+      selectedResourceType,
       selectedLayer,
       scenarioView,
       jiraBaseUrl,

@@ -18,6 +18,10 @@ export type AppView =
 
 export type ProjectStatus = 'active' | 'paused' | 'completed';
 
+export type ResourceType = 'internal' | 'external';
+
+export type ResourceTypeFilter = 'ALL' | ResourceType;
+
 export interface PersonCapacity {
   id: string;
   name: string;
@@ -25,6 +29,13 @@ export interface PersonCapacity {
   skills: string[];
   grossCapacityPerMonth: number;
   runPct: number;
+  resourceType?: ResourceType;
+  vendor?: string;
+  contractEndDate?: string | null;
+}
+
+export function getPersonResourceType(person: PersonCapacity): ResourceType {
+  return person.resourceType === 'external' ? 'external' : 'internal';
 }
 
 export interface ProjectAssignment {
@@ -40,6 +51,7 @@ export interface PersonMonthLoad {
   utilizationPct: number;
   isOverloaded: boolean;
   overloadDelta: number;
+  afterContractEnd?: boolean;
 }
 
 export interface PersonLoadSummary {
@@ -48,6 +60,7 @@ export interface PersonLoadSummary {
   maxUtilizationPct: number;
   peakMonthLabel: string | null;
   overloadedMonthsCount: number;
+  afterContractEndMonthsCount?: number;
   activeProjectsCount: number;
   totalAssignedEffortPt: number;
   monthlyLoads: PersonMonthLoad[];
@@ -167,6 +180,7 @@ export interface ScenarioSnapshot extends PersistedState {
   exportedAt: string; // ISO timestamp
   selectedTeam?: string;
   selectedPersonId?: string;
+  selectedResourceType?: ResourceTypeFilter;
   selectedLayer?: PortfolioLayer | 'ALL';
   scenarioView?: ScenarioView;
 }
