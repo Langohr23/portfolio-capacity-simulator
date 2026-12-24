@@ -768,7 +768,7 @@ export function detectGovernanceWarnings(
         kind: 'exclusive',
         severity: 'warning',
         relatedKeys: otherKeys,
-        message: `Alternativ-Gruppe „${label}“: parallel aktiv mit ${otherKeys.join(
+        message: `Entweder-oder-Gruppe „${label}“: parallel aktiv mit ${otherKeys.join(
           ', '
         )}`
       });

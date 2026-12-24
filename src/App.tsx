@@ -526,7 +526,7 @@ export function App() {
     if (mandatoryPeer) {
       setPendingCabGuard({
         projectId: mandatoryPeer.id,
-        actionSummary: `Alternativ-Vorhaben pausieren (Gruppe „${project.exclusiveGroup}“, zugunsten von ${project.key})`,
+        actionSummary: `Andere Option pausieren (Entweder-oder-Gruppe „${project.exclusiveGroup}“, zugunsten von ${project.key})`,
         warningText: `${mandatoryPeer.key} ist als Pflichtprojekt (Mandatory) geschützt.`,
         requireReason: true,
         onApply: (reason: string) => {
@@ -556,7 +556,7 @@ export function App() {
     peers.forEach((p) => unmarkApplied(p.id));
     setNotification({
       type: 'success',
-      message: `${peers.map((p) => p.key).join(', ')} pausiert (Alternativ-Gruppe „${
+      message: `${peers.map((p) => p.key).join(', ')} pausiert (Entweder-oder-Gruppe „${
         project.exclusiveGroup
       }“).`
     });

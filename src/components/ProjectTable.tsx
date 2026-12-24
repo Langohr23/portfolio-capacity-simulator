@@ -655,9 +655,9 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                             {p.exclusiveGroup && (
                               <span
                                 className="inline-flex items-center text-[10px] font-medium text-violet-700 bg-violet-50 border border-violet-200 px-1.5 py-0.5 rounded"
-                                title={`Alternativ-Gruppe: ${p.exclusiveGroup}`}
+                                title={`Entweder-oder-Gruppe „${p.exclusiveGroup}“ (Mutually Exclusive): Projekte derselben Gruppe schließen sich gegenseitig aus.`}
                               >
-                                Alt: {p.exclusiveGroup}
+                                Entweder-oder: {p.exclusiveGroup}
                               </span>
                             )}
                             {p.issueType && (
@@ -680,7 +680,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                                   type="button"
                                   onClick={() => onOpenDetailsModal(p)}
                                   className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 hover:border-slate-300 transition-colors"
-                                  title="Layer, Pflicht-Schutz, harte Frist, Alternativ-Gruppe & CAB-Notiz bearbeiten"
+                                  title="Layer, Pflicht-Schutz, harte Frist, Entweder-oder-Gruppe & CAB-Notiz bearbeiten"
                                 >
                                   <Sliders className="w-2.5 h-2.5" />
                                   CAB / Details
@@ -744,8 +744,9 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                                         type="button"
                                         onClick={() => onPauseExclusivePeers(p)}
                                         className="ml-1 px-1.5 py-0.2 rounded bg-white border border-violet-300 text-violet-800 hover:bg-violet-100 text-[10px] font-semibold"
+                                        title="Alle anderen aktiven Projekte dieser Entweder-oder-Gruppe pausieren"
                                       >
-                                        Alternative pausieren
+                                        Andere Option pausieren
                                       </button>
                                     )}
                                 </div>

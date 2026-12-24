@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Flag, Layers, Lock, MessageSquare, RotateCcw, Sliders, X } from 'lucide-react';
+import { Flag, Info, Layers, Lock, MessageSquare, RotateCcw, Sliders, X } from 'lucide-react';
 import {
   LayerConfig,
   PortfolioLayer,
@@ -197,7 +197,7 @@ export const ProjectDetailsModal: React.FC<ProjectDetailsModalProps> = ({
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
             <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
               <Flag className="w-3.5 h-3.5 text-slate-500" />
-              Harte Frist &amp; Alternativ-Gruppe
+              Harte Frist &amp; Entweder-oder-Gruppe
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
@@ -239,9 +239,11 @@ export const ProjectDetailsModal: React.FC<ProjectDetailsModalProps> = ({
               <div>
                 <label
                   htmlFor="details-exclusive-group"
-                  className="block text-[11px] font-semibold text-slate-600 mb-1"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 mb-1"
+                  title="Mutually Exclusive: Projekte mit demselben Gruppennamen schließen sich gegenseitig aus. Sobald zwei Projekte derselben Gruppe gleichzeitig aktiv sind, warnt der Simulator automatisch (z. B. Make vs. Buy oder Tool A vs. Tool B)."
                 >
-                  Alternativ-Gruppe
+                  Entweder-oder-Gruppe
+                  <Info className="w-3.5 h-3.5 text-slate-400 cursor-help" />
                 </label>
                 <input
                   id="details-exclusive-group"
@@ -252,6 +254,9 @@ export const ProjectDetailsModal: React.FC<ProjectDetailsModalProps> = ({
                   placeholder="z.B. KI-Fokus"
                   className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-blue-500"
                 />
+                <p className="mt-1 text-[10px] text-slate-500">
+                  Nur 1 Projekt je Gruppe aktiv (z. B. Make vs. Buy).
+                </p>
                 <datalist id="details-exclusive-groups-datalist">
                   {existingExclusiveGroups.map((g) => (
                     <option key={g} value={g} />
