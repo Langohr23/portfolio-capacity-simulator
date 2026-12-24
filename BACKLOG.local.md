@@ -7,7 +7,7 @@
 
 ## Ideen / Mittelfristig
 
-- [ ] Projekte nicht nur pausieren, sondern auch komplett aus der Planung herausnehmen können (ins Backlog setzen lassen und komplett beenden)
+
 - [ ] README um Screenshots der Anwendung erweitern
 
 
