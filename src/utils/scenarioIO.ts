@@ -41,7 +41,7 @@ export function exportScenarioJson(params: {
 }): string {
   const snapshot: ScenarioSnapshot = {
     format: SCENARIO_FORMAT,
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     datasetName: params.datasetName,
     isDemo: params.isDemo,
@@ -194,17 +194,11 @@ export function parseScenarioJson(
           ? rawPerson.grossCapacityPerMonth
           : 20;
       const runPct =
-        typeof rawPerson.runCompliancePct === 'number' &&
-        isFinite(rawPerson.runCompliancePct) &&
-        rawPerson.runCompliancePct >= 0
-          ? clampPct(rawPerson.runCompliancePct)
-          : 25;
-      const techPct =
-        typeof rawPerson.techDebtPct === 'number' &&
-        isFinite(rawPerson.techDebtPct) &&
-        rawPerson.techDebtPct >= 0
-          ? clampPct(rawPerson.techDebtPct)
-          : 15;
+        typeof rawPerson.runPct === 'number' &&
+        isFinite(rawPerson.runPct) &&
+        rawPerson.runPct >= 0
+          ? clampPct(rawPerson.runPct)
+          : 40;
       if (!name) {
         return {
           ok: false,
@@ -219,8 +213,7 @@ export function parseScenarioJson(
           teamName,
           skills: asTrimmedStringArray(rawPerson.skills),
           grossCapacityPerMonth: gross,
-          runCompliancePct: runPct,
-          techDebtPct: techPct
+          runPct
         });
       }
     }
@@ -363,8 +356,7 @@ export function parseScenarioJson(
 
     const teamName = asOptionalNonEmptyString(rawTeam.teamName);
     const gross = rawTeam.grossCapacityPerMonth;
-    const runPct = rawTeam.runCompliancePct;
-    const techPct = rawTeam.techDebtPct;
+    const runPct = rawTeam.runPct;
 
     if (
       !teamName ||
@@ -373,10 +365,7 @@ export function parseScenarioJson(
       gross < 0 ||
       typeof runPct !== 'number' ||
       !isFinite(runPct) ||
-      runPct < 0 ||
-      typeof techPct !== 'number' ||
-      !isFinite(techPct) ||
-      techPct < 0
+      runPct < 0
     ) {
       return {
         ok: false,
@@ -389,8 +378,7 @@ export function parseScenarioJson(
       normalizedTeams.push({
         teamName,
         grossCapacityPerMonth: gross,
-        runCompliancePct: clampPct(runPct),
-        techDebtPct: clampPct(techPct)
+        runPct: clampPct(runPct)
       });
     }
   }
@@ -405,8 +393,7 @@ export function parseScenarioJson(
         normalizedTeams.push({
           teamName: tName,
           grossCapacityPerMonth: 100,
-          runCompliancePct: 25,
-          techDebtPct: 15
+          runPct: 40
         });
       }
     }
@@ -419,8 +406,7 @@ export function parseScenarioJson(
       normalizedTeams.push({
         teamName: tName,
         grossCapacityPerMonth: 60,
-        runCompliancePct: 25,
-        techDebtPct: 15
+        runPct: 40
       });
     }
   }
@@ -482,7 +468,7 @@ export function parseScenarioJson(
     ok: true,
     data: {
       format: SCENARIO_FORMAT,
-      version: 1,
+      version: 2,
       exportedAt,
       datasetName,
       isDemo,

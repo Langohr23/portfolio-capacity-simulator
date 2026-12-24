@@ -24,21 +24,15 @@ export function round1(val: number): number {
 }
 
 export function getNetCapacity(team: TeamCapacity): number {
-  const combinedDeduction = Math.min(
-    100,
-    Math.max(0, team.runCompliancePct + team.techDebtPct)
-  );
-  return Math.max(0, round1(team.grossCapacityPerMonth * (1 - combinedDeduction / 100)));
+  const runPct = Math.min(100, Math.max(0, team.runPct));
+  return Math.max(0, round1(team.grossCapacityPerMonth * (1 - runPct / 100)));
 }
 
 export function getPersonNetCapacity(person: PersonCapacity): number {
-  const combinedDeduction = Math.min(
-    100,
-    Math.max(0, person.runCompliancePct + person.techDebtPct)
-  );
+  const runPct = Math.min(100, Math.max(0, person.runPct));
   return Math.max(
     0,
-    round1(person.grossCapacityPerMonth * (1 - combinedDeduction / 100))
+    round1(person.grossCapacityPerMonth * (1 - runPct / 100))
   );
 }
 

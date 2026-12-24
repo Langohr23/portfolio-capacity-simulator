@@ -201,7 +201,7 @@ export const PersonWorkloadOverview: React.FC<PersonWorkloadOverviewProps> = ({
                           <span>{person.teamName}</span>
                           <span>·</span>
                           <span className="tabular-nums font-medium text-slate-700">
-                            {summary.netCapacity} PT Netto/Mon.
+                            {summary.netCapacity} PT Project/Mon.
                           </span>
                         </div>
                         {visibleSkills.length > 0 && (

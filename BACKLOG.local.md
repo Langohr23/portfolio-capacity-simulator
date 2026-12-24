@@ -10,6 +10,8 @@
 - [ ] Separater Präsentations-View (aufgeräumte Executive-Ansicht mit Gantt & Kapazitäten)
 - [ ] Kapazitäts-Szenarien simulieren (z. B. +1 FTE / temporäre Team-Erweiterung vs. Ist-Bestand)
 - [ ] Umbenennung bei der kapazitätsplanung - Run und Project ist bei uns die Aufteilung
+- [ ] Import und Export von kapazitäten mit allen Verwaltungskonfigurationen (z.B. Neue CSV importieren, Szenario speichernt etc.) auf eine Seite setzen
+- [ ] Projekte nicht nur pausieren, sondern auch komplett aus der Planung herausnehmen können (ins Backlog setzen lassen und komplett beenden)
 
 
 ## Später / Nice-to-have

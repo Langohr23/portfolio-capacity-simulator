@@ -222,8 +222,7 @@ export const ProjectAssignmentModal: React.FC<ProjectAssignmentModalProps> = ({
       teamName: newTeam.trim() || project.teams[0] || 'Allgemein',
       skills,
       grossCapacityPerMonth: Math.max(0, newGross),
-      runCompliancePct: 25,
-      techDebtPct: 15
+      runPct: 40
     };
     onQuickAddPerson(newPerson);
 
@@ -618,7 +617,7 @@ export const ProjectAssignmentModal: React.FC<ProjectAssignmentModalProps> = ({
                           {person.teamName}
                         </span>
                         <span className="text-[11px] text-slate-500 tabular-nums">
-                          {netCap} PT Netto/Mon.
+                          {netCap} PT Project/Mon.
                         </span>
                         {summary && (
                           <span

@@ -1,6 +1,12 @@
 import { PersistedState } from '../types/portfolio';
 
-const STORAGE_KEY = 'portfolio_capacity_simulator_v1';
+const STORAGE_KEY = 'portfolio_capacity_simulator_v2';
+
+function normalizeRunPct(val: unknown): number {
+  return typeof val === 'number' && isFinite(val)
+    ? Math.min(100, Math.max(0, val))
+    : 40;
+}
 
 export function loadPersistedState(): PersistedState | null {
   try {
@@ -18,7 +24,18 @@ export function loadPersistedState(): PersistedState | null {
     }
     return {
       ...parsed,
-      people: Array.isArray(parsed.people) ? parsed.people : [],
+      teamCapacities: parsed.teamCapacities.map((t) => ({
+        teamName: t.teamName,
+        grossCapacityPerMonth: t.grossCapacityPerMonth,
+        runPct: normalizeRunPct(t.runPct)
+      })),
+      people: Array.isArray(parsed.people)
+        ? parsed.people.map((p) => ({
+            ...p,
+            skills: Array.isArray(p.skills) ? p.skills : [],
+            runPct: normalizeRunPct(p.runPct)
+          }))
+        : [],
       jiraBaseUrl:
         typeof parsed.jiraBaseUrl === 'string' ? parsed.jiraBaseUrl : '',
       appliedChangeIds: Array.isArray(parsed.appliedChangeIds)

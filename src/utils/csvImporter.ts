@@ -654,8 +654,7 @@ export function buildProjectsFromCsv(
               teamName: teams[0] || 'Allgemein',
               skills: [],
               grossCapacityPerMonth: 20,
-              runCompliancePct: 25,
-              techDebtPct: 15
+              runPct: 40
             };
           }
           peopleByName.set(low, person);
@@ -710,8 +709,7 @@ export function buildProjectsFromCsv(
               teamName: teams[0] || 'Allgemein',
               skills: [],
               grossCapacityPerMonth: 20,
-              runCompliancePct: 25,
-              techDebtPct: 15
+              runPct: 40
             };
           }
           peopleByName.set(lowLead, leadPerson);
@@ -763,8 +761,7 @@ export function buildProjectsFromCsv(
       mergedTeamsMap.set(name.toLowerCase(), {
         teamName: name,
         grossCapacityPerMonth: 70,
-        runCompliancePct: 25,
-        techDebtPct: 15
+        runPct: 40
       });
     }
   });
@@ -797,8 +794,7 @@ export function buildProjectsFromCsv(
             existingCap ?? {
               teamName: p.teamName,
               grossCapacityPerMonth: p.grossCapacityPerMonth,
-              runCompliancePct: p.runCompliancePct,
-              techDebtPct: p.techDebtPct
+              runPct: p.runPct
             }
           );
         }

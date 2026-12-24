@@ -209,8 +209,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
         originalTeamName: null,
         teamName: trimmed,
         grossCapacityPerMonth: 60,
-        runCompliancePct: 25,
-        techDebtPct: 15
+        runPct: 40
       }
     ]);
     if (!newPersonTeam) {
@@ -259,8 +258,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
       teamName,
       skills,
       grossCapacityPerMonth: Math.max(0, newPersonGross),
-      runCompliancePct: 25,
-      techDebtPct: 15
+      runPct: 40
     };
 
     setIsDirty(true);
@@ -280,8 +278,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
           originalTeamName: null,
           teamName,
           grossCapacityPerMonth: newPersonGross,
-          runCompliancePct: 25,
-          techDebtPct: 15
+          runPct: 40
         }
       ]);
     }
@@ -311,8 +308,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
         return {
           teamName: trimmedName,
           grossCapacityPerMonth: team.grossCapacityPerMonth,
-          runCompliancePct: team.runCompliancePct,
-          techDebtPct: team.techDebtPct
+          runPct: team.runPct
         };
       }
       const grossSum = round1(
@@ -321,8 +317,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
       return {
         teamName: trimmedName,
         grossCapacityPerMonth: grossSum,
-        runCompliancePct: team.runCompliancePct,
-        techDebtPct: team.techDebtPct
+        runPct: team.runPct
       };
     });
 
@@ -332,8 +327,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
         syncedTeams.push({
           teamName: p.teamName,
           grossCapacityPerMonth: p.grossCapacityPerMonth,
-          runCompliancePct: p.runCompliancePct,
-          techDebtPct: p.techDebtPct
+          runPct: p.runPct
         });
       }
     });
@@ -424,7 +418,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                 Personen &amp; Team-Kapazitäten konfigurieren
               </h2>
               <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-xs font-semibold tabular-nums">
-                Gesamt: {totalDraftNetCapacity} PT Netto/Mon.
+                Gesamt: {totalDraftNetCapacity} PT Project/Mon.
               </span>
               {isDirty && (
                 <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold">
@@ -433,7 +427,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
               )}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Netto-Kapazität = Brutto-PT × (1 − Run &amp; Compliance % − TechDebt %)
+              Project-Kapazität = Brutto-PT × Project % (Aufteilung: Run % + Project % = 100 %)
             </p>
           </div>
         </div>
@@ -483,7 +477,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
           <FileJson className="w-4 h-4 text-blue-600 shrink-0" />
           <span>
             <strong className="text-slate-800">Kapazitäts-Vorlage (JSON):</strong>{' '}
-            Nur Teams, Personen, Skills &amp; Abzüge unabhängig von Projekten speichern oder wiederverwenden.
+            Nur Teams, Personen, Skills &amp; Run/Project-Aufteilung unabhängig von Projekten speichern oder wiederverwenden.
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -607,9 +601,9 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                     </th>
                     <th className="py-2.5 px-2 w-24">Brutto PT</th>
                     <th className="py-2.5 px-2 w-24">Run %</th>
-                    <th className="py-2.5 px-2 w-24">TechDebt %</th>
+                    <th className="py-2.5 px-2 w-24">Project %</th>
                     <th className="py-2.5 px-3 w-28 text-right">
-                      Netto / Mon.
+                      Project / Mon.
                     </th>
                     <th className="py-2.5 px-2 w-10"></th>
                   </tr>
@@ -627,6 +621,11 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                   ) : (
                     draftPeople.map((person) => {
                       const net = getPersonNetCapacity(person);
+                      const effectiveRunPct = Math.min(
+                        100,
+                        Math.max(0, person.runPct)
+                      );
+                      const projectPct = Math.max(0, 100 - effectiveRunPct);
                       const isAssigned = assignedPersonSet.has(person.id);
 
                       return (
@@ -698,16 +697,18 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                               min={0}
                               max={100}
                               step={5}
-                              value={person.runCompliancePct}
-                              onChange={(e) =>
+                              value={effectiveRunPct}
+                              onChange={(e) => {
+                                const runPct = Math.min(
+                                  100,
+                                  Math.max(0, Number(e.target.value) || 0)
+                                );
                                 updatePerson(person.id, {
-                                  runCompliancePct: Math.min(
-                                    100,
-                                    Math.max(0, Number(e.target.value) || 0)
-                                  )
-                                })
-                              }
+                                  runPct
+                                });
+                              }}
                               className="w-18 px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-900 tabular-nums"
+                              title="Run-Anteil in % (ergänzt sich mit Project % auf 100 %)"
                             />
                           </td>
                           <td className="py-2.5 px-2">
@@ -716,16 +717,18 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                               min={0}
                               max={100}
                               step={5}
-                              value={person.techDebtPct}
-                              onChange={(e) =>
+                              value={projectPct}
+                              onChange={(e) => {
+                                const nextProjectPct = Math.min(
+                                  100,
+                                  Math.max(0, Number(e.target.value) || 0)
+                                );
                                 updatePerson(person.id, {
-                                  techDebtPct: Math.min(
-                                    100,
-                                    Math.max(0, Number(e.target.value) || 0)
-                                  )
-                                })
-                              }
-                              className="w-18 px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-900 tabular-nums"
+                                  runPct: Math.max(0, 100 - nextProjectPct)
+                                });
+                              }}
+                              className="w-18 px-2 py-1.5 rounded-lg border border-blue-300 bg-blue-50/40 text-xs font-semibold text-blue-900 tabular-nums"
+                              title="Project-Anteil in % (ergänzt sich mit Run % auf 100 %)"
                             />
                           </td>
                           <td className="py-2.5 px-3 text-right tabular-nums">
@@ -841,12 +844,10 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                       Team / Engpass-Rolle
                     </th>
                     <th className="py-2.5 px-3 w-32">Brutto (PT/Mon.)</th>
-                    <th className="py-2.5 px-3 w-32">
-                      Run &amp; Compliance %
-                    </th>
-                    <th className="py-2.5 px-3 w-28">TechDebt %</th>
+                    <th className="py-2.5 px-3 w-28">Run %</th>
+                    <th className="py-2.5 px-3 w-28">Project %</th>
                     <th className="py-2.5 px-4 w-36 text-right">
-                      Netto (PT/Mon.)
+                      Project (PT/Mon.)
                     </th>
                     <th className="py-2.5 px-3 w-12"></th>
                   </tr>
@@ -872,9 +873,10 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                       : team.grossCapacityPerMonth;
                     const totalDedPct = hasMembers
                       ? displayGross > 0
-                        ? Math.round((1 - net / displayGross) * 100)
+                        ? Math.min(100, Math.max(0, Math.round((1 - net / displayGross) * 100)))
                         : 0
-                      : Math.min(100, team.runCompliancePct + team.techDebtPct);
+                      : Math.min(100, Math.max(0, team.runPct));
+                    const projectPct = Math.max(0, 100 - totalDedPct);
                     const isLocked = hasMembers || projectCount > 0;
 
                     const deleteTitle =
@@ -924,32 +926,15 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                             <div
                               className="bg-blue-600"
                               style={{
-                                width: `${Math.max(0, 100 - totalDedPct)}%`
+                                width: `${projectPct}%`
                               }}
-                              title="Verfügbare Netto-Kapazität"
+                              title={`Project: ${projectPct} %`}
                             />
-                            {!hasMembers ? (
-                              <>
-                                <div
-                                  className="bg-slate-400"
-                                  style={{
-                                    width: `${team.runCompliancePct}%`
-                                  }}
-                                  title="Run & Compliance"
-                                />
-                                <div
-                                  className="bg-teal-500"
-                                  style={{ width: `${team.techDebtPct}%` }}
-                                  title="TechDebt"
-                                />
-                              </>
-                            ) : (
-                              <div
-                                className="bg-slate-400"
-                                style={{ width: `${totalDedPct}%` }}
-                                title="Abzüge gesamt"
-                              />
-                            )}
+                            <div
+                              className="bg-slate-400"
+                              style={{ width: `${totalDedPct}%` }}
+                              title={`Run: ${totalDedPct} %`}
+                            />
                           </div>
                         </td>
                         <td className="py-3 px-3">
@@ -982,8 +967,11 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                         </td>
                         <td className="py-3 px-3">
                           {hasMembers ? (
-                            <span className="text-[11px] text-slate-400">
-                              je Person
+                            <span className="text-xs font-semibold text-slate-600 tabular-nums">
+                              {totalDedPct}%{' '}
+                              <span className="text-[10px] font-normal text-slate-400">
+                                (je Pers.)
+                              </span>
                             </span>
                           ) : (
                             <input
@@ -991,23 +979,28 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                               min={0}
                               max={100}
                               step={5}
-                              value={team.runCompliancePct}
-                              onChange={(e) =>
+                              value={totalDedPct}
+                              onChange={(e) => {
+                                const runPct = Math.min(
+                                  100,
+                                  Math.max(0, Number(e.target.value) || 0)
+                                );
                                 updateTeam(team.keyId, {
-                                  runCompliancePct: Math.min(
-                                    100,
-                                    Math.max(0, Number(e.target.value) || 0)
-                                  )
-                                })
-                              }
+                                  runPct
+                                });
+                              }}
                               className="w-20 px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-900 tabular-nums"
+                              title="Run-Anteil in % (ergänzt sich mit Project % auf 100 %)"
                             />
                           )}
                         </td>
                         <td className="py-3 px-3">
                           {hasMembers ? (
-                            <span className="text-[11px] text-slate-400">
-                              je Person
+                            <span className="text-xs font-semibold text-blue-700 tabular-nums">
+                              {projectPct}%{' '}
+                              <span className="text-[10px] font-normal text-slate-400">
+                                (je Pers.)
+                              </span>
                             </span>
                           ) : (
                             <input
@@ -1015,16 +1008,18 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                               min={0}
                               max={100}
                               step={5}
-                              value={team.techDebtPct}
-                              onChange={(e) =>
+                              value={projectPct}
+                              onChange={(e) => {
+                                const nextProjectPct = Math.min(
+                                  100,
+                                  Math.max(0, Number(e.target.value) || 0)
+                                );
                                 updateTeam(team.keyId, {
-                                  techDebtPct: Math.min(
-                                    100,
-                                    Math.max(0, Number(e.target.value) || 0)
-                                  )
-                                })
-                              }
-                              className="w-20 px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-900 tabular-nums"
+                                  runPct: Math.max(0, 100 - nextProjectPct)
+                                });
+                              }}
+                              className="w-20 px-2.5 py-1.5 rounded-lg border border-blue-300 bg-blue-50/40 text-xs font-semibold text-blue-900 tabular-nums"
+                              title="Project-Anteil in % (ergänzt sich mit Run % auf 100 %)"
                             />
                           )}
                         </td>
@@ -1032,12 +1027,6 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                           <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 font-bold text-xs">
                             {net} PT
                           </span>
-                          {!hasMembers &&
-                            team.runCompliancePct + team.techDebtPct > 100 && (
-                              <div className="text-[10px] text-red-600 mt-0.5">
-                                Abzüge &gt; 100 %
-                              </div>
-                            )}
                         </td>
                         <td className="py-3 px-3 text-right">
                           <button

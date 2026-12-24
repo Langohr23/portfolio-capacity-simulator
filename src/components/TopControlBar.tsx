@@ -259,7 +259,7 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
                 <option value="ALL">Alle Teams (Gesamtportfolio)</option>
                 {teamCapacities.map((team) => (
                   <option key={team.teamName} value={team.teamName}>
-                    {team.teamName} ({getEffectiveTeamNetCapacity(team, people)} PT Netto/Mon.)
+                    {team.teamName} ({getEffectiveTeamNetCapacity(team, people)} PT Project/Mon.)
                   </option>
                 ))}
               </select>

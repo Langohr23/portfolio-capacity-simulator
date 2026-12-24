@@ -176,11 +176,11 @@ export const EmptyStateLanding: React.FC<EmptyStateLandingProps> = ({
           <div className="bg-white rounded-xl border border-slate-200 p-4">
             <div className="flex items-center gap-2.5 text-slate-800 font-semibold text-sm mb-1.5">
               <Sliders className="w-4 h-4 text-violet-600" />
-              2. Netto-Kapazitätsmodell
+              2. Run / Project-Kapazitätsmodell
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Automatische Team-Erkennung mit Brutto-PT und konfigurierbaren
-              Abzügen für Run &amp; Compliance (25 %) sowie TechDebt (15 %).
+              Automatische Team-Erkennung mit Brutto-PT und konfigurierbarer
+              Aufteilung in Run (%) und Project (%).
             </p>
           </div>
           <div className="bg-white rounded-xl border border-slate-200 p-4">

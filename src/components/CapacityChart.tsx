@@ -83,7 +83,7 @@ const CustomChartTooltip: React.FC<CustomTooltipProps> = ({
           <span>{point.totalDemand.toFixed(1)} PT</span>
         </div>
         <div className="flex items-center justify-between text-slate-600">
-          <span>Netto-Kapazität</span>
+          <span>Project-Kapazität</span>
           <span>{point.netCapacity.toFixed(1)} PT</span>
         </div>
         {scenarioView === 'simulated' &&
@@ -148,7 +148,7 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
               Monatliche Kapazitätsauslastung
             </h2>
             <span className="text-xs px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
-              {scopeLabel} · Netto{' '}
+              {scopeLabel} · Project{' '}
               <span className="tabular-nums font-semibold">{netCapacity} PT</span>
               /Mon.
             </span>
@@ -258,7 +258,7 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
                 strokeWidth={2}
                 strokeDasharray="5 4"
                 label={{
-                  value: `Netto-Kapazität: ${netCapacity} PT`,
+                  value: `Project-Kapazität: ${netCapacity} PT`,
                   position: 'insideTopRight',
                   fill: '#b91c1c',
                   fontSize: 11,

@@ -108,7 +108,7 @@ export function App() {
   useEffect(() => {
     if (projects.length > 0) {
       savePersistedState({
-        version: 1,
+        version: 2,
         datasetName,
         isDemo,
         horizonMonths,
@@ -382,8 +382,7 @@ export function App() {
         {
           teamName: newPerson.teamName,
           grossCapacityPerMonth: newPerson.grossCapacityPerMonth,
-          runCompliancePct: newPerson.runCompliancePct,
-          techDebtPct: newPerson.techDebtPct
+          runPct: newPerson.runPct
         }
       ];
     });

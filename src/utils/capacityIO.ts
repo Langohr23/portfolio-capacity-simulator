@@ -10,7 +10,7 @@ export type CapacityImportMode = 'merge' | 'replace';
 
 export interface CapacityPresetSnapshot {
   format: typeof CAPACITY_FORMAT;
-  version: 1;
+  version: 2;
   exportedAt: string;
   teamCapacities: TeamCapacity[];
   people: PersonCapacity[];
@@ -92,13 +92,12 @@ export function exportCapacitiesJson(
 ): string {
   const snapshot: CapacityPresetSnapshot = {
     format: CAPACITY_FORMAT,
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     teamCapacities: teamCapacities.map((t) => ({
       teamName: t.teamName,
       grossCapacityPerMonth: t.grossCapacityPerMonth,
-      runCompliancePct: t.runCompliancePct,
-      techDebtPct: t.techDebtPct
+      runPct: t.runPct
     })),
     people: people.map((p) => ({
       id: p.id,
@@ -106,8 +105,7 @@ export function exportCapacitiesJson(
       teamName: p.teamName,
       skills: [...p.skills],
       grossCapacityPerMonth: p.grossCapacityPerMonth,
-      runCompliancePct: p.runCompliancePct,
-      techDebtPct: p.techDebtPct
+      runPct: p.runPct
     }))
   };
 
@@ -192,20 +190,16 @@ export function parseCapacitiesJson(rawText: string): CapacitiesParseResult {
         ? round1(rawTeam.grossCapacityPerMonth)
         : 60;
     const runPct =
-      typeof rawTeam.runCompliancePct === 'number' &&
-      isFinite(rawTeam.runCompliancePct)
-        ? clampPct(rawTeam.runCompliancePct)
-        : 25;
-    const techPct =
-      typeof rawTeam.techDebtPct === 'number' && isFinite(rawTeam.techDebtPct)
-        ? clampPct(rawTeam.techDebtPct)
-        : 15;
+      typeof rawTeam.runPct === 'number' && isFinite(rawTeam.runPct)
+        ? clampPct(rawTeam.runPct)
+        : typeof rawTeam.projectPct === 'number' && isFinite(rawTeam.projectPct)
+        ? Math.max(0, 100 - clampPct(rawTeam.projectPct))
+        : 40;
 
     teamsByLower.set(teamName.toLowerCase(), {
       teamName,
       grossCapacityPerMonth: gross,
-      runCompliancePct: runPct,
-      techDebtPct: techPct
+      runPct
     });
   }
 
@@ -249,15 +243,12 @@ export function parseCapacitiesJson(rawText: string): CapacitiesParseResult {
         ? round1(rawPerson.grossCapacityPerMonth)
         : 20;
     const runPct =
-      typeof rawPerson.runCompliancePct === 'number' &&
-      isFinite(rawPerson.runCompliancePct)
-        ? clampPct(rawPerson.runCompliancePct)
-        : 25;
-    const techPct =
-      typeof rawPerson.techDebtPct === 'number' &&
-      isFinite(rawPerson.techDebtPct)
-        ? clampPct(rawPerson.techDebtPct)
-        : 15;
+      typeof rawPerson.runPct === 'number' && isFinite(rawPerson.runPct)
+        ? clampPct(rawPerson.runPct)
+        : typeof rawPerson.projectPct === 'number' &&
+          isFinite(rawPerson.projectPct)
+        ? Math.max(0, 100 - clampPct(rawPerson.projectPct))
+        : 40;
 
     normalizedPeople.push({
       id,
@@ -265,16 +256,14 @@ export function parseCapacitiesJson(rawText: string): CapacitiesParseResult {
       teamName,
       skills,
       grossCapacityPerMonth: gross,
-      runCompliancePct: runPct,
-      techDebtPct: techPct
+      runPct
     });
 
     if (!teamsByLower.has(teamName.toLowerCase())) {
       teamsByLower.set(teamName.toLowerCase(), {
         teamName,
         grossCapacityPerMonth: gross,
-        runCompliancePct: runPct,
-        techDebtPct: techPct
+        runPct
       });
     }
   }
@@ -375,8 +364,7 @@ export function mergeImportedCapacities(params: {
         teamName: imp.teamName,
         skills: [...imp.skills],
         grossCapacityPerMonth: imp.grossCapacityPerMonth,
-        runCompliancePct: imp.runCompliancePct,
-        techDebtPct: imp.techDebtPct
+        runPct: imp.runPct
       });
     } else {
       addedPeopleCount += 1;
@@ -387,8 +375,7 @@ export function mergeImportedCapacities(params: {
         teamName: imp.teamName,
         skills: [...imp.skills],
         grossCapacityPerMonth: imp.grossCapacityPerMonth,
-        runCompliancePct: imp.runCompliancePct,
-        techDebtPct: imp.techDebtPct
+        runPct: imp.runPct
       });
     }
   });
@@ -452,8 +439,7 @@ export function mergeImportedCapacities(params: {
       resultTeamsLower.set(low, {
         teamName: p.teamName,
         grossCapacityPerMonth: p.grossCapacityPerMonth,
-        runCompliancePct: p.runCompliancePct,
-        techDebtPct: p.techDebtPct
+        runPct: p.runPct
       });
     }
   });

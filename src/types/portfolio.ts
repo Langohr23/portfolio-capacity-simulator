@@ -20,8 +20,7 @@ export interface PersonCapacity {
   teamName: string;
   skills: string[];
   grossCapacityPerMonth: number;
-  runCompliancePct: number;
-  techDebtPct: number;
+  runPct: number;
 }
 
 export interface ProjectAssignment {
@@ -79,8 +78,7 @@ export interface Project {
 export interface TeamCapacity {
   teamName: string;
   grossCapacityPerMonth: number;
-  runCompliancePct: number;
-  techDebtPct: number;
+  runPct: number;
 }
 
 export type MappingFieldKey =

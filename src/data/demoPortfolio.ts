@@ -15,26 +15,22 @@ export const DEMO_TEAMS: TeamCapacity[] = [
   {
     teamName: 'Security Engineering',
     grossCapacityPerMonth: 58,
-    runCompliancePct: 25,
-    techDebtPct: 15
+    runPct: 40
   },
   {
     teamName: 'Cloud & Platform',
     grossCapacityPerMonth: 58,
-    runCompliancePct: 25,
-    techDebtPct: 15
+    runPct: 40
   },
   {
     teamName: 'Core ERP & Integration',
     grossCapacityPerMonth: 40,
-    runCompliancePct: 25,
-    techDebtPct: 15
+    runPct: 40
   },
   {
     teamName: 'Data & AI Engineering',
     grossCapacityPerMonth: 38,
-    runCompliancePct: 25,
-    techDebtPct: 15
+    runPct: 40
   }
 ];
 
@@ -45,8 +41,7 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     teamName: 'Security Engineering',
     skills: ['NIS2', 'KRITIS', 'Compliance'],
     grossCapacityPerMonth: 20,
-    runCompliancePct: 25,
-    techDebtPct: 15
+    runPct: 40
   },
   {
     id: 'p-lukas-klein',
@@ -54,8 +49,7 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     teamName: 'Security Engineering',
     skills: ['IAM', 'Zero-Trust', 'Vault'],
     grossCapacityPerMonth: 20,
-    runCompliancePct: 25,
-    techDebtPct: 15
+    runPct: 40
   },
   {
     id: 'p-miriam-koch',
@@ -63,8 +57,7 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     teamName: 'Security Engineering',
     skills: ['SIEM', 'SOC', 'SOAR'],
     grossCapacityPerMonth: 18,
-    runCompliancePct: 25,
-    techDebtPct: 15
+    runPct: 40
   },
   {
     id: 'p-jonas-becker',
@@ -72,8 +65,7 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     teamName: 'Cloud & Platform',
     skills: ['Kubernetes', 'AWS', 'Landing Zone'],
     grossCapacityPerMonth: 20,
-    runCompliancePct: 25,
-    techDebtPct: 15
+    runPct: 40
   },
   {
     id: 'p-elena-wagner',
@@ -81,8 +73,7 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     teamName: 'Cloud & Platform',
     skills: ['Terraform', 'FinOps', 'CI/CD'],
     grossCapacityPerMonth: 20,
-    runCompliancePct: 25,
-    techDebtPct: 15
+    runPct: 40
   },
   {
     id: 'p-timo-schulz',
@@ -90,8 +81,7 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     teamName: 'Cloud & Platform',
     skills: ['Identity', 'Networking', 'SSO'],
     grossCapacityPerMonth: 18,
-    runCompliancePct: 25,
-    techDebtPct: 15
+    runPct: 40
   },
   {
     id: 'p-stefan-hoffmann',
@@ -99,8 +89,7 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     teamName: 'Core ERP & Integration',
     skills: ['SAP S/4HANA', 'ABAP', 'Interfaces'],
     grossCapacityPerMonth: 20,
-    runCompliancePct: 25,
-    techDebtPct: 15
+    runPct: 40
   },
   {
     id: 'p-katrin-bauer',
@@ -108,8 +97,7 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     teamName: 'Core ERP & Integration',
     skills: ['Middleware', 'API Gateway', 'B2B'],
     grossCapacityPerMonth: 20,
-    runCompliancePct: 25,
-    techDebtPct: 15
+    runPct: 40
   },
   {
     id: 'p-markus-neumann',
@@ -117,8 +105,7 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     teamName: 'Data & AI Engineering',
     skills: ['Data Mesh', 'Governance', 'BI'],
     grossCapacityPerMonth: 20,
-    runCompliancePct: 25,
-    techDebtPct: 15
+    runPct: 40
   },
   {
     id: 'p-sophie-richter',
@@ -126,8 +113,7 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     teamName: 'Data & AI Engineering',
     skills: ['GenAI', 'MLOps', 'Fraud'],
     grossCapacityPerMonth: 18,
-    runCompliancePct: 25,
-    techDebtPct: 15
+    runPct: 40
   }
 ];
 
