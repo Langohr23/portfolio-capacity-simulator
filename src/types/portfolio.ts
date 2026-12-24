@@ -1,8 +1,24 @@
-export type PortfolioLayer =
-  | 'Mandatory/Compliance'
-  | 'Grow'
-  | 'Transform'
-  | 'TechDebt';
+export type PortfolioLayer = string;
+
+export interface LayerConfig {
+  id: string;
+  label: string;
+  shortLabel: string;
+  color: string;
+}
+
+export const LAYER_COLORS: string[] = [
+  '#334155',
+  '#0d9488',
+  '#2563eb',
+  '#7c3aed',
+  '#d97706',
+  '#e11d48',
+  '#16a34a',
+  '#0891b2',
+  '#4f46e5',
+  '#9333ea'
+];
 
 export type EffortUnit = 'days' | 'hours' | 'seconds';
 
@@ -109,6 +125,7 @@ export interface Project {
   key: string;
   title: string;
   issueType?: string;
+  originalLayer: PortfolioLayer;
   layer: PortfolioLayer;
   teams: string[];
   multiTeamMode: 'split' | 'single';
@@ -171,10 +188,7 @@ export interface MonthlyCapacityPoint {
   shortLabel: string;
   year: number;
   month: number;
-  'Mandatory/Compliance': number;
-  Grow: number;
-  Transform: number;
-  TechDebt: number;
+  layerDemands: Record<string, number>;
   totalDemand: number;
   netCapacity: number;
   utilizationPct: number;
@@ -209,6 +223,7 @@ export interface PersistedState {
   isDemo: boolean;
   horizonMonths: 12 | 15 | 18;
   projects: Project[];
+  layers: LayerConfig[];
   departments: Department[];
   teamCapacities: TeamCapacity[];
   people?: PersonCapacity[];
@@ -227,57 +242,91 @@ export interface ScenarioSnapshot extends PersistedState {
   scenarioView?: ScenarioView;
 }
 
-export const PORTFOLIO_LAYERS: PortfolioLayer[] = [
-  'Mandatory/Compliance',
-  'Grow',
-  'Transform',
-  'TechDebt'
-];
-
-export const LAYER_CONFIG: Record<
-  PortfolioLayer,
+export const DEFAULT_LAYERS: LayerConfig[] = [
   {
-    label: string;
-    shortLabel: string;
-    color: string;
-    bgClass: string;
-    textClass: string;
-    borderClass: string;
-  }
-> = {
-  'Mandatory/Compliance': {
+    id: 'Mandatory/Compliance',
     label: 'Mandatory / Compliance',
     shortLabel: 'Compliance',
-    color: '#334155',
-    bgClass: 'bg-slate-100',
-    textClass: 'text-slate-800',
-    borderClass: 'border-slate-300'
+    color: '#334155'
   },
-  Grow: {
-    label: 'Grow',
-    shortLabel: 'Grow',
-    color: '#2563eb',
-    bgClass: 'bg-blue-50',
-    textClass: 'text-blue-700',
-    borderClass: 'border-blue-200'
-  },
-  Transform: {
-    label: 'Transform',
-    shortLabel: 'Transform',
-    color: '#7c3aed',
-    bgClass: 'bg-violet-50',
-    textClass: 'text-violet-700',
-    borderClass: 'border-violet-200'
-  },
-  TechDebt: {
+  {
+    id: 'TechDebt',
     label: 'TechDebt',
     shortLabel: 'TechDebt',
-    color: '#0d9488',
-    bgClass: 'bg-teal-50',
-    textClass: 'text-teal-700',
-    borderClass: 'border-teal-200'
+    color: '#0d9488'
+  },
+  {
+    id: 'Grow',
+    label: 'Grow',
+    shortLabel: 'Grow',
+    color: '#2563eb'
+  },
+  {
+    id: 'Transform',
+    label: 'Transform',
+    shortLabel: 'Transform',
+    color: '#7c3aed'
+  },
+  {
+    id: 'Run',
+    label: 'Run',
+    shortLabel: 'Run',
+    color: '#d97706'
   }
-};
+];
+
+function normalizeLayerKey(value: string): string {
+  return value.trim().toLowerCase().replace(/\s*\/\s*/g, '/');
+}
+
+export function resolveLayerConfig(
+  layerId: string,
+  layers: LayerConfig[] = DEFAULT_LAYERS
+): LayerConfig {
+  const exact = layers.find((l) => l.id === layerId);
+  if (exact) return exact;
+
+  const target = normalizeLayerKey(layerId || '');
+  const fuzzy = layers.find(
+    (l) =>
+      normalizeLayerKey(l.id) === target ||
+      normalizeLayerKey(l.label) === target ||
+      normalizeLayerKey(l.shortLabel) === target
+  );
+  if (fuzzy) return fuzzy;
+
+  const fallback = (layerId || '').trim() || 'Unbekannt';
+  return {
+    id: fallback,
+    label: fallback,
+    shortLabel: fallback,
+    color: '#64748b'
+  };
+}
+
+export function getLayerBadgeStyle(hexColor: string): {
+  backgroundColor: string;
+  color: string;
+  borderColor: string;
+} {
+  const match = /^#([0-9a-f]{6})$/i.exec((hexColor || '').trim());
+  if (!match) {
+    return {
+      backgroundColor: 'rgba(100, 116, 139, 0.12)',
+      color: '#475569',
+      borderColor: 'rgba(100, 116, 139, 0.35)'
+    };
+  }
+  const intVal = parseInt(match[1], 16);
+  const r = (intVal >> 16) & 255;
+  const g = (intVal >> 8) & 255;
+  const b = intVal & 255;
+  return {
+    backgroundColor: `rgba(${r}, ${g}, ${b}, 0.12)`,
+    color: hexColor,
+    borderColor: `rgba(${r}, ${g}, ${b}, 0.35)`
+  };
+}
 
 export function getPriorityMeta(
   score: number | null

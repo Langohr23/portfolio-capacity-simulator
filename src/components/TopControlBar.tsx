@@ -17,7 +17,7 @@ import {
 import {
   AppView,
   Department,
-  PORTFOLIO_LAYERS,
+  LayerConfig,
   PersonCapacity,
   PortfolioLayer,
   ResourceTypeFilter,
@@ -39,6 +39,7 @@ interface TopControlBarProps {
   datasetName: string;
   isDemo: boolean;
   departments: Department[];
+  layers: LayerConfig[];
   teamCapacities: TeamCapacity[];
   people: PersonCapacity[];
   selectedDepartmentId: string;
@@ -72,6 +73,7 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
   datasetName,
   isDemo,
   departments,
+  layers,
   teamCapacities,
   people,
   selectedDepartmentId,
@@ -289,7 +291,7 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
               }`}
             >
               <Sliders className="w-3.5 h-3.5 text-indigo-600" />
-              Kapazitäten konfigurieren
+              Kapazitäten &amp; Layer
               <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-medium tabular-nums">
                 {departments.length} Abt. · {teamCapacities.length} Teams ·{' '}
                 {people.length} Pers.
@@ -397,9 +399,9 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
                 className="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none pr-1"
               >
                 <option value="ALL">Alle Portfolio-Layer</option>
-                {PORTFOLIO_LAYERS.map((layer) => (
-                  <option key={layer} value={layer}>
-                    {layer}
+                {layers.map((layer) => (
+                  <option key={layer.id} value={layer.id}>
+                    {layer.label}
                   </option>
                 ))}
               </select>

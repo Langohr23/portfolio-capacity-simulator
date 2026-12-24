@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
   Building2,
   Check,
   Download,
   FileJson,
+  Layers,
   Plus,
   RotateCcw,
   Sliders,
@@ -15,10 +18,14 @@ import {
   Users
 } from 'lucide-react';
 import {
+  DEFAULT_LAYERS,
   Department,
+  LAYER_COLORS,
+  LayerConfig,
   PersonCapacity,
   ResourceType,
   TeamCapacity,
+  getLayerBadgeStyle,
   getPersonResourceType
 } from '../types/portfolio';
 import {
@@ -40,28 +47,33 @@ interface TeamDraftItem extends TeamCapacity {
 }
 
 interface CapacityConfigViewProps {
+  layers: LayerConfig[];
   departments: Department[];
   teams: TeamCapacity[];
   people: PersonCapacity[];
   projectCountByTeam: Record<string, number>;
+  projectCountByLayer: Record<string, number>;
   assignedPersonIds: string[];
-  initialTab?: 'departments' | 'teams' | 'people';
+  initialTab?: 'departments' | 'teams' | 'people' | 'layers';
   onBackToProjects: () => void;
   onSave: (
     updatedDepartments: Department[],
     updatedTeams: TeamCapacity[],
     updatedPeople: PersonCapacity[],
-    teamRenames: Record<string, string>
+    teamRenames: Record<string, string>,
+    updatedLayers: LayerConfig[]
   ) => void;
   onExportCapacities: (
     departmentsToExport: Department[],
     teamsToExport: TeamCapacity[],
-    peopleToExport: PersonCapacity[]
+    peopleToExport: PersonCapacity[],
+    layersToExport: LayerConfig[]
   ) => void;
   onImportCapacities: (
     importedDepartments: Department[],
     importedTeams: TeamCapacity[],
     importedPeople: PersonCapacity[],
+    importedLayers: LayerConfig[] | undefined,
     mode: CapacityImportMode,
     fileName: string
   ) => void;
@@ -99,10 +111,12 @@ function makeUniquePersonId(name: string, existing: PersonCapacity[]): string {
 }
 
 export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
+  layers,
   departments,
   teams,
   people,
   projectCountByTeam,
+  projectCountByLayer,
   assignedPersonIds,
   initialTab = 'people',
   onBackToProjects,
@@ -111,14 +125,15 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   onImportCapacities
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [activeTab, setActiveTab] = useState<'departments' | 'teams' | 'people'>(
-    initialTab
-  );
+  const [activeTab, setActiveTab] = useState<
+    'departments' | 'teams' | 'people' | 'layers'
+  >(initialTab);
   const [pendingImport, setPendingImport] = useState<{
     fileName: string;
     data: ParsedCapacitiesData;
   } | null>(null);
   const [importMode, setImportMode] = useState<CapacityImportMode>('merge');
+  const [draftLayers, setDraftLayers] = useState<LayerConfig[]>([]);
   const [draftDepartments, setDraftDepartments] = useState<Department[]>([]);
   const [draftTeams, setDraftTeams] = useState<TeamDraftItem[]>([]);
   const [draftPeople, setDraftPeople] = useState<PersonCapacity[]>([]);
@@ -127,6 +142,11 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   );
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isDirty, setIsDirty] = useState(false);
+
+  // Add Layer inputs
+  const [newLayerLabel, setNewLayerLabel] = useState('');
+  const [newLayerShortLabel, setNewLayerShortLabel] = useState('');
+  const [newLayerColor, setNewLayerColor] = useState(LAYER_COLORS[5]);
 
   // Add Department inputs
   const [newDeptName, setNewDeptName] = useState('');
@@ -146,6 +166,9 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   const [newPersonContractEnd, setNewPersonContractEnd] = useState('');
 
   const resetDraftFromProps = () => {
+    const copiedLayers: LayerConfig[] = (
+      layers.length > 0 ? layers : DEFAULT_LAYERS
+    ).map((l) => ({ ...l }));
     const copiedDepts: Department[] = departments.map((d) => ({ ...d }));
     const copiedTeams: TeamDraftItem[] = teams.map((t, idx) => ({
       ...t,
@@ -156,6 +179,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
       ...p,
       skills: [...p.skills]
     }));
+    setDraftLayers(copiedLayers);
     setDraftDepartments(copiedDepts);
     setDraftTeams(copiedTeams);
     setDraftPeople(copiedPeople);
@@ -168,6 +192,9 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
     setValidationError(null);
     setIsDirty(false);
 
+    setNewLayerLabel('');
+    setNewLayerShortLabel('');
+    setNewLayerColor(LAYER_COLORS[copiedLayers.length % LAYER_COLORS.length]);
     setNewDeptName('');
     setNewDeptColor(DEPT_COLORS[copiedDepts.length % DEPT_COLORS.length]);
     setNewTeamName('');
@@ -188,7 +215,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   useEffect(() => {
     resetDraftFromProps();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [departments, teams, people]);
+  }, [layers, departments, teams, people]);
 
   const draftCapacitySplit = useMemo(() => {
     let internalPt = 0;
@@ -244,6 +271,81 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
         setNewPersonTeam(newName);
       }
     }
+  };
+
+  const handleAddLayer = () => {
+    const trimmedLabel = newLayerLabel.trim();
+    if (!trimmedLabel) return;
+    if (
+      draftLayers.some(
+        (l) => l.label.toLowerCase() === trimmedLabel.toLowerCase()
+      )
+    ) {
+      setValidationError(`Der Projekt-Layer „${trimmedLabel}“ existiert bereits.`);
+      return;
+    }
+    const baseId = trimmedLabel
+      .replace(/ä/g, 'ae')
+      .replace(/ö/g, 'oe')
+      .replace(/ü/g, 'ue')
+      .replace(/ß/g, 'ss')
+      .replace(/\s*\/\s*/g, '/')
+      .replace(/[^a-zA-Z0-9/_-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 32);
+    const used = new Set(draftLayers.map((l) => l.id));
+    let id = baseId || `layer-${draftLayers.length + 1}`;
+    let idx = 2;
+    while (used.has(id)) {
+      id = `${baseId || 'layer'}-${idx}`;
+      idx += 1;
+    }
+    const shortLabel = newLayerShortLabel.trim() || trimmedLabel;
+    setValidationError(null);
+    setIsDirty(true);
+    setDraftLayers((prev) => [
+      ...prev,
+      { id, label: trimmedLabel, shortLabel, color: newLayerColor }
+    ]);
+    setNewLayerLabel('');
+    setNewLayerShortLabel('');
+    setNewLayerColor(
+      LAYER_COLORS[(draftLayers.length + 1) % LAYER_COLORS.length]
+    );
+  };
+
+  const handleUpdateLayer = (id: string, patch: Partial<LayerConfig>) => {
+    setValidationError(null);
+    setIsDirty(true);
+    setDraftLayers((prev) =>
+      prev.map((l) => (l.id === id ? { ...l, ...patch } : l))
+    );
+  };
+
+  const handleMoveLayer = (index: number, direction: -1 | 1) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= draftLayers.length) return;
+    setValidationError(null);
+    setIsDirty(true);
+    setDraftLayers((prev) => {
+      const next = [...prev];
+      const [item] = next.splice(index, 1);
+      next.splice(targetIdx, 0, item);
+      return next;
+    });
+  };
+
+  const handleDeleteLayer = (id: string) => {
+    if (draftLayers.length <= 1) return;
+    setValidationError(null);
+    setIsDirty(true);
+    setDraftLayers((prev) => prev.filter((l) => l.id !== id));
+  };
+
+  const handleRestoreDefaultLayers = () => {
+    setValidationError(null);
+    setIsDirty(true);
+    setDraftLayers(DEFAULT_LAYERS.map((l) => ({ ...l })));
   };
 
   const handleAddDepartment = () => {
@@ -413,6 +515,15 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   };
 
   const buildSyncedDraft = () => {
+    const syncedLayers: LayerConfig[] = draftLayers.map((l) => {
+      const label = l.label.trim() || l.id;
+      return {
+        id: l.id,
+        label,
+        shortLabel: l.shortLabel.trim() || label,
+        color: l.color || '#64748b'
+      };
+    });
     const syncedDepts: Department[] = draftDepartments.map((d) => ({
       id: d.id,
       name: d.name.trim() || 'Abteilung',
@@ -470,10 +581,32 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
       }
     });
 
-    return { syncedDepts, syncedTeams, syncedPeople };
+    return { syncedLayers, syncedDepts, syncedTeams, syncedPeople };
   };
 
   const handleSaveAll = () => {
+    if (draftLayers.length === 0) {
+      setValidationError('Es muss mindestens ein Projekt-Layer vorhanden sein.');
+      setActiveTab('layers');
+      return;
+    }
+    const seenLayerLabels = new Set<string>();
+    for (const l of draftLayers) {
+      const trimmed = l.label.trim();
+      if (!trimmed) {
+        setValidationError('Layer-Namen dürfen nicht leer sein.');
+        setActiveTab('layers');
+        return;
+      }
+      const low = trimmed.toLowerCase();
+      if (seenLayerLabels.has(low)) {
+        setValidationError(`Doppelter Layer-Name: „${trimmed}“`);
+        setActiveTab('layers');
+        return;
+      }
+      seenLayerLabels.add(low);
+    }
+
     const seenDeptNames = new Set<string>();
     for (const d of draftDepartments) {
       const trimmed = d.name.trim();
@@ -513,14 +646,16 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
       }
     }
 
-    const { syncedDepts, syncedTeams, syncedPeople } = buildSyncedDraft();
+    const { syncedLayers, syncedDepts, syncedTeams, syncedPeople } =
+      buildSyncedDraft();
     setIsDirty(false);
-    onSave(syncedDepts, syncedTeams, syncedPeople, teamRenames);
+    onSave(syncedDepts, syncedTeams, syncedPeople, teamRenames, syncedLayers);
   };
 
   const handleExportClick = () => {
-    const { syncedDepts, syncedTeams, syncedPeople } = buildSyncedDraft();
-    onExportCapacities(syncedDepts, syncedTeams, syncedPeople);
+    const { syncedLayers, syncedDepts, syncedTeams, syncedPeople } =
+      buildSyncedDraft();
+    onExportCapacities(syncedDepts, syncedTeams, syncedPeople, syncedLayers);
   };
 
   const handleImportFileChange = async (file: File) => {
@@ -544,6 +679,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
       pendingImport.data.departments,
       pendingImport.data.teamCapacities,
       pendingImport.data.people,
+      pendingImport.data.layers,
       importMode,
       pendingImport.fileName
     );
@@ -632,6 +768,18 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
               <Users className="w-3.5 h-3.5" />
               Personen ({draftPeople.length})
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('layers')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition-all ${
+                activeTab === 'layers'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              Projekt-Layer ({draftLayers.length})
+            </button>
           </div>
 
           <button
@@ -651,7 +799,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
           <FileJson className="w-4 h-4 text-blue-600 shrink-0" />
           <span>
             <strong className="text-slate-800">Kapazitäts-Vorlage (JSON):</strong>{' '}
-            Nur Teams, Personen, Skills &amp; Run/Project-Aufteilung unabhängig von Projekten speichern oder wiederverwenden.
+            Abteilungen, Teams, Personen, Skills, Run/Project-Aufteilung &amp; Projekt-Layer unabhängig von Projekten speichern oder wiederverwenden.
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -702,6 +850,9 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                 <span className="px-2 py-0.5 rounded-full bg-white border border-blue-200 text-blue-800 font-semibold tabular-nums">
                   {pendingImport.data.teamCapacities.length} Teams ·{' '}
                   {pendingImport.data.people.length} Personen
+                  {pendingImport.data.layers
+                    ? ` · ${pendingImport.data.layers.length} Layer`
+                    : ''}
                 </span>
                 {pendingImport.data.sourceKind === 'scenario' && (
                   <span className="px-2 py-0.5 rounded-full bg-violet-100 text-violet-800 font-semibold">
@@ -762,7 +913,206 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
           </div>
         )}
 
-        {activeTab === 'departments' ? (
+        {activeTab === 'layers' ? (
+          <>
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
+              <span>
+                Die Reihenfolge steuert die <strong className="text-slate-800">Stapelreihenfolge im Kapazitäts-Chart</strong>, die Filter-Auswahl und die Gruppierung in der Präsentations-Gantt-Ansicht.
+              </span>
+              <button
+                type="button"
+                onClick={handleRestoreDefaultLayers}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-semibold shrink-0 transition-colors"
+                title="Setzt Mandatory / Compliance, TechDebt, Grow, Transform und Run als Standard-Layer"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
+                Standard-Layer wiederherstellen
+              </button>
+            </div>
+
+            <div className="overflow-x-auto border border-slate-200 rounded-xl">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    <th className="py-2.5 px-3 w-20">Reihenf.</th>
+                    <th className="py-2.5 px-3 min-w-[200px]">Layer-Name</th>
+                    <th className="py-2.5 px-3 min-w-[140px]">Kurzname</th>
+                    <th className="py-2.5 px-3 min-w-[175px]">Farbe</th>
+                    <th className="py-2.5 px-3 min-w-[140px]">Vorschau</th>
+                    <th className="py-2.5 px-3 w-24 text-right">Projekte</th>
+                    <th className="py-2.5 px-3 w-12"></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {draftLayers.map((layer, idx) => {
+                    const count = projectCountByLayer[layer.id] || 0;
+                    const disableDelete = draftLayers.length <= 1;
+                    return (
+                      <tr key={layer.id} className="hover:bg-slate-50/60">
+                        <td className="py-2.5 px-3">
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => handleMoveLayer(idx, -1)}
+                              className="p-1 rounded border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30 text-slate-600"
+                              title="Nach oben verschieben"
+                            >
+                              <ArrowUp className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === draftLayers.length - 1}
+                              onClick={() => handleMoveLayer(idx, 1)}
+                              className="p-1 rounded border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30 text-slate-600"
+                              title="Nach unten verschieben"
+                            >
+                              <ArrowDown className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <input
+                            type="text"
+                            value={layer.label}
+                            onChange={(e) =>
+                              handleUpdateLayer(layer.id, {
+                                label: e.target.value
+                              })
+                            }
+                            className="w-full max-w-[240px] px-2.5 py-1 rounded-lg border border-slate-300 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-500"
+                          />
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <input
+                            type="text"
+                            value={layer.shortLabel}
+                            onChange={(e) =>
+                              handleUpdateLayer(layer.id, {
+                                shortLabel: e.target.value
+                              })
+                            }
+                            placeholder={layer.label}
+                            className="w-full max-w-[160px] px-2.5 py-1 rounded-lg border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
+                          />
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="color"
+                              value={layer.color}
+                              onChange={(e) =>
+                                handleUpdateLayer(layer.id, {
+                                  color: e.target.value
+                                })
+                              }
+                              className="w-8 h-7 rounded border border-slate-300 cursor-pointer bg-white p-0.5 shrink-0"
+                              title="Layer-Farbe wählen"
+                            />
+                            <div className="flex flex-wrap gap-1">
+                              {LAYER_COLORS.slice(0, 6).map((hex) => (
+                                <button
+                                  key={hex}
+                                  type="button"
+                                  onClick={() =>
+                                    handleUpdateLayer(layer.id, { color: hex })
+                                  }
+                                  className={`w-4 h-4 rounded-full border transition-transform ${
+                                    layer.color.toLowerCase() ===
+                                    hex.toLowerCase()
+                                      ? 'border-slate-900 scale-110'
+                                      : 'border-white shadow-xs'
+                                  }`}
+                                  style={{ backgroundColor: hex }}
+                                  title={hex}
+                                />
+                              ))}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span
+                            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold border"
+                            style={getLayerBadgeStyle(layer.color)}
+                          >
+                            <span
+                              className="w-2 h-2 rounded-full"
+                              style={{ backgroundColor: layer.color }}
+                            />
+                            {layer.shortLabel || layer.label || 'Layer'}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-right tabular-nums font-medium text-slate-700">
+                          {count}
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          <button
+                            type="button"
+                            disabled={disableDelete}
+                            onClick={() => handleDeleteLayer(layer.id)}
+                            className={`p-1.5 rounded-lg ${
+                              disableDelete
+                                ? 'text-slate-300 cursor-not-allowed'
+                                : 'text-slate-400 hover:text-red-600 hover:bg-red-50'
+                            }`}
+                            title={
+                              disableDelete
+                                ? 'Mindestens ein Projekt-Layer muss erhalten bleiben'
+                                : count > 0
+                                ? `Layer entfernen (${count} Projekt(e) werden beim Speichern dem ersten verbleibenden Layer zugeordnet)`
+                                : 'Layer entfernen'
+                            }
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Add Custom Layer */}
+            <div className="flex flex-wrap items-center gap-2 pt-2">
+              <input
+                type="text"
+                value={newLayerLabel}
+                onChange={(e) => setNewLayerLabel(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleAddLayer();
+                }}
+                placeholder="Neuen Projekt-Layer hinzufügen (z.B. Innovation)..."
+                className="flex-1 min-w-[220px] px-3 py-2 rounded-lg border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
+              />
+              <input
+                type="text"
+                value={newLayerShortLabel}
+                onChange={(e) => setNewLayerShortLabel(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleAddLayer();
+                }}
+                placeholder="Kurzname (optional)"
+                className="w-40 px-3 py-2 rounded-lg border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
+              />
+              <input
+                type="color"
+                value={newLayerColor}
+                onChange={(e) => setNewLayerColor(e.target.value)}
+                className="w-9 h-9 rounded-lg border border-slate-300 cursor-pointer bg-white p-0.5"
+                title="Farbe wählen"
+              />
+              <button
+                type="button"
+                onClick={handleAddLayer}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Layer ergänzen
+              </button>
+            </div>
+          </>
+        ) : activeTab === 'departments' ? (
           <>
             <div className="overflow-x-auto border border-slate-200 rounded-xl">
               <table className="w-full text-left border-collapse text-xs">

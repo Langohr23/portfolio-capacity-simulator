@@ -1,7 +1,9 @@
 import {
   DEFAULT_DEPARTMENTS,
+  DEFAULT_LAYERS,
   Department,
-  PORTFOLIO_LAYERS,
+  LAYER_COLORS,
+  LayerConfig,
   PersonCapacity,
   PortfolioLayer,
   Project,
@@ -35,6 +37,7 @@ export function exportScenarioJson(params: {
   isDemo: boolean;
   horizonMonths: 12 | 15 | 18;
   projects: Project[];
+  layers: LayerConfig[];
   departments: Department[];
   teamCapacities: TeamCapacity[];
   people: PersonCapacity[];
@@ -49,7 +52,7 @@ export function exportScenarioJson(params: {
 }): string {
   const snapshot: ScenarioSnapshot = {
     format: SCENARIO_FORMAT,
-    version: 3,
+    version: 4,
     exportedAt: new Date().toISOString(),
     datasetName: params.datasetName,
     isDemo: params.isDemo,
@@ -63,6 +66,7 @@ export function exportScenarioJson(params: {
     jiraBaseUrl: params.jiraBaseUrl ?? '',
     appliedChangeIds: params.appliedChangeIds ?? [],
     projects: params.projects,
+    layers: params.layers,
     departments: params.departments,
     teamCapacities: params.teamCapacities,
     people: params.people
@@ -184,6 +188,53 @@ export function parseScenarioJson(
     };
   }
 
+  const normalizedLayers: LayerConfig[] = [];
+  const knownLayerIds = new Set<string>();
+  const rawLayers =
+    Array.isArray(parsed.layers) && parsed.layers.length > 0
+      ? parsed.layers
+      : DEFAULT_LAYERS;
+  for (let i = 0; i < rawLayers.length; i += 1) {
+    const rawL = rawLayers[i];
+    if (!isRecord(rawL)) continue;
+    const label = asOptionalNonEmptyString(rawL.label);
+    const id = asOptionalNonEmptyString(rawL.id) ?? label ?? `layer-${i + 1}`;
+    if ((!label && !id) || knownLayerIds.has(id)) continue;
+    knownLayerIds.add(id);
+    const shortLabel = asOptionalNonEmptyString(rawL.shortLabel) ?? label ?? id;
+    const color =
+      asOptionalNonEmptyString(rawL.color) ??
+      LAYER_COLORS[normalizedLayers.length % LAYER_COLORS.length];
+    normalizedLayers.push({ id, label: label ?? id, shortLabel, color });
+  }
+  if (normalizedLayers.length === 0) {
+    DEFAULT_LAYERS.forEach((l) => {
+      normalizedLayers.push({ ...l });
+      knownLayerIds.add(l.id);
+    });
+  }
+
+  const ensureLayerId = (rawVal: unknown, fallbackId: string): string => {
+    const str = asOptionalNonEmptyString(rawVal);
+    if (!str) return fallbackId;
+    if (knownLayerIds.has(str)) return str;
+    const byMatch = normalizedLayers.find(
+      (l) =>
+        l.id.toLowerCase() === str.toLowerCase() ||
+        l.label.toLowerCase() === str.toLowerCase() ||
+        l.shortLabel.toLowerCase() === str.toLowerCase()
+    );
+    if (byMatch) return byMatch.id;
+    knownLayerIds.add(str);
+    normalizedLayers.push({
+      id: str,
+      label: str,
+      shortLabel: str,
+      color: LAYER_COLORS[normalizedLayers.length % LAYER_COLORS.length]
+    });
+    return str;
+  };
+
   const normalizedDepartments: Department[] = [];
   const knownDepartmentIds = new Set<string>();
   const rawDepartments = Array.isArray(parsed.departments)
@@ -300,12 +351,17 @@ export function parseScenarioJson(
     const title = rawTitle ?? key;
     const issueType = asOptionalNonEmptyString(rawProject.issueType);
 
-    const rawLayer = rawProject.layer;
-    const layer: PortfolioLayer =
-      typeof rawLayer === 'string' &&
-      PORTFOLIO_LAYERS.includes(rawLayer as PortfolioLayer)
-        ? (rawLayer as PortfolioLayer)
-        : 'Grow';
+    const defaultLayerId =
+      normalizedLayers.find((l) => l.id === 'Grow')?.id ??
+      normalizedLayers[0].id;
+    const layer: PortfolioLayer = ensureLayerId(
+      rawProject.layer,
+      defaultLayerId
+    );
+    const originalLayer: PortfolioLayer = ensureLayerId(
+      rawProject.originalLayer,
+      layer
+    );
 
     const parsedTeams = asTrimmedStringArray(rawProject.teams);
     const teams = parsedTeams.length > 0 ? parsedTeams : ['Unassigned'];
@@ -368,6 +424,7 @@ export function parseScenarioJson(
       key,
       title,
       issueType,
+      originalLayer,
       layer,
       teams,
       multiTeamMode,
@@ -510,8 +567,7 @@ export function parseScenarioJson(
   const rawSelectedLayer = parsed.selectedLayer;
   const selectedLayer: PortfolioLayer | 'ALL' =
     typeof rawSelectedLayer === 'string' &&
-    (rawSelectedLayer === 'ALL' ||
-      PORTFOLIO_LAYERS.includes(rawSelectedLayer as PortfolioLayer))
+    (rawSelectedLayer === 'ALL' || knownLayerIds.has(rawSelectedLayer))
       ? (rawSelectedLayer as PortfolioLayer | 'ALL')
       : 'ALL';
 
@@ -535,7 +591,7 @@ export function parseScenarioJson(
     ok: true,
     data: {
       format: SCENARIO_FORMAT,
-      version: 3,
+      version: 4,
       exportedAt,
       datasetName,
       isDemo,
@@ -549,6 +605,7 @@ export function parseScenarioJson(
       jiraBaseUrl,
       appliedChangeIds,
       projects: normalizedProjects,
+      layers: normalizedLayers,
       departments: normalizedDepartments,
       teamCapacities: normalizedTeams,
       people: normalizedPeople

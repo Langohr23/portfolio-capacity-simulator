@@ -11,6 +11,7 @@ import {
   ColumnMapping,
   Department,
   EffortUnit,
+  LayerConfig,
   MappingFieldKey,
   MultiTeamStrategy,
   PersonCapacity,
@@ -32,12 +33,14 @@ interface CsvImportModalProps {
   isOpen: boolean;
   initialFile: File | null;
   isDemo: boolean;
+  existingLayers: LayerConfig[];
   existingDepartments: Department[];
   existingTeamCapacities: TeamCapacity[];
   existingPeople: PersonCapacity[];
   onClose: () => void;
   onImportComplete: (result: {
     projects: Project[];
+    layers: LayerConfig[];
     departments: Department[];
     teams: TeamCapacity[];
     people: PersonCapacity[];
@@ -71,7 +74,7 @@ const TARGET_FIELDS: Array<{
   {
     key: 'layer',
     label: 'Layer',
-    hint: 'Compliance, Grow, Transform, TechDebt'
+    hint: 'z.B. Mandatory / Compliance, TechDebt, Grow, Transform, Run'
   },
   {
     key: 'department',
@@ -167,6 +170,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   isOpen,
   initialFile,
   isDemo,
+  existingLayers,
   existingDepartments,
   existingTeamCapacities,
   existingPeople,
@@ -356,7 +360,8 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
       },
       effectiveExistingTeams,
       effectiveExistingPeople,
-      existingDepartments
+      existingDepartments,
+      existingLayers
     );
     const scheduled = res.projects.filter(
       (p) => p.startDate && p.endDate
@@ -377,7 +382,9 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     isDemo,
     keepUnreferencedExisting,
     effectiveExistingTeams,
-    effectiveExistingPeople
+    effectiveExistingPeople,
+    existingDepartments,
+    existingLayers
   ]);
 
   const sampleEffortPreview = useMemo(() => {
@@ -407,7 +414,8 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
       },
       effectiveExistingTeams,
       effectiveExistingPeople,
-      existingDepartments
+      existingDepartments,
+      existingLayers
     );
     if (res.projects.length === 0) {
       setErrorMsg(
@@ -417,6 +425,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     }
     onImportComplete({
       projects: res.projects,
+      layers: res.layers,
       departments: res.departments,
       teams: res.teams,
       people: res.people,

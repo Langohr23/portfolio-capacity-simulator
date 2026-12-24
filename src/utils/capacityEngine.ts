@@ -1,11 +1,12 @@
 import {
+  DEFAULT_LAYERS,
   Department,
   DepartmentLoadSummary,
   DepartmentMonthLoad,
   DependencyConflict,
+  LayerConfig,
   MonthBucket,
   MonthlyCapacityPoint,
-  PORTFOLIO_LAYERS,
   PersonCapacity,
   PersonLoadSummary,
   PersonMonthLoad,
@@ -456,6 +457,13 @@ export function getProjectDatesForMode(
   };
 }
 
+export function getProjectLayerForMode(
+  project: Project,
+  mode: ScenarioView
+): PortfolioLayer {
+  return mode === 'original' ? project.originalLayer : project.layer;
+}
+
 /**
  * Linearly distributes each active project's effort over overlapping days
  * between startDate and endDate across the monthly horizon.
@@ -470,7 +478,8 @@ export function calculateMonthlySeries(
   people: PersonCapacity[] = [],
   personFilter: string = 'ALL',
   resourceTypeFilter: ResourceTypeFilter = 'ALL',
-  departmentFilter: string = 'ALL'
+  departmentFilter: string = 'ALL',
+  layers: LayerConfig[] = DEFAULT_LAYERS
 ): MonthlyCapacityPoint[] {
   const netCapacity = getTeamNetCapacityForFilter(
     teamCapacities,
@@ -481,25 +490,29 @@ export function calculateMonthlySeries(
     departmentFilter
   );
 
-  const buckets: MonthlyCapacityPoint[] = months.map((m) => ({
-    monthKey: m.key,
-    label: m.label,
-    shortLabel: m.shortLabel,
-    year: m.year,
-    month: m.month,
-    'Mandatory/Compliance': 0,
-    Grow: 0,
-    Transform: 0,
-    TechDebt: 0,
-    totalDemand: 0,
-    netCapacity,
-    utilizationPct: 0,
-    isOverloaded: false,
-    overloadDelta: 0
-  }));
+  const buckets: MonthlyCapacityPoint[] = months.map((m) => {
+    const layerDemands: Record<string, number> = {};
+    layers.forEach((l) => {
+      layerDemands[l.id] = 0;
+    });
+    return {
+      monthKey: m.key,
+      label: m.label,
+      shortLabel: m.shortLabel,
+      year: m.year,
+      month: m.month,
+      layerDemands,
+      totalDemand: 0,
+      netCapacity,
+      utilizationPct: 0,
+      isOverloaded: false,
+      overloadDelta: 0
+    };
+  });
 
   for (const project of projects) {
-    if (layerFilter !== 'ALL' && project.layer !== layerFilter) {
+    const projectLayer = getProjectLayerForMode(project, mode);
+    if (layerFilter !== 'ALL' && projectLayer !== layerFilter) {
       continue;
     }
 
@@ -541,17 +554,19 @@ export function calculateMonthlySeries(
       }
 
       const monthlyShare = applicableEffort * (overlapDays / totalDays);
-      buckets[i][project.layer] += monthlyShare;
+      buckets[i].layerDemands[projectLayer] =
+        (buckets[i].layerDemands[projectLayer] ?? 0) + monthlyShare;
     }
   }
 
   for (const b of buckets) {
-    for (const layer of PORTFOLIO_LAYERS) {
-      b[layer] = round1(b[layer]);
-    }
-    b.totalDemand = round1(
-      b['Mandatory/Compliance'] + b.Grow + b.Transform + b.TechDebt
-    );
+    let sum = 0;
+    Object.keys(b.layerDemands).forEach((layerId) => {
+      const rounded = round1(b.layerDemands[layerId]);
+      b.layerDemands[layerId] = rounded;
+      sum += rounded;
+    });
+    b.totalDemand = round1(sum);
     b.utilizationPct =
       netCapacity > 0
         ? Math.round((b.totalDemand / netCapacity) * 100)
@@ -653,6 +668,7 @@ export function isProjectModified(project: Project): boolean {
     project.startDate !== project.originalStartDate ||
     project.endDate !== project.originalEndDate ||
     project.multiTeamMode === 'single' ||
+    project.layer !== project.originalLayer ||
     !areAssignmentsEqual(project.assignments, project.originalAssignments) ||
     (project.projectLeadId ?? null) !== (project.originalProjectLeadId ?? null)
   );
@@ -696,7 +712,10 @@ export function calculatePersonLoadSummaries(
     let totalAssignedEffortPt = 0;
 
     for (const project of projects) {
-      if (layerFilter !== 'ALL' && project.layer !== layerFilter) {
+      if (
+        layerFilter !== 'ALL' &&
+        getProjectLayerForMode(project, mode) !== layerFilter
+      ) {
         continue;
       }
 
@@ -854,7 +873,12 @@ export function calculateDepartmentLoadSummaries(
       }).length;
 
       const activeProjectsCount = projects.filter((p) => {
-        if (layerFilter !== 'ALL' && p.layer !== layerFilter) return false;
+        if (
+          layerFilter !== 'ALL' &&
+          getProjectLayerForMode(p, mode) !== layerFilter
+        ) {
+          return false;
+        }
         if (!getProjectDatesForMode(p, mode).isActive) return false;
         return (
           getProjectEffortForFilter(

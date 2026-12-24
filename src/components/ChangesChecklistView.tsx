@@ -19,11 +19,13 @@ import {
 } from 'lucide-react';
 import {
   DependencyConflict,
-  LAYER_CONFIG,
+  LayerConfig,
   PersonCapacity,
   Project,
   ProjectAssignment,
-  ProjectStatus
+  ProjectStatus,
+  getLayerBadgeStyle,
+  resolveLayerConfig
 } from '../types/portfolio';
 import {
   areAssignmentsEqual,
@@ -38,6 +40,7 @@ type ChangeFilter = 'all' | 'open' | 'done' | 'conflicts';
 
 interface ChangesChecklistViewProps {
   projects: Project[];
+  layers: LayerConfig[];
   people: PersonCapacity[];
   conflictsMap: Map<string, DependencyConflict[]>;
   appliedChangeIds: string[];
@@ -83,7 +86,8 @@ function buildJiraBrowseUrl(baseUrl: string, key: string): string | null {
 
 function buildJiraComment(
   project: Project,
-  peopleMap: Map<string, PersonCapacity>
+  peopleMap: Map<string, PersonCapacity>,
+  layers: LayerConfig[]
 ): string {
   const lines: string[] = [
     `Aktualisierung aus der Portfolio-Kapazitätsplanung (${project.key}):`
@@ -143,6 +147,14 @@ function buildJiraComment(
     lines.push(`- Team-Fokus: ${project.pinnedTeam}`);
   }
 
+  if (project.layer !== project.originalLayer) {
+    lines.push(
+      `- Layer: ${resolveLayerConfig(project.originalLayer, layers).label} → ${
+        resolveLayerConfig(project.layer, layers).label
+      }`
+    );
+  }
+
   return lines.join('\n');
 }
 
@@ -179,6 +191,7 @@ async function copyTextSafe(text: string): Promise<boolean> {
 
 export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
   projects,
+  layers,
   people,
   conflictsMap,
   appliedChangeIds,
@@ -279,7 +292,7 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
   };
 
   const handleCopyComment = async (project: Project) => {
-    const text = buildJiraComment(project, peopleMap);
+    const text = buildJiraComment(project, peopleMap, layers);
     const ok = await copyTextSafe(text);
     if (ok) {
       setCopiedCommentId(project.id);
@@ -479,7 +492,9 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
         <div className="space-y-3">
           {visibleChanges.map((p) => {
             const isDone = appliedSet.has(p.id);
-            const layerCfg = LAYER_CONFIG[p.layer];
+            const layerCfg = resolveLayerConfig(p.layer, layers);
+            const origLayerCfg = resolveLayerConfig(p.originalLayer, layers);
+            const layerChanged = p.layer !== p.originalLayer;
             const conflicts = conflictsMap.get(p.id) || [];
             const browseUrl = buildJiraBrowseUrl(jiraBaseUrl, p.key);
 
@@ -495,7 +510,7 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
               (p.projectLeadId ?? null) !== (p.originalProjectLeadId ?? null);
             const teamPinned = p.multiTeamMode === 'single' && p.pinnedTeam;
 
-            const actionSummary = buildDecisionAction(p, peopleMap);
+            const actionSummary = buildDecisionAction(p, peopleMap, layers);
 
             return (
               <article
@@ -559,7 +574,8 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
                           </h3>
 
                           <span
-                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${layerCfg.bgClass} ${layerCfg.textClass} ${layerCfg.borderClass}`}
+                            className="text-[10px] font-semibold px-2 py-0.5 rounded-full border"
+                            style={getLayerBadgeStyle(layerCfg.color)}
                           >
                             {layerCfg.shortLabel}
                           </span>
@@ -751,6 +767,26 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
                               ? peopleMap.get(p.projectLeadId)?.name ||
                                 p.projectLeadId
                               : 'Keiner'}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    {layerChanged && (
+                      <div className="rounded-lg border border-slate-200 bg-slate-50/80 p-3">
+                        <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-1.5">
+                          Portfolio-Layer
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-slate-500 line-through">
+                            {origLayerCfg.label}
+                          </span>
+                          <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span
+                            className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border"
+                            style={getLayerBadgeStyle(layerCfg.color)}
+                          >
+                            {layerCfg.label}
                           </span>
                         </div>
                       </div>

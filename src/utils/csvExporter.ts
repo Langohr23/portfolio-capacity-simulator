@@ -1,8 +1,11 @@
 import {
+  DEFAULT_LAYERS,
   DependencyConflict,
+  LayerConfig,
   PersonCapacity,
   Project,
-  ProjectAssignment
+  ProjectAssignment,
+  resolveLayerConfig
 } from '../types/portfolio';
 import {
   areAssignmentsEqual,
@@ -38,7 +41,8 @@ function formatAssignmentsList(
 
 export function buildDecisionAction(
   project: Project,
-  peopleMap?: Map<string, PersonCapacity>
+  peopleMap?: Map<string, PersonCapacity>,
+  layers: LayerConfig[] = DEFAULT_LAYERS
 ): string {
   const actions: string[] = [];
   const datesChanged =
@@ -95,13 +99,18 @@ export function buildDecisionAction(
     }
   }
 
+  if (project.layer !== project.originalLayer) {
+    actions.push(`Layer: ${resolveLayerConfig(project.layer, layers).label}`);
+  }
+
   return actions.length > 0 ? actions.join(' · ') : 'Unverändert fortführen';
 }
 
 export function generateDecisionListCsvContent(
   projects: Project[],
   conflictsMap: Map<string, DependencyConflict[]>,
-  people: PersonCapacity[] = []
+  people: PersonCapacity[] = [],
+  layers: LayerConfig[] = DEFAULT_LAYERS
 ): string {
   const peopleMap = new Map<string, PersonCapacity>();
   people.forEach((p) => peopleMap.set(p.id, p));
@@ -144,7 +153,7 @@ export function generateDecisionListCsvContent(
     return [
       p.key,
       p.title,
-      p.layer,
+      resolveLayerConfig(p.layer, layers).label,
       effectiveTeams,
       formatAssignmentsList(p.originalAssignments, peopleMap),
       formatAssignmentsList(p.assignments, peopleMap),
@@ -171,7 +180,7 @@ export function generateDecisionListCsvContent(
       formatDateDE(p.startDate),
       formatDateDE(p.endDate),
       p.shiftMonths,
-      buildDecisionAction(p, peopleMap),
+      buildDecisionAction(p, peopleMap, layers),
       conflictText
     ]
       .map(escapeCsvCell)
@@ -200,9 +209,15 @@ export function triggerTextDownload(
 export function exportDecisionListCsv(
   projects: Project[],
   conflictsMap: Map<string, DependencyConflict[]>,
-  people: PersonCapacity[] = []
+  people: PersonCapacity[] = [],
+  layers: LayerConfig[] = DEFAULT_LAYERS
 ): void {
-  const csv = generateDecisionListCsvContent(projects, conflictsMap, people);
+  const csv = generateDecisionListCsvContent(
+    projects,
+    conflictsMap,
+    people,
+    layers
+  );
   const today = new Date().toISOString().slice(0, 10);
   triggerTextDownload(csv, `portfolio-entscheidungsliste-${today}.csv`);
 }

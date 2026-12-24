@@ -14,14 +14,16 @@ import {
 } from 'recharts';
 import { AlertCircle } from 'lucide-react';
 import {
-  LAYER_CONFIG,
+  DEFAULT_LAYERS,
+  LayerConfig,
   MonthlyCapacityPoint,
-  PORTFOLIO_LAYERS,
-  ScenarioView
+  ScenarioView,
+  resolveLayerConfig
 } from '../types/portfolio';
 
 interface CapacityChartProps {
   data: MonthlyCapacityPoint[];
+  layers?: LayerConfig[];
   scenarioView: ScenarioView;
   scopeLabel: string;
   hasChanges: boolean;
@@ -30,12 +32,14 @@ interface CapacityChartProps {
 interface CustomTooltipProps {
   active?: boolean;
   payload?: Array<{ payload: MonthlyCapacityPoint }>;
+  layers: LayerConfig[];
   scenarioView: ScenarioView;
 }
 
 const CustomChartTooltip: React.FC<CustomTooltipProps> = ({
   active,
   payload,
+  layers,
   scenarioView
 }) => {
   if (!active || !payload || payload.length === 0) return null;
@@ -57,17 +61,16 @@ const CustomChartTooltip: React.FC<CustomTooltipProps> = ({
       </div>
 
       <div className="space-y-1.5">
-        {PORTFOLIO_LAYERS.map((layer) => {
-          const val = point[layer];
-          const cfg = LAYER_CONFIG[layer];
+        {layers.map((layer) => {
+          const val = point.layerDemands[layer.id] ?? 0;
           return (
-            <div key={layer} className="flex items-center justify-between gap-3">
+            <div key={layer.id} className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-1.5 text-slate-600">
                 <span
                   className="w-2.5 h-2.5 rounded-sm inline-block shrink-0"
-                  style={{ backgroundColor: cfg.color }}
+                  style={{ backgroundColor: layer.color }}
                 />
-                <span>{cfg.shortLabel}</span>
+                <span>{layer.shortLabel}</span>
               </div>
               <span className="font-semibold text-slate-800 tabular-nums">
                 {val.toFixed(1)} PT
@@ -107,11 +110,26 @@ const CustomChartTooltip: React.FC<CustomTooltipProps> = ({
 
 export const CapacityChart: React.FC<CapacityChartProps> = ({
   data,
+  layers = DEFAULT_LAYERS,
   scenarioView,
   scopeLabel,
   hasChanges
 }) => {
   const [showOriginalLine, setShowOriginalLine] = useState(true);
+
+  const effectiveLayers = useMemo(() => {
+    const result: LayerConfig[] = [...layers];
+    const known = new Set(layers.map((l) => l.id));
+    data.forEach((d) => {
+      Object.keys(d.layerDemands || {}).forEach((id) => {
+        if (!known.has(id)) {
+          known.add(id);
+          result.push(resolveLayerConfig(id, layers));
+        }
+      });
+    });
+    return result;
+  }, [layers, data]);
 
   const netCapacity = data[0]?.netCapacity ?? 0;
   const overloadedMonths = useMemo(
@@ -119,14 +137,21 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
     [data]
   );
 
-  // Add a 0-value anchor key so LabelList can render overload badges right above each stacked bar
+  // Use safe synthetic keys for Recharts so layer IDs with "/" or spaces stack cleanly
   const chartData = useMemo(
     () =>
-      data.map((d) => ({
-        ...d,
-        overloadAnchor: 0
-      })),
-    [data]
+      data.map((d) => {
+        const dynamicKeys: Record<string, number> = {};
+        effectiveLayers.forEach((l, idx) => {
+          dynamicKeys[`__layer_${idx}`] = d.layerDemands?.[l.id] ?? 0;
+        });
+        return {
+          ...d,
+          ...dynamicKeys,
+          overloadAnchor: 0
+        };
+      }),
+    [data, effectiveLayers]
   );
 
   const maxY = useMemo(() => {
@@ -173,13 +198,13 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
             </label>
           )}
           <div className="flex flex-wrap items-center gap-3 text-xs">
-            {PORTFOLIO_LAYERS.map((layer) => (
-              <div key={layer} className="flex items-center gap-1.5 text-slate-600">
+            {effectiveLayers.map((layer) => (
+              <div key={layer.id} className="flex items-center gap-1.5 text-slate-600">
                 <span
                   className="w-2.5 h-2.5 rounded-sm inline-block"
-                  style={{ backgroundColor: LAYER_CONFIG[layer].color }}
+                  style={{ backgroundColor: layer.color }}
                 />
-                <span>{LAYER_CONFIG[layer].shortLabel}</span>
+                <span>{layer.shortLabel}</span>
               </div>
             ))}
           </div>
@@ -247,7 +272,12 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
             />
 
             <Tooltip
-              content={<CustomChartTooltip scenarioView={scenarioView} />}
+              content={
+                <CustomChartTooltip
+                  layers={effectiveLayers}
+                  scenarioView={scenarioView}
+                />
+              }
               cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}
             />
 
@@ -267,31 +297,18 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
               />
             )}
 
-            <Bar
-              dataKey="Mandatory/Compliance"
-              stackId="demand"
-              fill={LAYER_CONFIG['Mandatory/Compliance'].color}
-              maxBarSize={44}
-            />
-            <Bar
-              dataKey="Grow"
-              stackId="demand"
-              fill={LAYER_CONFIG.Grow.color}
-              maxBarSize={44}
-            />
-            <Bar
-              dataKey="Transform"
-              stackId="demand"
-              fill={LAYER_CONFIG.Transform.color}
-              maxBarSize={44}
-            />
-            <Bar
-              dataKey="TechDebt"
-              stackId="demand"
-              fill={LAYER_CONFIG.TechDebt.color}
-              maxBarSize={44}
-              radius={[4, 4, 0, 0]}
-            />
+            {effectiveLayers.map((layer, idx) => (
+              <Bar
+                key={layer.id}
+                dataKey={`__layer_${idx}`}
+                stackId="demand"
+                fill={layer.color}
+                maxBarSize={44}
+                radius={
+                  idx === effectiveLayers.length - 1 ? [4, 4, 0, 0] : [0, 0, 0, 0]
+                }
+              />
+            ))}
 
             {/* Zero-height top stack bar solely for crisp overload % badges above any layer */}
             <Bar

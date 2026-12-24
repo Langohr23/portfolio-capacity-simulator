@@ -9,16 +9,19 @@ import {
   UserPlus
 } from 'lucide-react';
 import {
-  LAYER_CONFIG,
+  LayerConfig,
   MonthBucket,
   PersonCapacity,
-  Project
+  Project,
+  getLayerBadgeStyle,
+  resolveLayerConfig
 } from '../types/portfolio';
 import { round1 } from '../utils/capacityEngine';
 import { addMonthsISO, daysInMonth, diffDaysInclusive } from '../utils/dateUtils';
 
 interface UnscheduledBacklogProps {
   projects: Project[];
+  layers: LayerConfig[];
   people: PersonCapacity[];
   months: MonthBucket[];
   onScheduleProject: (projectId: string, startIso: string, endIso: string) => void;
@@ -27,6 +30,7 @@ interface UnscheduledBacklogProps {
 
 export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
   projects,
+  layers,
   people,
   months,
   onScheduleProject,
@@ -138,7 +142,7 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
       {expanded && (
         <div className="divide-y divide-slate-100">
           {projects.map((p) => {
-            const layerCfg = LAYER_CONFIG[p.layer];
+            const layerCfg = resolveLayerConfig(p.layer, layers);
             const isScheduling = activeProjectId === p.id;
             const customDays =
               isScheduling && isDateRangeValid
@@ -164,7 +168,8 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
                     {p.title}
                   </span>
                   <span
-                    className={`text-[11px] font-medium px-2 py-0.5 rounded-full border ${layerCfg.bgClass} ${layerCfg.textClass} ${layerCfg.borderClass}`}
+                    className="text-[11px] font-medium px-2 py-0.5 rounded-full border"
+                    style={getLayerBadgeStyle(layerCfg.color)}
                   >
                     {layerCfg.shortLabel}
                   </span>

@@ -1,11 +1,49 @@
-import { PersistedState } from '../types/portfolio';
+import { DEFAULT_LAYERS, LayerConfig, PersistedState } from '../types/portfolio';
 
-const STORAGE_KEY = 'portfolio_capacity_simulator_v3';
+const STORAGE_KEY = 'portfolio_capacity_simulator_v4';
 
 function normalizeRunPct(val: unknown): number {
   return typeof val === 'number' && isFinite(val)
     ? Math.min(100, Math.max(0, val))
     : 40;
+}
+
+function normalizeLayers(raw: unknown): LayerConfig[] {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return DEFAULT_LAYERS.map((l) => ({ ...l }));
+  }
+  const seenIds = new Set<string>();
+  const result: LayerConfig[] = [];
+  raw.forEach((item, idx) => {
+    if (!item || typeof item !== 'object') return;
+    const rec = item as Record<string, unknown>;
+    const label =
+      typeof rec.label === 'string' && rec.label.trim()
+        ? rec.label.trim()
+        : '';
+    const id =
+      typeof rec.id === 'string' && rec.id.trim()
+        ? rec.id.trim()
+        : label || `layer-${idx + 1}`;
+    if (!label && !id) return;
+    if (seenIds.has(id)) return;
+    seenIds.add(id);
+    const shortLabel =
+      typeof rec.shortLabel === 'string' && rec.shortLabel.trim()
+        ? rec.shortLabel.trim()
+        : label || id;
+    const color =
+      typeof rec.color === 'string' && rec.color.trim()
+        ? rec.color.trim()
+        : '#64748b';
+    result.push({
+      id,
+      label: label || id,
+      shortLabel,
+      color
+    });
+  });
+  return result.length > 0 ? result : DEFAULT_LAYERS.map((l) => ({ ...l }));
 }
 
 export function loadPersistedState(): PersistedState | null {
@@ -25,6 +63,7 @@ export function loadPersistedState(): PersistedState | null {
     }
     return {
       ...parsed,
+      layers: normalizeLayers(parsed.layers),
       departments: parsed.departments,
       teamCapacities: parsed.teamCapacities.map((t) => ({
         teamName: t.teamName,
@@ -60,6 +99,10 @@ export function loadPersistedState(): PersistedState | null {
         : [],
       projects: parsed.projects.map((p) => ({
         ...p,
+        originalLayer:
+          typeof p.originalLayer === 'string' && p.originalLayer.trim()
+            ? p.originalLayer
+            : p.layer,
         originalAssignments: Array.isArray(p.originalAssignments)
           ? p.originalAssignments
           : [],

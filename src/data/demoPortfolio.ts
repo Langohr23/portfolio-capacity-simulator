@@ -1,6 +1,8 @@
 import {
   DEFAULT_DEPARTMENTS,
+  DEFAULT_LAYERS,
   Department,
+  LayerConfig,
   PersonCapacity,
   Project,
   ProjectAssignment,
@@ -170,6 +172,7 @@ function monthRange(
  */
 export function createDemoPortfolio(): {
   projects: Project[];
+  layers: LayerConfig[];
   departments: Department[];
   teams: TeamCapacity[];
   people: PersonCapacity[];
@@ -197,6 +200,7 @@ export function createDemoPortfolio(): {
       key,
       title,
       issueType,
+      originalLayer: layer,
       layer,
       teams,
       multiTeamMode: 'split',
@@ -235,6 +239,7 @@ export function createDemoPortfolio(): {
     key,
     title,
     issueType,
+    originalLayer: layer,
     layer,
     teams,
     multiTeamMode: 'split',
@@ -412,7 +417,7 @@ export function createDemoPortfolio(): {
       'CLD-203',
       'FinOps Tagging & Cloud Cost Guardrails',
       'Epic',
-      'TechDebt',
+      'Run',
       ['Cloud & Platform'],
       4,
       7,
@@ -496,6 +501,7 @@ export function createDemoPortfolio(): {
 
   return {
     projects,
+    layers: DEFAULT_LAYERS.map((l) => ({ ...l })),
     departments: DEMO_DEPARTMENTS.map((d) => ({ ...d })),
     teams: DEMO_TEAMS.map((t) => ({ ...t })),
     people: DEMO_PEOPLE.map((p) => ({ ...p, skills: [...p.skills] }))

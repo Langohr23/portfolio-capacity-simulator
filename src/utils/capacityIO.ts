@@ -1,6 +1,9 @@
 import {
   DEFAULT_DEPARTMENTS,
+  DEFAULT_LAYERS,
   Department,
+  LAYER_COLORS,
+  LayerConfig,
   PersonCapacity,
   ResourceType,
   TeamCapacity
@@ -17,8 +20,9 @@ export type CapacityImportMode = 'merge' | 'replace';
 
 export interface CapacityPresetSnapshot {
   format: typeof CAPACITY_FORMAT;
-  version: 3;
+  version: 4;
   exportedAt: string;
+  layers: LayerConfig[];
   departments: Department[];
   teamCapacities: TeamCapacity[];
   people: PersonCapacity[];
@@ -27,6 +31,7 @@ export interface CapacityPresetSnapshot {
 export interface ParsedCapacitiesData {
   sourceKind: 'capacities' | 'scenario';
   exportedAt: string;
+  layers?: LayerConfig[];
   departments: Department[];
   teamCapacities: TeamCapacity[];
   people: PersonCapacity[];
@@ -37,6 +42,7 @@ export type CapacitiesParseResult =
   | { ok: false; error: string };
 
 export interface MergeCapacitiesResult {
+  layers: LayerConfig[];
   departments: Department[];
   teams: TeamCapacity[];
   people: PersonCapacity[];
@@ -44,6 +50,8 @@ export interface MergeCapacitiesResult {
   addedPeopleCount: number;
   updatedTeamsCount: number;
   addedTeamsCount: number;
+  updatedLayersCount: number;
+  addedLayersCount: number;
   preservedReferencedCount: number;
 }
 
@@ -99,12 +107,19 @@ function makeUniqueId(
 export function exportCapacitiesJson(
   departments: Department[],
   teamCapacities: TeamCapacity[],
-  people: PersonCapacity[]
+  people: PersonCapacity[],
+  layers: LayerConfig[] = DEFAULT_LAYERS
 ): string {
   const snapshot: CapacityPresetSnapshot = {
     format: CAPACITY_FORMAT,
-    version: 3,
+    version: 4,
     exportedAt: new Date().toISOString(),
+    layers: layers.map((l) => ({
+      id: l.id,
+      label: l.label,
+      shortLabel: l.shortLabel,
+      color: l.color
+    })),
     departments: departments.map((d) => ({
       id: d.id,
       name: d.name,
@@ -353,11 +368,34 @@ export function parseCapacitiesJson(rawText: string): CapacitiesParseResult {
   const exportedAt =
     asNonEmptyString(parsed.exportedAt) ?? new Date().toISOString();
 
+  let normalizedLayers: LayerConfig[] | undefined;
+  if (Array.isArray(parsed.layers) && parsed.layers.length > 0) {
+    const seenLayerIds = new Set<string>();
+    const list: LayerConfig[] = [];
+    for (let i = 0; i < parsed.layers.length; i += 1) {
+      const rawL = parsed.layers[i];
+      if (!isRecord(rawL)) continue;
+      const label = asNonEmptyString(rawL.label);
+      const id = asNonEmptyString(rawL.id) ?? label ?? `layer-${i + 1}`;
+      if ((!label && !id) || seenLayerIds.has(id)) continue;
+      seenLayerIds.add(id);
+      const shortLabel = asNonEmptyString(rawL.shortLabel) ?? label ?? id;
+      const color =
+        asNonEmptyString(rawL.color) ??
+        LAYER_COLORS[list.length % LAYER_COLORS.length];
+      list.push({ id, label: label ?? id, shortLabel, color });
+    }
+    if (list.length > 0) {
+      normalizedLayers = list;
+    }
+  }
+
   return {
     ok: true,
     data: {
       sourceKind,
       exportedAt,
+      layers: normalizedLayers,
       departments: normalizedDepartments,
       teamCapacities: normalizedTeams,
       people: normalizedPeople
@@ -388,6 +426,9 @@ export function readCapacitiesFile(file: File): Promise<CapacitiesParseResult> {
  * so active project assignments stay intact.
  */
 export function mergeImportedCapacities(params: {
+  currentLayers?: LayerConfig[];
+  referencedLayerIds?: string[];
+  importedLayers?: LayerConfig[];
   currentDepartments: Department[];
   currentTeams: TeamCapacity[];
   currentPeople: PersonCapacity[];
@@ -399,6 +440,9 @@ export function mergeImportedCapacities(params: {
   mode: CapacityImportMode;
 }): MergeCapacitiesResult {
   const {
+    currentLayers = DEFAULT_LAYERS,
+    referencedLayerIds = [],
+    importedLayers,
     currentDepartments,
     currentTeams,
     currentPeople,
@@ -615,7 +659,63 @@ export function mergeImportedCapacities(params: {
     });
   }
 
+  // Merge layers if included in imported file
+  let updatedLayersCount = 0;
+  let addedLayersCount = 0;
+  let finalLayers: LayerConfig[] = currentLayers.map((l) => ({ ...l }));
+
+  if (Array.isArray(importedLayers) && importedLayers.length > 0) {
+    const currById = new Map<string, LayerConfig>();
+    const currByLabelLower = new Map<string, LayerConfig>();
+    currentLayers.forEach((l) => {
+      currById.set(l.id, l);
+      currByLabelLower.set(l.label.toLowerCase(), l);
+    });
+
+    const matchedIds = new Set<string>();
+    const nextLayers: LayerConfig[] = [];
+
+    importedLayers.forEach((imp) => {
+      const existing =
+        currById.get(imp.id) ?? currByLabelLower.get(imp.label.toLowerCase());
+      if (existing && !matchedIds.has(existing.id)) {
+        matchedIds.add(existing.id);
+        updatedLayersCount += 1;
+        nextLayers.push({
+          id: existing.id,
+          label: imp.label,
+          shortLabel: imp.shortLabel,
+          color: imp.color
+        });
+      } else {
+        addedLayersCount += 1;
+        const uniqueId = nextLayers.some((l) => l.id === imp.id)
+          ? `${imp.id}-${nextLayers.length + 1}`
+          : imp.id;
+        nextLayers.push({
+          id: uniqueId,
+          label: imp.label,
+          shortLabel: imp.shortLabel,
+          color: imp.color
+        });
+      }
+    });
+
+    const refLayerSet = new Set(referencedLayerIds);
+    currentLayers.forEach((curr) => {
+      if (matchedIds.has(curr.id)) return;
+      if (mode === 'merge') {
+        nextLayers.push({ ...curr });
+      } else if (refLayerSet.has(curr.id)) {
+        nextLayers.push({ ...curr });
+      }
+    });
+
+    finalLayers = nextLayers;
+  }
+
   return {
+    layers: finalLayers,
     departments: Array.from(resultDeptsById.values()),
     teams: finalTeams.sort((a, b) =>
       a.teamName.localeCompare(b.teamName, 'de')
@@ -625,6 +725,8 @@ export function mergeImportedCapacities(params: {
     addedPeopleCount,
     updatedTeamsCount,
     addedTeamsCount,
+    updatedLayersCount,
+    addedLayersCount,
     preservedReferencedCount
   };
 }

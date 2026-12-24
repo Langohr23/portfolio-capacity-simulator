@@ -2,8 +2,11 @@ import Papa from 'papaparse';
 import {
   ColumnMapping,
   DEFAULT_DEPARTMENTS,
+  DEFAULT_LAYERS,
   Department,
   EffortUnit,
+  LAYER_COLORS,
+  LayerConfig,
   MappingFieldKey,
   MultiTeamStrategy,
   PersonCapacity,
@@ -183,9 +186,39 @@ export function normalizeProjectStatus(
   return 'active';
 }
 
-export function normalizeLayer(raw: string | undefined | null): PortfolioLayer {
-  const val = (raw || '').trim().toLowerCase();
-  if (!val) return 'Grow';
+export function normalizeLayer(
+  raw: string | undefined | null,
+  configuredLayers: LayerConfig[] = DEFAULT_LAYERS
+): PortfolioLayer {
+  const layers = configuredLayers.length > 0 ? configuredLayers : DEFAULT_LAYERS;
+  const fallbackId =
+    layers.find((l) => l.id === 'Grow')?.id || layers[0].id || 'Grow';
+
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return fallbackId;
+
+  const norm = (s: string) =>
+    s.trim().toLowerCase().replace(/\s*\/\s*/g, '/');
+  const target = norm(trimmed);
+
+  const exact = layers.find(
+    (l) =>
+      norm(l.id) === target ||
+      norm(l.label) === target ||
+      norm(l.shortLabel) === target
+  );
+  if (exact) return exact.id;
+
+  const val = trimmed.toLowerCase();
+  const findByPattern = (re: RegExp): string | null => {
+    const match = layers.find(
+      (l) =>
+        re.test(l.id.toLowerCase()) ||
+        re.test(l.label.toLowerCase()) ||
+        re.test(l.shortLabel.toLowerCase())
+    );
+    return match ? match.id : null;
+  };
 
   if (
     val.includes('mandat') ||
@@ -197,7 +230,8 @@ export function normalizeLayer(raw: string | undefined | null): PortfolioLayer {
     val.includes('audit') ||
     val.includes('legal')
   ) {
-    return 'Mandatory/Compliance';
+    const hit = findByPattern(/mandat|complian|regulat|pflicht/);
+    if (hit) return hit;
   }
   if (
     val.includes('tech') ||
@@ -207,23 +241,35 @@ export function normalizeLayer(raw: string | undefined | null): PortfolioLayer {
     val.includes('refactor') ||
     val.includes('wartung')
   ) {
-    return 'TechDebt';
+    const hit = findByPattern(/tech|debt|schuld/);
+    if (hit) return hit;
   }
   if (
     val.includes('trans') ||
-    val.includes('modern') ||
-    val.includes('innov') ||
-    val.includes('platt') ||
-    val.includes('cloud') ||
-    val.includes('strateg')
+    val.includes('modern')
   ) {
-    return 'Transform';
+    const hit = findByPattern(/trans|modern/);
+    if (hit) return hit;
+  }
+  if (
+    val.includes('run') ||
+    val.includes('betrieb') ||
+    val.includes('ops') ||
+    val.includes('operat') ||
+    val.includes('bau') ||
+    val.includes('support') ||
+    val.includes('ktlo')
+  ) {
+    const hit = findByPattern(/\brun\b|betrieb|\bops\b|operat/);
+    if (hit) return hit;
   }
   if (val.includes('grow') || val.includes('wachs') || val.includes('busi')) {
-    return 'Grow';
+    const hit = findByPattern(/grow|wachs/);
+    if (hit) return hit;
   }
 
-  return 'Grow';
+  // Unknown custom layer value from CSV -> preserve as new layer
+  return trimmed;
 }
 
 /**
@@ -618,13 +664,22 @@ export function buildProjectsFromCsv(
   options: BuildProjectsOptions,
   existingCapacities: TeamCapacity[] = [],
   existingPeople: PersonCapacity[] = [],
-  existingDepartments: Department[] = []
+  existingDepartments: Department[] = [],
+  existingLayers: LayerConfig[] = DEFAULT_LAYERS
 ): {
   projects: Project[];
+  layers: LayerConfig[];
   departments: Department[];
   teams: TeamCapacity[];
   people: PersonCapacity[];
 } {
+  const layersList: LayerConfig[] = (
+    existingLayers.length > 0 ? existingLayers : DEFAULT_LAYERS
+  ).map((l) => ({ ...l }));
+  const layerIds = new Set(layersList.map((l) => l.id));
+  const defaultLayerId =
+    layersList.find((l) => l.id === 'Grow')?.id || layersList[0].id || 'Grow';
+
   const deptPalette = [
     '#7c3aed',
     '#2563eb',
@@ -749,8 +804,17 @@ export function buildProjectsFromCsv(
       .filter((d) => d.length > 0 && d !== key.toUpperCase());
 
     const layer = mapping.layer
-      ? normalizeLayer(row[mapping.layer])
-      : 'Grow';
+      ? normalizeLayer(row[mapping.layer], layersList)
+      : defaultLayerId;
+    if (!layerIds.has(layer)) {
+      layerIds.add(layer);
+      layersList.push({
+        id: layer,
+        label: layer,
+        shortLabel: layer,
+        color: LAYER_COLORS[layersList.length % LAYER_COLORS.length]
+      });
+    }
 
     const issueType = mapping.issueType
       ? (row[mapping.issueType] || '').trim() || undefined
@@ -886,6 +950,7 @@ export function buildProjectsFromCsv(
       key,
       title,
       issueType,
+      originalLayer: layer,
       layer,
       teams,
       multiTeamMode: 'split',
@@ -971,6 +1036,7 @@ export function buildProjectsFromCsv(
 
   return {
     projects,
+    layers: layersList,
     departments: deptList,
     teams: Array.from(mergedTeamsMap.values()).sort((a, b) =>
       a.teamName.localeCompare(b.teamName, 'de')
@@ -1008,6 +1074,7 @@ export function generateSampleJiraCsv(): string {
     `DAT-402;GenAI Service-Desk Copilot;Epic;Grow;Data & AI Engineering, Cloud & Platform;Sophie Richter, Elena Wagner;${mIso(4, 1)};${mIso(8, 30)};130;81;DAT-401`,
     `SEC-102;Automated Secrets & Vault Rotation;Epic;TechDebt;Security Engineering;Lukas Klein;${mIso(3, 1)};${mIso(5, 30)};65;74;CLD-201`,
     `CLD-203;FinOps Cost Governance Automation;Epic;TechDebt;Cloud & Platform;Elena Wagner;${mIso(6, 1)};${mIso(8, 30)};75;66;`,
+    `OPS-501;24/7 Monitoring & Patch-Betrieb;Epic;Run;Cloud & Platform;Timo Schulz;${mIso(0, 1)};${mIso(11, 28)};120;70;`,
     `ERP-303;B2B Partner API Portal v2;Initiative;Grow;Core ERP & Integration;Katrin Bauer;; ;150;76;ERP-301`
   ];
 

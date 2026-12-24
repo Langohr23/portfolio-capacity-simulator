@@ -21,19 +21,20 @@ import {
 import {
   Department,
   DependencyConflict,
-  LAYER_CONFIG,
+  LayerConfig,
   MonthBucket,
   MonthlyCapacityPoint,
-  PORTFOLIO_LAYERS,
   PersonCapacity,
   PortfolioKpis,
   Project,
   ScenarioView,
-  TeamCapacity
+  TeamCapacity,
+  resolveLayerConfig
 } from '../types/portfolio';
 import {
   getEffectiveTeams,
   getProjectDatesForMode,
+  getProjectLayerForMode,
   getProjectLeadIdForMode,
   getTeamDepartmentId,
   round1
@@ -46,6 +47,7 @@ type GanttGrouping = 'layer' | 'department' | 'team' | 'priority';
 
 interface PresentationViewProps {
   projects: Project[];
+  layers: LayerConfig[];
   unscheduledCount: number;
   departments: Department[];
   teamCapacities: TeamCapacity[];
@@ -77,6 +79,7 @@ interface GanttGroup {
 
 export const PresentationView: React.FC<PresentationViewProps> = ({
   projects,
+  layers,
   unscheduledCount,
   departments,
   teamCapacities,
@@ -176,18 +179,35 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
     }
 
     if (grouping === 'layer') {
-      return PORTFOLIO_LAYERS.map((layer) => {
-        const items = visibleProjects
-          .filter((p) => p.layer === layer)
-          .sort(sortByStartThenScore);
-        return {
-          id: layer,
-          label: LAYER_CONFIG[layer].label,
-          color: LAYER_CONFIG[layer].color,
-          projects: items,
-          totalEffort: round1(items.reduce((s, p) => s + p.effortDays, 0))
-        };
-      }).filter((g) => g.projects.length > 0);
+      const grouped: GanttGroup[] = layers
+        .map((layer) => {
+          const items = visibleProjects
+            .filter((p) => getProjectLayerForMode(p, scenarioView) === layer.id)
+            .sort(sortByStartThenScore);
+          return {
+            id: layer.id,
+            label: layer.label,
+            color: layer.color,
+            projects: items,
+            totalEffort: round1(items.reduce((s, p) => s + p.effortDays, 0))
+          };
+        })
+        .filter((g) => g.projects.length > 0);
+
+      const knownIds = new Set(layers.map((l) => l.id));
+      const extras = visibleProjects
+        .filter((p) => !knownIds.has(getProjectLayerForMode(p, scenarioView)))
+        .sort(sortByStartThenScore);
+      if (extras.length > 0) {
+        grouped.push({
+          id: '__other__',
+          label: 'Sonstige',
+          color: '#64748b',
+          projects: extras,
+          totalEffort: round1(extras.reduce((s, p) => s + p.effortDays, 0))
+        });
+      }
+      return grouped;
     }
 
     if (grouping === 'department') {
@@ -601,7 +621,10 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
 
                   {/* Project Rows */}
                   {group.projects.map((p) => {
-                    const layerCfg = LAYER_CONFIG[p.layer];
+                    const layerCfg = resolveLayerConfig(
+                      getProjectLayerForMode(p, scenarioView),
+                      layers
+                    );
                     const { startDate, endDate, isActive } =
                       getProjectDatesForMode(p, scenarioView);
                     const activeBar = computeBarMetrics(startDate, endDate);
@@ -920,13 +943,13 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
         {/* Legend Footer */}
         <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 text-[11px] text-slate-600">
           <div className="flex flex-wrap items-center gap-3.5">
-            {PORTFOLIO_LAYERS.map((layer) => (
-              <span key={layer} className="inline-flex items-center gap-1.5">
+            {layers.map((layer) => (
+              <span key={layer.id} className="inline-flex items-center gap-1.5">
                 <span
                   className="w-2.5 h-2.5 rounded-sm inline-block"
-                  style={{ backgroundColor: LAYER_CONFIG[layer].color }}
+                  style={{ backgroundColor: layer.color }}
                 />
-                {LAYER_CONFIG[layer].shortLabel}
+                {layer.shortLabel}
               </span>
             ))}
             <span className="inline-flex items-center gap-1.5">
@@ -958,6 +981,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
       {/* Stacked Capacity Chart */}
       <CapacityChart
         data={chartSeries}
+        layers={layers}
         scenarioView={scenarioView}
         scopeLabel={scopeLabel}
         hasChanges={hasChanges}

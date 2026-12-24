@@ -10,7 +10,6 @@
 - [ ] Kapazitäts-Szenarien simulieren (z. B. +1 FTE / temporäre Team-Erweiterung vs. Ist-Bestand)
 - [ ] Import und Export von kapazitäten mit allen Verwaltungskonfigurationen (z.B. Neue CSV importieren, Szenario speichernt etc.) auf eine Seite setzen
 - [ ] Projekte nicht nur pausieren, sondern auch komplett aus der Planung herausnehmen können (ins Backlog setzen lassen und komplett beenden)
-- [ ] Explizite Mandatory-Logik im Simulator: Mandatory/Compliance-Vorhaben (z. B. Audits, Security/Regulatorik) im Simulator klar kennzeichnen und gegen versehentliches Pausieren/Verschieben in What-If-Szenarien absichern (z. B. durch Warnhinweis oder Sperre), während Grow/Transform-Vorhaben flexibel simuliert werden.
 - [ ] README um Screenshots der Anwendung erweitern
 
 
@@ -22,6 +21,7 @@
 
 ## Erledigt
 
+- [x] Konfigurierbare Projekt-Layer inkl. Defaults (*Mandatory / Compliance*, *TechDebt*, *Grow*, *Transform*, *Run*), Reihenfolge, Farben, CSV-Auto-Erkennung, Zuweisungsdialog-Dropdown, Änderungs-Diff & JSON-Export/-Import (`v4`)
 - [x] Exakte, taggenaue Anpassung von Start- und Enddatum per Datumswähler (in Projekttabelle, Backlog-Einplanung und Live-Präsentation) zusätzlich zur `-1M`/`+1M`-Verschiebung inkl. Diff in *Änderungen* & CSV-Export
 - [x] Abteilungsebene oberhalb der Teams (Portfolio & PM, Applications, Netzwerk, Service & Lizenzen) inkl. Abteilungs-Heatmap, globalem Filter, optionaler Personen-Zuordnung & Gantt-Gruppierung (`v3`)
 - [x] Interne vs. externe Ressourcen pro Person (inkl. Dienstleister, Vertragsende, `Alle / Intern / Extern`-Filter, Vertragsende-Warnungen in der Heatmap & JSON/LocalStorage-Support)

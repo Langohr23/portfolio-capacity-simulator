@@ -22,19 +22,22 @@ import {
 } from 'lucide-react';
 import {
   DependencyConflict,
-  LAYER_CONFIG,
+  LayerConfig,
   MonthBucket,
   PersonCapacity,
   Project,
   ScenarioView,
+  getLayerBadgeStyle,
   getPersonResourceType,
-  getPriorityMeta
+  getPriorityMeta,
+  resolveLayerConfig
 } from '../types/portfolio';
 import {
   getEffectiveTeams,
   getProjectAssignmentsForMode,
   getProjectDatesForMode,
   getProjectEffortForFilter,
+  getProjectLayerForMode,
   getProjectLeadIdForMode,
   getUnassignedProjectEffort,
   isProjectModified,
@@ -58,6 +61,7 @@ export type TableQuickFilter =
 
 interface ProjectTableProps {
   projects: Project[];
+  layers: LayerConfig[];
   people: PersonCapacity[];
   months: MonthBucket[];
   selectedTeam: string;
@@ -74,6 +78,7 @@ interface ProjectTableProps {
 
 export const ProjectTable: React.FC<ProjectTableProps> = ({
   projects,
+  layers,
   people,
   months,
   selectedTeam,
@@ -384,7 +389,10 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
               </tr>
             ) : (
               filteredAndSorted.map((p) => {
-                const layerCfg = LAYER_CONFIG[p.layer];
+                const layerCfg = resolveLayerConfig(
+                  getProjectLayerForMode(p, scenarioView),
+                  layers
+                );
                 const { startDate, endDate, isActive } = getProjectDatesForMode(
                   p,
                   scenarioView
@@ -502,7 +510,8 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-1.5">
                             <span
-                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${layerCfg.bgClass} ${layerCfg.textClass} ${layerCfg.borderClass}`}
+                              className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border"
+                              style={getLayerBadgeStyle(layerCfg.color)}
                             >
                               {layerCfg.shortLabel}
                             </span>
