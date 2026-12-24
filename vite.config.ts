@@ -9,9 +9,10 @@ export default defineConfig({
     port: 5173,
     strictPort: false
   },
-  ...(isSingleFile
-    ? {
-        build: {
+  build: {
+    reportCompressedSize: false,
+    ...(isSingleFile
+      ? {
           cssCodeSplit: false,
           assetsInlineLimit: 100000000,
           rollupOptions: {
@@ -21,6 +22,6 @@ export default defineConfig({
             }
           }
         }
-      }
-    : {})
+      : {})
+  }
 });

@@ -59,7 +59,7 @@ Um die komplette App ohne Webserver als eigenständige, per Doppelklick startbar
 npm run build:singlefile
 ```
 
-Das Ergebnis liegt anschließend unter `dist/portfolio-capacity-simulator.html` (CSS und JS vollständig eingebettet, 100 % offline nutzbar).
+Das Ergebnis liegt anschließend unter `dist/portfolio-capacity-simulator.html` (CSS und JS vollständig eingebettet, 100 % offline nutzbar). Der Build führt `tsc --noEmit` (inkrementell gecacht), `esbuild` (JS-Bundling) und Tailwind/PostCSS parallel aus.
 
 ## Automatische GitHub Releases
 
