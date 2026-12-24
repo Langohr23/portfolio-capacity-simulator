@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  Building2,
   Check,
   Download,
   FileJson,
@@ -14,12 +15,15 @@ import {
   Users
 } from 'lucide-react';
 import {
+  Department,
   PersonCapacity,
   ResourceType,
   TeamCapacity,
   getPersonResourceType
 } from '../types/portfolio';
 import {
+  getDepartmentNetCapacity,
+  getEffectivePersonDepartmentId,
   getNetCapacity,
   getPersonNetCapacity,
   round1
@@ -36,28 +40,43 @@ interface TeamDraftItem extends TeamCapacity {
 }
 
 interface CapacityConfigViewProps {
+  departments: Department[];
   teams: TeamCapacity[];
   people: PersonCapacity[];
   projectCountByTeam: Record<string, number>;
   assignedPersonIds: string[];
-  initialTab?: 'people' | 'teams';
+  initialTab?: 'departments' | 'teams' | 'people';
   onBackToProjects: () => void;
   onSave: (
+    updatedDepartments: Department[],
     updatedTeams: TeamCapacity[],
     updatedPeople: PersonCapacity[],
     teamRenames: Record<string, string>
   ) => void;
   onExportCapacities: (
+    departmentsToExport: Department[],
     teamsToExport: TeamCapacity[],
     peopleToExport: PersonCapacity[]
   ) => void;
   onImportCapacities: (
+    importedDepartments: Department[],
     importedTeams: TeamCapacity[],
     importedPeople: PersonCapacity[],
     mode: CapacityImportMode,
     fileName: string
   ) => void;
 }
+
+const DEPT_COLORS = [
+  '#7c3aed',
+  '#2563eb',
+  '#0d9488',
+  '#d97706',
+  '#e11d48',
+  '#4f46e5',
+  '#0891b2',
+  '#475569'
+];
 
 function makeUniquePersonId(name: string, existing: PersonCapacity[]): string {
   const base = name
@@ -80,6 +99,7 @@ function makeUniquePersonId(name: string, existing: PersonCapacity[]): string {
 }
 
 export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
+  departments,
   teams,
   people,
   projectCountByTeam,
@@ -91,12 +111,15 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   onImportCapacities
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [activeTab, setActiveTab] = useState<'people' | 'teams'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'departments' | 'teams' | 'people'>(
+    initialTab
+  );
   const [pendingImport, setPendingImport] = useState<{
     fileName: string;
     data: ParsedCapacitiesData;
   } | null>(null);
   const [importMode, setImportMode] = useState<CapacityImportMode>('merge');
+  const [draftDepartments, setDraftDepartments] = useState<Department[]>([]);
   const [draftTeams, setDraftTeams] = useState<TeamDraftItem[]>([]);
   const [draftPeople, setDraftPeople] = useState<PersonCapacity[]>([]);
   const [skillsTextMap, setSkillsTextMap] = useState<Record<string, string>>(
@@ -105,8 +128,13 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isDirty, setIsDirty] = useState(false);
 
+  // Add Department inputs
+  const [newDeptName, setNewDeptName] = useState('');
+  const [newDeptColor, setNewDeptColor] = useState(DEPT_COLORS[0]);
+
   // Add Team inputs
   const [newTeamName, setNewTeamName] = useState('');
+  const [newTeamDepartmentId, setNewTeamDepartmentId] = useState('');
 
   // Add Person inputs
   const [newPersonName, setNewPersonName] = useState('');
@@ -118,6 +146,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   const [newPersonContractEnd, setNewPersonContractEnd] = useState('');
 
   const resetDraftFromProps = () => {
+    const copiedDepts: Department[] = departments.map((d) => ({ ...d }));
     const copiedTeams: TeamDraftItem[] = teams.map((t, idx) => ({
       ...t,
       keyId: `team-${idx}-${t.teamName}`,
@@ -127,6 +156,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
       ...p,
       skills: [...p.skills]
     }));
+    setDraftDepartments(copiedDepts);
     setDraftTeams(copiedTeams);
     setDraftPeople(copiedPeople);
 
@@ -138,7 +168,10 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
     setValidationError(null);
     setIsDirty(false);
 
+    setNewDeptName('');
+    setNewDeptColor(DEPT_COLORS[copiedDepts.length % DEPT_COLORS.length]);
     setNewTeamName('');
+    setNewTeamDepartmentId(copiedDepts[0]?.id || '');
     setNewPersonName('');
     setNewPersonTeam(copiedTeams[0]?.teamName || 'Allgemein');
     setNewPersonSkills('');
@@ -155,7 +188,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   useEffect(() => {
     resetDraftFromProps();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [teams, people]);
+  }, [departments, teams, people]);
 
   const draftCapacitySplit = useMemo(() => {
     let internalPt = 0;
@@ -213,6 +246,61 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
     }
   };
 
+  const handleAddDepartment = () => {
+    const trimmed = newDeptName.trim();
+    if (!trimmed) return;
+    if (
+      draftDepartments.some((d) => d.name.toLowerCase() === trimmed.toLowerCase())
+    ) {
+      setValidationError(`Die Abteilung „${trimmed}“ existiert bereits.`);
+      return;
+    }
+    const baseId = `dept-${trimmed
+      .toLowerCase()
+      .replace(/ä/g, 'ae')
+      .replace(/ö/g, 'oe')
+      .replace(/ü/g, 'ue')
+      .replace(/ß/g, 'ss')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 24)}`;
+    const used = new Set(draftDepartments.map((d) => d.id));
+    let id = baseId || 'dept';
+    let idx = 2;
+    while (used.has(id)) {
+      id = `${baseId}-${idx}`;
+      idx += 1;
+    }
+    setValidationError(null);
+    setIsDirty(true);
+    setDraftDepartments((prev) => [
+      ...prev,
+      { id, name: trimmed, color: newDeptColor }
+    ]);
+    setNewDeptName('');
+    setNewDeptColor(DEPT_COLORS[(draftDepartments.length + 1) % DEPT_COLORS.length]);
+  };
+
+  const handleUpdateDepartment = (id: string, patch: Partial<Department>) => {
+    setValidationError(null);
+    setIsDirty(true);
+    setDraftDepartments((prev) =>
+      prev.map((d) => (d.id === id ? { ...d, ...patch } : d))
+    );
+  };
+
+  const handleDeleteDepartment = (id: string) => {
+    setValidationError(null);
+    setIsDirty(true);
+    setDraftDepartments((prev) => prev.filter((d) => d.id !== id));
+    setDraftTeams((prev) =>
+      prev.map((t) => (t.departmentId === id ? { ...t, departmentId: null } : t))
+    );
+    setDraftPeople((prev) =>
+      prev.map((p) => (p.departmentId === id ? { ...p, departmentId: null } : p))
+    );
+  };
+
   const handleAddTeam = () => {
     const trimmed = newTeamName.trim();
     if (!trimmed) return;
@@ -231,6 +319,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
         keyId,
         originalTeamName: null,
         teamName: trimmed,
+        departmentId: newTeamDepartmentId || null,
         grossCapacityPerMonth: 60,
         runPct: 40
       }
@@ -304,6 +393,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
           keyId: `team-auto-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           originalTeamName: null,
           teamName,
+          departmentId: draftDepartments[0]?.id || null,
           grossCapacityPerMonth: newPersonGross,
           runPct: 40
         }
@@ -323,20 +413,36 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   };
 
   const buildSyncedDraft = () => {
+    const syncedDepts: Department[] = draftDepartments.map((d) => ({
+      id: d.id,
+      name: d.name.trim() || 'Abteilung',
+      color: d.color
+    }));
+    const validDeptIds = new Set(syncedDepts.map((d) => d.id));
+
     const syncedPeople: PersonCapacity[] = draftPeople.map((p) => ({
       ...p,
       name: p.name.trim() || 'Unbenannt',
-      teamName: p.teamName.trim() || 'Allgemein'
+      teamName: p.teamName.trim() || 'Allgemein',
+      departmentId:
+        p.departmentId && validDeptIds.has(p.departmentId)
+          ? p.departmentId
+          : null
     }));
 
     const teamNamesSet = new Set<string>();
     const syncedTeams: TeamCapacity[] = draftTeams.map((team) => {
       const trimmedName = team.teamName.trim();
       teamNamesSet.add(trimmedName);
+      const deptId =
+        team.departmentId && validDeptIds.has(team.departmentId)
+          ? team.departmentId
+          : null;
       const members = syncedPeople.filter((p) => p.teamName === trimmedName);
       if (members.length === 0) {
         return {
           teamName: trimmedName,
+          departmentId: deptId,
           grossCapacityPerMonth: team.grossCapacityPerMonth,
           runPct: team.runPct
         };
@@ -346,6 +452,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
       );
       return {
         teamName: trimmedName,
+        departmentId: deptId,
         grossCapacityPerMonth: grossSum,
         runPct: team.runPct
       };
@@ -356,16 +463,34 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
         teamNamesSet.add(p.teamName);
         syncedTeams.push({
           teamName: p.teamName,
+          departmentId: null,
           grossCapacityPerMonth: p.grossCapacityPerMonth,
           runPct: p.runPct
         });
       }
     });
 
-    return { syncedTeams, syncedPeople };
+    return { syncedDepts, syncedTeams, syncedPeople };
   };
 
   const handleSaveAll = () => {
+    const seenDeptNames = new Set<string>();
+    for (const d of draftDepartments) {
+      const trimmed = d.name.trim();
+      if (!trimmed) {
+        setValidationError('Abteilungsnamen dürfen nicht leer sein.');
+        setActiveTab('departments');
+        return;
+      }
+      const low = trimmed.toLowerCase();
+      if (seenDeptNames.has(low)) {
+        setValidationError(`Doppelter Abteilungsname: „${trimmed}“`);
+        setActiveTab('departments');
+        return;
+      }
+      seenDeptNames.add(low);
+    }
+
     const seenNames = new Set<string>();
     const teamRenames: Record<string, string> = {};
 
@@ -388,14 +513,14 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
       }
     }
 
-    const { syncedTeams, syncedPeople } = buildSyncedDraft();
+    const { syncedDepts, syncedTeams, syncedPeople } = buildSyncedDraft();
     setIsDirty(false);
-    onSave(syncedTeams, syncedPeople, teamRenames);
+    onSave(syncedDepts, syncedTeams, syncedPeople, teamRenames);
   };
 
   const handleExportClick = () => {
-    const { syncedTeams, syncedPeople } = buildSyncedDraft();
-    onExportCapacities(syncedTeams, syncedPeople);
+    const { syncedDepts, syncedTeams, syncedPeople } = buildSyncedDraft();
+    onExportCapacities(syncedDepts, syncedTeams, syncedPeople);
   };
 
   const handleImportFileChange = async (file: File) => {
@@ -416,6 +541,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   const handleConfirmImport = () => {
     if (!pendingImport) return;
     onImportCapacities(
+      pendingImport.data.departments,
       pendingImport.data.teamCapacities,
       pendingImport.data.people,
       importMode,
@@ -472,15 +598,15 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
           <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
             <button
               type="button"
-              onClick={() => setActiveTab('people')}
+              onClick={() => setActiveTab('departments')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition-all ${
-                activeTab === 'people'
+                activeTab === 'departments'
                   ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <Users className="w-3.5 h-3.5" />
-              Personen ({draftPeople.length})
+              <Building2 className="w-3.5 h-3.5" />
+              Abteilungen ({draftDepartments.length})
             </button>
             <button
               type="button"
@@ -493,6 +619,18 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
             >
               <Sliders className="w-3.5 h-3.5" />
               Teams ({draftTeams.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('people')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition-all ${
+                activeTab === 'people'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              Personen ({draftPeople.length})
             </button>
           </div>
 
@@ -624,7 +762,142 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
           </div>
         )}
 
-        {activeTab === 'people' ? (
+        {activeTab === 'departments' ? (
+          <>
+            <div className="overflow-x-auto border border-slate-200 rounded-xl">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    <th className="py-2.5 px-4 min-w-[240px]">Abteilung</th>
+                    <th className="py-2.5 px-3 w-28">Farbe</th>
+                    <th className="py-2.5 px-3 w-28 text-right">Teams</th>
+                    <th className="py-2.5 px-3 w-28 text-right">Personen</th>
+                    <th className="py-2.5 px-4 w-40 text-right">
+                      Project (PT/Mon.)
+                    </th>
+                    <th className="py-2.5 px-3 w-12"></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {draftDepartments.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="py-8 text-center text-slate-500 text-xs"
+                      >
+                        Noch keine Abteilungen angelegt. Ergänzen Sie unten eine Abteilung.
+                      </td>
+                    </tr>
+                  ) : (
+                    draftDepartments.map((dept) => {
+                      const teamsInDept = draftTeams.filter(
+                        (t) => t.departmentId === dept.id
+                      ).length;
+                      const peopleInDept = draftPeople.filter(
+                        (p) =>
+                          getEffectivePersonDepartmentId(p, draftTeams) ===
+                          dept.id
+                      ).length;
+                      const netPt = getDepartmentNetCapacity(
+                        dept.id,
+                        draftTeams,
+                        draftPeople
+                      );
+                      const isLocked = teamsInDept > 0 || peopleInDept > 0;
+                      return (
+                        <tr key={dept.id} className="hover:bg-slate-50/60">
+                          <td className="py-3 px-4">
+                            <input
+                              type="text"
+                              value={dept.name}
+                              onChange={(e) =>
+                                handleUpdateDepartment(dept.id, {
+                                  name: e.target.value
+                                })
+                              }
+                              className="w-full max-w-[260px] px-2.5 py-1 rounded-lg border border-slate-300 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-500"
+                            />
+                          </td>
+                          <td className="py-3 px-3">
+                            <input
+                              type="color"
+                              value={dept.color}
+                              onChange={(e) =>
+                                handleUpdateDepartment(dept.id, {
+                                  color: e.target.value
+                                })
+                              }
+                              className="w-9 h-7 rounded border border-slate-300 cursor-pointer bg-white p-0.5"
+                              title="Abteilungsfarbe wählen"
+                            />
+                          </td>
+                          <td className="py-3 px-3 text-right tabular-nums text-slate-700 font-medium">
+                            {teamsInDept}
+                          </td>
+                          <td className="py-3 px-3 text-right tabular-nums text-slate-700 font-medium">
+                            {peopleInDept}
+                          </td>
+                          <td className="py-3 px-4 text-right tabular-nums">
+                            <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-violet-50 text-violet-700 font-bold text-xs">
+                              {netPt} PT
+                            </span>
+                          </td>
+                          <td className="py-3 px-3 text-right">
+                            <button
+                              type="button"
+                              disabled={isLocked}
+                              onClick={() => handleDeleteDepartment(dept.id)}
+                              className={`p-1.5 rounded-lg ${
+                                isLocked
+                                  ? 'text-slate-300 cursor-not-allowed'
+                                  : 'text-slate-400 hover:text-red-600 hover:bg-red-50'
+                              }`}
+                              title={
+                                isLocked
+                                  ? 'Abteilung enthält noch Teams oder Personen'
+                                  : 'Abteilung entfernen'
+                              }
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-2">
+              <input
+                type="color"
+                value={newDeptColor}
+                onChange={(e) => setNewDeptColor(e.target.value)}
+                className="w-9 h-8 rounded-lg border border-slate-300 cursor-pointer bg-white p-0.5"
+                title="Farbe für neue Abteilung"
+              />
+              <input
+                type="text"
+                value={newDeptName}
+                onChange={(e) => setNewDeptName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleAddDepartment();
+                }}
+                placeholder="Neue Abteilung hinzufügen (z.B. Security & Risk)..."
+                className="flex-1 min-w-[240px] px-3 py-2 rounded-lg border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
+              />
+              <button
+                type="button"
+                onClick={handleAddDepartment}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Abteilung ergänzen
+              </button>
+            </div>
+          </>
+        ) : activeTab === 'people' ? (
           <>
             <div className="overflow-x-auto border border-slate-200 rounded-xl">
               <table className="w-full text-left border-collapse text-xs">
@@ -740,21 +1013,50 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                             })()}
                           </td>
                           <td className="py-2.5 px-3">
-                            <select
-                              value={person.teamName}
-                              onChange={(e) =>
-                                updatePerson(person.id, {
-                                  teamName: e.target.value
-                                })
-                              }
-                              className="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
-                            >
-                              {availableTeamNames.map((tName) => (
-                                <option key={tName} value={tName}>
-                                  {tName}
+                            <div className="space-y-1">
+                              <select
+                                value={person.teamName}
+                                onChange={(e) =>
+                                  updatePerson(person.id, {
+                                    teamName: e.target.value
+                                  })
+                                }
+                                className="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
+                              >
+                                {availableTeamNames.map((tName) => (
+                                  <option key={tName} value={tName}>
+                                    {tName}
+                                  </option>
+                                ))}
+                              </select>
+                              <select
+                                value={person.departmentId || ''}
+                                onChange={(e) =>
+                                  updatePerson(person.id, {
+                                    departmentId: e.target.value || null
+                                  })
+                                }
+                                className="w-full px-2 py-1 rounded border border-slate-200 bg-slate-50 text-[10px] text-slate-600"
+                                title="Optionale direkte Abteilungszuordnung (überschreibt die Abteilung des Teams)"
+                              >
+                                <option value="">
+                                  Abt.: wie Team (
+                                  {draftDepartments.find(
+                                    (d) =>
+                                      d.id ===
+                                      draftTeams.find(
+                                        (t) => t.teamName === person.teamName
+                                      )?.departmentId
+                                  )?.name || 'keine'}
+                                  )
                                 </option>
-                              ))}
-                            </select>
+                                {draftDepartments.map((d) => (
+                                  <option key={d.id} value={d.id}>
+                                    Abt.-Override: {d.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
                           </td>
                           <td className="py-2.5 px-3">
                             <input
@@ -979,9 +1281,10 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                    <th className="py-2.5 px-4 min-w-[230px]">
+                    <th className="py-2.5 px-4 min-w-[210px]">
                       Team / Engpass-Rolle
                     </th>
+                    <th className="py-2.5 px-3 min-w-[165px]">Abteilung</th>
                     <th className="py-2.5 px-3 w-32">Brutto (PT/Mon.)</th>
                     <th className="py-2.5 px-3 w-28">Run %</th>
                     <th className="py-2.5 px-3 w-28">Project %</th>
@@ -1075,6 +1378,24 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                               title={`Run: ${totalDedPct} %`}
                             />
                           </div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <select
+                            value={team.departmentId || ''}
+                            onChange={(e) =>
+                              updateTeam(team.keyId, {
+                                departmentId: e.target.value || null
+                              })
+                            }
+                            className="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
+                          >
+                            <option value="">— Ohne Abteilung —</option>
+                            {draftDepartments.map((d) => (
+                              <option key={d.id} value={d.id}>
+                                {d.name}
+                              </option>
+                            ))}
+                          </select>
                         </td>
                         <td className="py-3 px-3">
                           <input
@@ -1199,8 +1520,20 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                   if (e.key === 'Enter') handleAddTeam();
                 }}
                 placeholder="Neues Team oder Engpass-Rolle hinzufügen (z.B. Mobile Apps)..."
-                className="flex-1 min-w-[240px] px-3 py-2 rounded-lg border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
+                className="flex-1 min-w-[220px] px-3 py-2 rounded-lg border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
               />
+              <select
+                value={newTeamDepartmentId}
+                onChange={(e) => setNewTeamDepartmentId(e.target.value)}
+                className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
+              >
+                <option value="">Ohne Abteilung</option>
+                {draftDepartments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
               <button
                 type="button"
                 onClick={handleAddTeam}

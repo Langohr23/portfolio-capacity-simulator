@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import {
   ColumnMapping,
+  Department,
   EffortUnit,
   MappingFieldKey,
   MultiTeamStrategy,
@@ -31,11 +32,13 @@ interface CsvImportModalProps {
   isOpen: boolean;
   initialFile: File | null;
   isDemo: boolean;
+  existingDepartments: Department[];
   existingTeamCapacities: TeamCapacity[];
   existingPeople: PersonCapacity[];
   onClose: () => void;
   onImportComplete: (result: {
     projects: Project[];
+    departments: Department[];
     teams: TeamCapacity[];
     people: PersonCapacity[];
     fileName: string;
@@ -69,6 +72,11 @@ const TARGET_FIELDS: Array<{
     key: 'layer',
     label: 'Layer',
     hint: 'Compliance, Grow, Transform, TechDebt'
+  },
+  {
+    key: 'department',
+    label: 'Abteilung (optional)',
+    hint: 'z.B. Portfolio & PM, Applications, Netzwerk'
   },
   {
     key: 'team',
@@ -159,6 +167,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   isOpen,
   initialFile,
   isDemo,
+  existingDepartments,
   existingTeamCapacities,
   existingPeople,
   onClose,
@@ -177,6 +186,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     issueType: null,
     status: null,
     layer: null,
+    department: null,
     team: null,
     assignee: null,
     projectLead: null,
@@ -345,7 +355,8 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
         keepUnreferencedExisting: !isDemo && keepUnreferencedExisting
       },
       effectiveExistingTeams,
-      effectiveExistingPeople
+      effectiveExistingPeople,
+      existingDepartments
     );
     const scheduled = res.projects.filter(
       (p) => p.startDate && p.endDate
@@ -395,7 +406,8 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
         keepUnreferencedExisting: !isDemo && keepUnreferencedExisting
       },
       effectiveExistingTeams,
-      effectiveExistingPeople
+      effectiveExistingPeople,
+      existingDepartments
     );
     if (res.projects.length === 0) {
       setErrorMsg(
@@ -405,6 +417,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     }
     onImportComplete({
       projects: res.projects,
+      departments: res.departments,
       teams: res.teams,
       people: res.people,
       fileName: fileName || 'Jira-Import.csv'

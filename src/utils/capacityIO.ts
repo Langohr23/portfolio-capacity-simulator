@@ -1,4 +1,6 @@
 import {
+  DEFAULT_DEPARTMENTS,
+  Department,
   PersonCapacity,
   ResourceType,
   TeamCapacity
@@ -15,8 +17,9 @@ export type CapacityImportMode = 'merge' | 'replace';
 
 export interface CapacityPresetSnapshot {
   format: typeof CAPACITY_FORMAT;
-  version: 2;
+  version: 3;
   exportedAt: string;
+  departments: Department[];
   teamCapacities: TeamCapacity[];
   people: PersonCapacity[];
 }
@@ -24,6 +27,7 @@ export interface CapacityPresetSnapshot {
 export interface ParsedCapacitiesData {
   sourceKind: 'capacities' | 'scenario';
   exportedAt: string;
+  departments: Department[];
   teamCapacities: TeamCapacity[];
   people: PersonCapacity[];
 }
@@ -33,6 +37,7 @@ export type CapacitiesParseResult =
   | { ok: false; error: string };
 
 export interface MergeCapacitiesResult {
+  departments: Department[];
   teams: TeamCapacity[];
   people: PersonCapacity[];
   updatedPeopleCount: number;
@@ -92,15 +97,22 @@ function makeUniqueId(
 }
 
 export function exportCapacitiesJson(
+  departments: Department[],
   teamCapacities: TeamCapacity[],
   people: PersonCapacity[]
 ): string {
   const snapshot: CapacityPresetSnapshot = {
     format: CAPACITY_FORMAT,
-    version: 2,
+    version: 3,
     exportedAt: new Date().toISOString(),
+    departments: departments.map((d) => ({
+      id: d.id,
+      name: d.name,
+      color: d.color
+    })),
     teamCapacities: teamCapacities.map((t) => ({
       teamName: t.teamName,
+      departmentId: t.departmentId ?? null,
       grossCapacityPerMonth: t.grossCapacityPerMonth,
       runPct: t.runPct
     })),
@@ -108,6 +120,7 @@ export function exportCapacitiesJson(
       id: p.id,
       name: p.name,
       teamName: p.teamName,
+      departmentId: p.departmentId ?? null,
       skills: [...p.skills],
       grossCapacityPerMonth: p.grossCapacityPerMonth,
       runPct: p.runPct,
@@ -174,6 +187,34 @@ export function parseCapacitiesJson(rawText: string): CapacitiesParseResult {
     };
   }
 
+  // Normalize departments
+  const normalizedDepartments: Department[] = [];
+  const deptIds = new Set<string>();
+  const rawDepartments = Array.isArray(parsed.departments)
+    ? parsed.departments
+    : DEFAULT_DEPARTMENTS;
+
+  for (let i = 0; i < rawDepartments.length; i += 1) {
+    const rawDept = rawDepartments[i];
+    if (!isRecord(rawDept)) {
+      return {
+        ok: false,
+        error: 'Mindestens eine Abteilung in der JSON-Datei ist ungültig.'
+      };
+    }
+    const name = asNonEmptyString(rawDept.name);
+    if (!name) {
+      return {
+        ok: false,
+        error: 'Mindestens eine Abteilung in der JSON-Datei hat keinen Namen.'
+      };
+    }
+    const rawId = asNonEmptyString(rawDept.id) ?? '';
+    const id = makeUniqueId(rawId, name, deptIds, i + 1);
+    const color = asNonEmptyString(rawDept.color) ?? '#64748b';
+    normalizedDepartments.push({ id, name, color });
+  }
+
   // Normalize teams (case-insensitive deduplication)
   const teamsByLower = new Map<string, TeamCapacity>();
   for (let i = 0; i < parsed.teamCapacities.length; i += 1) {
@@ -203,9 +244,12 @@ export function parseCapacitiesJson(rawText: string): CapacitiesParseResult {
         : typeof rawTeam.projectPct === 'number' && isFinite(rawTeam.projectPct)
         ? Math.max(0, 100 - clampPct(rawTeam.projectPct))
         : 40;
+    const rawDeptId = asNonEmptyString(rawTeam.departmentId);
+    const departmentId = rawDeptId && deptIds.has(rawDeptId) ? rawDeptId : null;
 
     teamsByLower.set(teamName.toLowerCase(), {
       teamName,
+      departmentId,
       grossCapacityPerMonth: gross,
       runPct
     });
@@ -272,10 +316,14 @@ export function parseCapacitiesJson(rawText: string): CapacitiesParseResult {
         ? parseFlexibleDate(rawPerson.contractEndDate)
         : null;
 
+    const rawDeptId = asNonEmptyString(rawPerson.departmentId);
+    const departmentId = rawDeptId && deptIds.has(rawDeptId) ? rawDeptId : null;
+
     normalizedPeople.push({
       id,
       name,
       teamName,
+      departmentId,
       skills,
       grossCapacityPerMonth: gross,
       runPct,
@@ -287,6 +335,7 @@ export function parseCapacitiesJson(rawText: string): CapacitiesParseResult {
     if (!teamsByLower.has(teamName.toLowerCase())) {
       teamsByLower.set(teamName.toLowerCase(), {
         teamName,
+        departmentId: null,
         grossCapacityPerMonth: gross,
         runPct
       });
@@ -309,6 +358,7 @@ export function parseCapacitiesJson(rawText: string): CapacitiesParseResult {
     data: {
       sourceKind,
       exportedAt,
+      departments: normalizedDepartments,
       teamCapacities: normalizedTeams,
       people: normalizedPeople
     }
@@ -338,19 +388,23 @@ export function readCapacitiesFile(file: File): Promise<CapacitiesParseResult> {
  * so active project assignments stay intact.
  */
 export function mergeImportedCapacities(params: {
+  currentDepartments: Department[];
   currentTeams: TeamCapacity[];
   currentPeople: PersonCapacity[];
   assignedPersonIds: string[];
   referencedTeamNames: string[];
+  importedDepartments: Department[];
   importedTeams: TeamCapacity[];
   importedPeople: PersonCapacity[];
   mode: CapacityImportMode;
 }): MergeCapacitiesResult {
   const {
+    currentDepartments,
     currentTeams,
     currentPeople,
     assignedPersonIds,
     referencedTeamNames,
+    importedDepartments,
     importedTeams,
     importedPeople,
     mode
@@ -360,6 +414,54 @@ export function mergeImportedCapacities(params: {
   const referencedTeamLower = new Set(
     referencedTeamNames.map((t) => t.toLowerCase())
   );
+
+  // Merge departments (matching by id or case-insensitive name, preserving existing ID)
+  const currDeptById = new Map<string, Department>();
+  const currDeptByNameLower = new Map<string, Department>();
+  currentDepartments.forEach((d) => {
+    currDeptById.set(d.id, d);
+    currDeptByNameLower.set(d.name.toLowerCase(), d);
+  });
+
+  const usedDeptIds = new Set<string>(currentDepartments.map((d) => d.id));
+  const resultDeptsById = new Map<string, Department>();
+  const impDeptIdToFinalId = new Map<string, string>();
+  const matchedCurrDeptIds = new Set<string>();
+
+  importedDepartments.forEach((imp, idx) => {
+    const existing =
+      currDeptById.get(imp.id) ?? currDeptByNameLower.get(imp.name.toLowerCase());
+    if (existing && !matchedCurrDeptIds.has(existing.id)) {
+      matchedCurrDeptIds.add(existing.id);
+      impDeptIdToFinalId.set(imp.id, existing.id);
+      resultDeptsById.set(existing.id, {
+        id: existing.id,
+        name: imp.name,
+        color: imp.color
+      });
+    } else {
+      const newId = makeUniqueId(imp.id, imp.name, usedDeptIds, idx + 1);
+      impDeptIdToFinalId.set(imp.id, newId);
+      resultDeptsById.set(newId, {
+        id: newId,
+        name: imp.name,
+        color: imp.color
+      });
+    }
+  });
+
+  const remapDeptId = (id: string | null | undefined): string | null => {
+    if (!id) return null;
+    return impDeptIdToFinalId.get(id) ?? (resultDeptsById.has(id) ? id : null);
+  };
+
+  if (mode === 'merge') {
+    currentDepartments.forEach((d) => {
+      if (!resultDeptsById.has(d.id)) {
+        resultDeptsById.set(d.id, { ...d });
+      }
+    });
+  }
 
   // Index current people by id and lowercase name
   const currentById = new Map<string, PersonCapacity>();
@@ -387,6 +489,7 @@ export function mergeImportedCapacities(params: {
         id: existingMatch.id, // Preserve existing ID so project assignments stay linked
         name: imp.name,
         teamName: imp.teamName,
+        departmentId: remapDeptId(imp.departmentId),
         skills: [...imp.skills],
         grossCapacityPerMonth: imp.grossCapacityPerMonth,
         runPct: imp.runPct,
@@ -401,6 +504,7 @@ export function mergeImportedCapacities(params: {
         id: newId,
         name: imp.name,
         teamName: imp.teamName,
+        departmentId: remapDeptId(imp.departmentId),
         skills: [...imp.skills],
         grossCapacityPerMonth: imp.grossCapacityPerMonth,
         runPct: imp.runPct,
@@ -439,7 +543,10 @@ export function mergeImportedCapacities(params: {
     } else {
       addedTeamsCount += 1;
     }
-    resultTeamsLower.set(low, { ...imp });
+    resultTeamsLower.set(low, {
+      ...imp,
+      departmentId: remapDeptId(imp.departmentId)
+    });
   });
 
   const finalPeople = Array.from(resultPeopleById.values());
@@ -469,6 +576,7 @@ export function mergeImportedCapacities(params: {
     if (!resultTeamsLower.has(low)) {
       resultTeamsLower.set(low, {
         teamName: p.teamName,
+        departmentId: null,
         grossCapacityPerMonth: p.grossCapacityPerMonth,
         runPct: p.runPct
       });
@@ -491,7 +599,24 @@ export function mergeImportedCapacities(params: {
     }
   );
 
+  // Ensure any department referenced by kept teams/people exists in replace mode
+  if (mode === 'replace') {
+    resultTeamsLower.forEach((team) => {
+      if (team.departmentId && !resultDeptsById.has(team.departmentId)) {
+        const orig = currDeptById.get(team.departmentId);
+        if (orig) resultDeptsById.set(orig.id, { ...orig });
+      }
+    });
+    finalPeople.forEach((p) => {
+      if (p.departmentId && !resultDeptsById.has(p.departmentId)) {
+        const orig = currDeptById.get(p.departmentId);
+        if (orig) resultDeptsById.set(orig.id, { ...orig });
+      }
+    });
+  }
+
   return {
+    departments: Array.from(resultDeptsById.values()),
     teams: finalTeams.sort((a, b) =>
       a.teamName.localeCompare(b.teamName, 'de')
     ),

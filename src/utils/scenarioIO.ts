@@ -1,4 +1,6 @@
 import {
+  DEFAULT_DEPARTMENTS,
+  Department,
   PORTFOLIO_LAYERS,
   PersonCapacity,
   PortfolioLayer,
@@ -33,8 +35,10 @@ export function exportScenarioJson(params: {
   isDemo: boolean;
   horizonMonths: 12 | 15 | 18;
   projects: Project[];
+  departments: Department[];
   teamCapacities: TeamCapacity[];
   people: PersonCapacity[];
+  selectedDepartmentId?: string;
   selectedTeam: string;
   selectedPersonId: string;
   selectedResourceType?: ResourceTypeFilter;
@@ -45,11 +49,12 @@ export function exportScenarioJson(params: {
 }): string {
   const snapshot: ScenarioSnapshot = {
     format: SCENARIO_FORMAT,
-    version: 2,
+    version: 3,
     exportedAt: new Date().toISOString(),
     datasetName: params.datasetName,
     isDemo: params.isDemo,
     horizonMonths: params.horizonMonths,
+    selectedDepartmentId: params.selectedDepartmentId ?? 'ALL',
     selectedTeam: params.selectedTeam,
     selectedPersonId: params.selectedPersonId,
     selectedResourceType: params.selectedResourceType ?? 'ALL',
@@ -58,6 +63,7 @@ export function exportScenarioJson(params: {
     jiraBaseUrl: params.jiraBaseUrl ?? '',
     appliedChangeIds: params.appliedChangeIds ?? [],
     projects: params.projects,
+    departments: params.departments,
     teamCapacities: params.teamCapacities,
     people: params.people
   };
@@ -178,6 +184,23 @@ export function parseScenarioJson(
     };
   }
 
+  const normalizedDepartments: Department[] = [];
+  const knownDepartmentIds = new Set<string>();
+  const rawDepartments = Array.isArray(parsed.departments)
+    ? parsed.departments
+    : DEFAULT_DEPARTMENTS;
+  for (let i = 0; i < rawDepartments.length; i += 1) {
+    const rawDept = rawDepartments[i];
+    if (!isRecord(rawDept)) continue;
+    const name = asOptionalNonEmptyString(rawDept.name);
+    const id = asOptionalNonEmptyString(rawDept.id) ?? `dept-${i + 1}`;
+    const color = asOptionalNonEmptyString(rawDept.color) ?? '#64748b';
+    if (name && !knownDepartmentIds.has(id)) {
+      knownDepartmentIds.add(id);
+      normalizedDepartments.push({ id, name, color });
+    }
+  }
+
   const normalizedPeople: PersonCapacity[] = [];
   const knownPersonIds = new Set<string>();
   if (Array.isArray(parsed.people)) {
@@ -225,10 +248,14 @@ export function parseScenarioJson(
           typeof rawPerson.contractEndDate === 'string'
             ? parseFlexibleDate(rawPerson.contractEndDate)
             : null;
+        const rawDeptId = asOptionalNonEmptyString(rawPerson.departmentId);
+        const departmentId =
+          rawDeptId && knownDepartmentIds.has(rawDeptId) ? rawDeptId : null;
         normalizedPeople.push({
           id,
           name,
           teamName,
+          departmentId,
           skills: asTrimmedStringArray(rawPerson.skills),
           grossCapacityPerMonth: gross,
           runPct,
@@ -396,8 +423,12 @@ export function parseScenarioJson(
 
     if (!knownTeamNames.has(teamName)) {
       knownTeamNames.add(teamName);
+      const rawDeptId = asOptionalNonEmptyString(rawTeam.departmentId);
+      const departmentId =
+        rawDeptId && knownDepartmentIds.has(rawDeptId) ? rawDeptId : null;
       normalizedTeams.push({
         teamName,
+        departmentId,
         grossCapacityPerMonth: gross,
         runPct: clampPct(runPct)
       });
@@ -413,6 +444,7 @@ export function parseScenarioJson(
         knownTeamNames.add(tName);
         normalizedTeams.push({
           teamName: tName,
+          departmentId: null,
           grossCapacityPerMonth: 100,
           runPct: 40
         });
@@ -426,6 +458,7 @@ export function parseScenarioJson(
       knownTeamNames.add(tName);
       normalizedTeams.push({
         teamName: tName,
+        departmentId: null,
         grossCapacityPerMonth: 60,
         runPct: 40
       });
@@ -444,6 +477,13 @@ export function parseScenarioJson(
     (fallbackDatasetName || 'Geladenes Szenario');
 
   const isDemo = Boolean(parsed.isDemo);
+
+  const rawSelectedDept = parsed.selectedDepartmentId;
+  const selectedDepartmentId =
+    typeof rawSelectedDept === 'string' &&
+    (rawSelectedDept === 'ALL' || knownDepartmentIds.has(rawSelectedDept))
+      ? rawSelectedDept
+      : 'ALL';
 
   const rawSelectedTeam = parsed.selectedTeam;
   const selectedTeam =
@@ -495,11 +535,12 @@ export function parseScenarioJson(
     ok: true,
     data: {
       format: SCENARIO_FORMAT,
-      version: 2,
+      version: 3,
       exportedAt,
       datasetName,
       isDemo,
       horizonMonths,
+      selectedDepartmentId,
       selectedTeam,
       selectedPersonId,
       selectedResourceType,
@@ -508,6 +549,7 @@ export function parseScenarioJson(
       jiraBaseUrl,
       appliedChangeIds,
       projects: normalizedProjects,
+      departments: normalizedDepartments,
       teamCapacities: normalizedTeams,
       people: normalizedPeople
     }

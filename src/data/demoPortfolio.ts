@@ -1,4 +1,6 @@
 import {
+  DEFAULT_DEPARTMENTS,
+  Department,
   PersonCapacity,
   Project,
   ProjectAssignment,
@@ -11,24 +13,32 @@ import {
   toIsoDate
 } from '../utils/dateUtils';
 
+export const DEMO_DEPARTMENTS: Department[] = DEFAULT_DEPARTMENTS.map((d) => ({
+  ...d
+}));
+
 export const DEMO_TEAMS: TeamCapacity[] = [
   {
     teamName: 'Security Engineering',
+    departmentId: 'dept-portfolio-pm',
     grossCapacityPerMonth: 58,
     runPct: 40
   },
   {
     teamName: 'Cloud & Platform',
+    departmentId: 'dept-netzwerk',
     grossCapacityPerMonth: 58,
     runPct: 40
   },
   {
     teamName: 'Core ERP & Integration',
+    departmentId: 'dept-applications',
     grossCapacityPerMonth: 40,
     runPct: 40
   },
   {
     teamName: 'Data & AI Engineering',
+    departmentId: 'dept-service-lizenzen',
     grossCapacityPerMonth: 38,
     runPct: 40
   }
@@ -160,6 +170,7 @@ function monthRange(
  */
 export function createDemoPortfolio(): {
   projects: Project[];
+  departments: Department[];
   teams: TeamCapacity[];
   people: PersonCapacity[];
 } {
@@ -485,6 +496,7 @@ export function createDemoPortfolio(): {
 
   return {
     projects,
+    departments: DEMO_DEPARTMENTS.map((d) => ({ ...d })),
     teams: DEMO_TEAMS.map((t) => ({ ...t })),
     people: DEMO_PEOPLE.map((p) => ({ ...p, skills: [...p.skills] }))
   };

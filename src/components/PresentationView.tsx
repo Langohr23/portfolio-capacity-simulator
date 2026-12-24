@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Building2,
   ChevronLeft,
   ChevronRight,
   Layers,
@@ -15,6 +16,7 @@ import {
   Users
 } from 'lucide-react';
 import {
+  Department,
   DependencyConflict,
   LAYER_CONFIG,
   MonthBucket,
@@ -23,23 +25,27 @@ import {
   PersonCapacity,
   PortfolioKpis,
   Project,
-  ScenarioView
+  ScenarioView,
+  TeamCapacity
 } from '../types/portfolio';
 import {
   getEffectiveTeams,
   getProjectDatesForMode,
   getProjectLeadIdForMode,
+  getTeamDepartmentId,
   round1
 } from '../utils/capacityEngine';
 import { formatDateDE, isoToUtcMs } from '../utils/dateUtils';
 import { CapacityChart } from './CapacityChart';
 import { KpiCards } from './KpiCards';
 
-type GanttGrouping = 'layer' | 'team' | 'priority';
+type GanttGrouping = 'layer' | 'department' | 'team' | 'priority';
 
 interface PresentationViewProps {
   projects: Project[];
   unscheduledCount: number;
+  departments: Department[];
+  teamCapacities: TeamCapacity[];
   people: PersonCapacity[];
   months: MonthBucket[];
   chartSeries: MonthlyCapacityPoint[];
@@ -68,6 +74,8 @@ interface GanttGroup {
 export const PresentationView: React.FC<PresentationViewProps> = ({
   projects,
   unscheduledCount,
+  departments,
+  teamCapacities,
   people,
   months,
   chartSeries,
@@ -154,6 +162,41 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
           totalEffort: round1(items.reduce((s, p) => s + p.effortDays, 0))
         };
       }).filter((g) => g.projects.length > 0);
+    }
+
+    if (grouping === 'department') {
+      const deptById = new Map<string, Department>();
+      departments.forEach((d) => deptById.set(d.id, d));
+      const map = new Map<string, Project[]>();
+
+      visibleProjects.forEach((p) => {
+        const primaryTeam = getEffectiveTeams(p)[0] || 'Allgemein';
+        const deptId =
+          getTeamDepartmentId(primaryTeam, teamCapacities) || '__NONE__';
+        const arr = map.get(deptId) || [];
+        arr.push(p);
+        map.set(deptId, arr);
+      });
+
+      return Array.from(map.entries())
+        .sort(([a], [b]) => {
+          if (a === '__NONE__') return 1;
+          if (b === '__NONE__') return -1;
+          const na = deptById.get(a)?.name || a;
+          const nb = deptById.get(b)?.name || b;
+          return na.localeCompare(nb, 'de');
+        })
+        .map(([deptId, items]) => {
+          const dept = deptById.get(deptId);
+          const sorted = [...items].sort(sortByStartThenScore);
+          return {
+            id: deptId,
+            label: dept ? dept.name : 'Ohne Abteilung',
+            color: dept?.color || '#64748b',
+            projects: sorted,
+            totalEffort: round1(sorted.reduce((s, p) => s + p.effortDays, 0))
+          };
+        });
     }
 
     // grouping === 'team'
@@ -304,6 +347,18 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
             >
               <Layers className="w-3 h-3" />
               Layer
+            </button>
+            <button
+              type="button"
+              onClick={() => setGrouping('department')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-all ${
+                grouping === 'department'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Building2 className="w-3 h-3" />
+              Abteilung
             </button>
             <button
               type="button"

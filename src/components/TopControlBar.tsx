@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import {
   BarChart3,
+  Building2,
   Download,
   FolderOpen,
   Layers,
@@ -15,15 +16,19 @@ import {
 } from 'lucide-react';
 import {
   AppView,
+  Department,
   PORTFOLIO_LAYERS,
   PersonCapacity,
   PortfolioLayer,
   ResourceTypeFilter,
   ScenarioView,
   TeamCapacity,
+  UNASSIGNED_DEPARTMENT_ID,
   getPersonResourceType
 } from '../types/portfolio';
 import {
+  getDepartmentNetCapacity,
+  getEffectivePersonDepartmentId,
   getEffectiveTeamNetCapacity,
   getPersonNetCapacity
 } from '../utils/capacityEngine';
@@ -33,8 +38,11 @@ interface TopControlBarProps {
   onChangeView: (view: AppView) => void;
   datasetName: string;
   isDemo: boolean;
+  departments: Department[];
   teamCapacities: TeamCapacity[];
   people: PersonCapacity[];
+  selectedDepartmentId: string;
+  onSelectDepartment: (departmentId: string) => void;
   selectedTeam: string;
   onSelectTeam: (team: string) => void;
   selectedPersonId: string;
@@ -63,8 +71,11 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
   onChangeView,
   datasetName,
   isDemo,
+  departments,
   teamCapacities,
   people,
+  selectedDepartmentId,
+  onSelectDepartment,
   selectedTeam,
   onSelectTeam,
   selectedPersonId,
@@ -88,7 +99,28 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
   onLoadDemo
 }) => {
   const scenarioInputRef = useRef<HTMLInputElement | null>(null);
+  const hasUnassignedDept =
+    teamCapacities.some((t) => !t.departmentId) ||
+    people.some((p) => !getEffectivePersonDepartmentId(p, teamCapacities));
+
+  const visibleTeams =
+    selectedDepartmentId === 'ALL'
+      ? teamCapacities
+      : teamCapacities.filter((t) =>
+          selectedDepartmentId === UNASSIGNED_DEPARTMENT_ID
+            ? !t.departmentId
+            : t.departmentId === selectedDepartmentId
+        );
+
   const visiblePeople = people.filter((p) => {
+    if (selectedDepartmentId !== 'ALL') {
+      const effDept = getEffectivePersonDepartmentId(p, teamCapacities);
+      if (selectedDepartmentId === UNASSIGNED_DEPARTMENT_ID) {
+        if (effDept !== null) return false;
+      } else if (effDept !== selectedDepartmentId) {
+        return false;
+      }
+    }
     if (selectedTeam !== 'ALL' && p.teamName !== selectedTeam) return false;
     if (
       selectedResourceType !== 'ALL' &&
@@ -259,7 +291,8 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
               <Sliders className="w-3.5 h-3.5 text-indigo-600" />
               Kapazitäten konfigurieren
               <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-medium tabular-nums">
-                {people.length} Pers. · {teamCapacities.length} Teams
+                {departments.length} Abt. · {teamCapacities.length} Teams ·{' '}
+                {people.length} Pers.
               </span>
             </button>
           </nav>
@@ -268,8 +301,43 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
         {/* Bottom Row: Filters & Scenario Switch (in Projects & Presentation views) */}
         {(activeView === 'projects' || activeView === 'presentation') && (
           <div className="pt-3 mt-3 border-t border-slate-100 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
-          {/* Left: Team, Layer, Horizon */}
+          {/* Left: Department, Team, Person, Layer, ResourceType, Horizon */}
           <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-1.5 bg-violet-50/70 border border-violet-200 rounded-lg px-2.5 py-1.5">
+              <Building2 className="w-3.5 h-3.5 text-violet-600 shrink-0" />
+              <label
+                htmlFor="department-filter"
+                className="text-xs font-medium text-violet-700"
+              >
+                Abteilung:
+              </label>
+              <select
+                id="department-filter"
+                value={selectedDepartmentId}
+                onChange={(e) => onSelectDepartment(e.target.value)}
+                className="bg-transparent text-xs font-semibold text-slate-900 focus:outline-none pr-1"
+              >
+                <option value="ALL">Alle Abteilungen</option>
+                {departments.map((dept) => (
+                  <option key={dept.id} value={dept.id}>
+                    {dept.name} (
+                    {getDepartmentNetCapacity(
+                      dept.id,
+                      teamCapacities,
+                      people,
+                      selectedResourceType
+                    )}{' '}
+                    PT)
+                  </option>
+                ))}
+                {hasUnassignedDept && (
+                  <option value={UNASSIGNED_DEPARTMENT_ID}>
+                    Ohne Abteilung
+                  </option>
+                )}
+              </select>
+            </div>
+
             <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
               <Users className="w-3.5 h-3.5 text-slate-500 shrink-0" />
               <label htmlFor="team-filter" className="text-xs font-medium text-slate-500">
@@ -281,8 +349,8 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
                 onChange={(e) => onSelectTeam(e.target.value)}
                 className="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none pr-1"
               >
-                <option value="ALL">Alle Teams (Gesamtportfolio)</option>
-                {teamCapacities.map((team) => (
+                <option value="ALL">Alle Teams</option>
+                {visibleTeams.map((team) => (
                   <option key={team.teamName} value={team.teamName}>
                     {team.teamName} ({getEffectiveTeamNetCapacity(team, people)} PT Project/Mon.)
                   </option>

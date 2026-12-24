@@ -1,6 +1,8 @@
 import Papa from 'papaparse';
 import {
   ColumnMapping,
+  DEFAULT_DEPARTMENTS,
+  Department,
   EffortUnit,
   MappingFieldKey,
   MultiTeamStrategy,
@@ -361,6 +363,14 @@ const FIELD_ALIASES: Record<MappingFieldKey, string[]> = {
     'bucket',
     'strategic theme'
   ],
+  department: [
+    'abteilung',
+    'department',
+    'bereich',
+    'division',
+    'org unit',
+    'organisationseinheit'
+  ],
   team: [
     'team',
     'teams',
@@ -368,8 +378,6 @@ const FIELD_ALIASES: Record<MappingFieldKey, string[]> = {
     'engpass-rolle',
     'rolle',
     'squad',
-    'department',
-    'abteilung',
     'delivery team',
     'komponente',
     'component'
@@ -530,6 +538,7 @@ export function autoMapColumns(headers: string[]): ColumnMapping {
     issueType: null,
     status: null,
     layer: null,
+    department: null,
     team: null,
     assignee: null,
     projectLead: null,
@@ -608,8 +617,57 @@ export function buildProjectsFromCsv(
   mapping: ColumnMapping,
   options: BuildProjectsOptions,
   existingCapacities: TeamCapacity[] = [],
-  existingPeople: PersonCapacity[] = []
-): { projects: Project[]; teams: TeamCapacity[]; people: PersonCapacity[] } {
+  existingPeople: PersonCapacity[] = [],
+  existingDepartments: Department[] = []
+): {
+  projects: Project[];
+  departments: Department[];
+  teams: TeamCapacity[];
+  people: PersonCapacity[];
+} {
+  const deptPalette = [
+    '#7c3aed',
+    '#2563eb',
+    '#0d9488',
+    '#d97706',
+    '#e11d48',
+    '#4f46e5',
+    '#0891b2'
+  ];
+  const deptList: Department[] = (
+    existingDepartments.length > 0 ? existingDepartments : DEFAULT_DEPARTMENTS
+  ).map((d) => ({ ...d }));
+  const deptByNameLower = new Map<string, Department>();
+  const usedDeptIds = new Set<string>();
+  deptList.forEach((d) => {
+    deptByNameLower.set(d.name.toLowerCase(), d);
+    usedDeptIds.add(d.id);
+  });
+  const teamToDeptId = new Map<string, string | null>();
+
+  const getOrCreateDeptId = (rawName: string): string => {
+    const trimmed = rawName.trim();
+    const low = trimmed.toLowerCase();
+    const existing = deptByNameLower.get(low);
+    if (existing) return existing.id;
+    let baseId = `dept-${slugifyPersonId(trimmed, deptList.length + 1).replace(/^person-/, '')}`;
+    let candidate = baseId;
+    let idx = 2;
+    while (usedDeptIds.has(candidate)) {
+      candidate = `${baseId}-${idx}`;
+      idx += 1;
+    }
+    usedDeptIds.add(candidate);
+    const created: Department = {
+      id: candidate,
+      name: trimmed,
+      color: deptPalette[deptList.length % deptPalette.length]
+    };
+    deptList.push(created);
+    deptByNameLower.set(low, created);
+    return candidate;
+  };
+
   const existingMap = new Map(
     existingCapacities.map((t) => [t.teamName.toLowerCase(), t])
   );
@@ -652,6 +710,19 @@ export function buildProjectsFromCsv(
       teams = [teams[0]];
     }
     teams.forEach((t) => discoveredTeamNames.add(t));
+
+    if (mapping.department && row[mapping.department]) {
+      const rawDept = row[mapping.department].trim();
+      if (rawDept) {
+        const deptId = getOrCreateDeptId(rawDept.split(/[,;/]+/)[0]);
+        teams.forEach((t) => {
+          const lowT = t.toLowerCase();
+          if (!teamToDeptId.has(lowT)) {
+            teamToDeptId.set(lowT, deptId);
+          }
+        });
+      }
+    }
 
     const parsedStart = mapping.startDate
       ? parseFlexibleDate(row[mapping.startDate])
@@ -842,12 +913,19 @@ export function buildProjectsFromCsv(
 
   const mergedTeamsMap = new Map<string, TeamCapacity>();
   discoveredTeamNames.forEach((name) => {
-    const existing = existingMap.get(name.toLowerCase());
+    const lowName = name.toLowerCase();
+    const existing = existingMap.get(lowName);
+    const csvDeptId = teamToDeptId.get(lowName) ?? null;
     if (existing) {
-      mergedTeamsMap.set(name.toLowerCase(), { ...existing, teamName: name });
-    } else {
-      mergedTeamsMap.set(name.toLowerCase(), {
+      mergedTeamsMap.set(lowName, {
+        ...existing,
         teamName: name,
+        departmentId: csvDeptId ?? existing.departmentId ?? null
+      });
+    } else {
+      mergedTeamsMap.set(lowName, {
+        teamName: name,
+        departmentId: csvDeptId,
         grossCapacityPerMonth: 70,
         runPct: 40
       });
@@ -881,6 +959,7 @@ export function buildProjectsFromCsv(
             p.teamName.toLowerCase(),
             existingCap ?? {
               teamName: p.teamName,
+              departmentId: null,
               grossCapacityPerMonth: p.grossCapacityPerMonth,
               runPct: p.runPct
             }
@@ -892,6 +971,7 @@ export function buildProjectsFromCsv(
 
   return {
     projects,
+    departments: deptList,
     teams: Array.from(mergedTeamsMap.values()).sort((a, b) =>
       a.teamName.localeCompare(b.teamName, 'de')
     ),

@@ -22,10 +22,26 @@ export type ResourceType = 'internal' | 'external';
 
 export type ResourceTypeFilter = 'ALL' | ResourceType;
 
+export const UNASSIGNED_DEPARTMENT_ID = '__UNASSIGNED__';
+
+export interface Department {
+  id: string;
+  name: string;
+  color: string;
+}
+
+export const DEFAULT_DEPARTMENTS: Department[] = [
+  { id: 'dept-portfolio-pm', name: 'Portfolio & PM', color: '#7c3aed' },
+  { id: 'dept-applications', name: 'Applications', color: '#2563eb' },
+  { id: 'dept-netzwerk', name: 'Netzwerk', color: '#0d9488' },
+  { id: 'dept-service-lizenzen', name: 'Service & Lizenzen', color: '#d97706' }
+];
+
 export interface PersonCapacity {
   id: string;
   name: string;
   teamName: string;
+  departmentId?: string | null; // Optional override; inherits team's department when null/omitted
   skills: string[];
   grossCapacityPerMonth: number;
   runPct: number;
@@ -66,6 +82,28 @@ export interface PersonLoadSummary {
   monthlyLoads: PersonMonthLoad[];
 }
 
+export interface DepartmentMonthLoad {
+  monthKey: string;
+  shortLabel: string;
+  label: string;
+  demand: number;
+  utilizationPct: number;
+  isOverloaded: boolean;
+  overloadDelta: number;
+}
+
+export interface DepartmentLoadSummary {
+  department: Department;
+  teamsCount: number;
+  peopleCount: number;
+  netCapacity: number;
+  maxUtilizationPct: number;
+  peakMonthLabel: string | null;
+  overloadedMonthsCount: number;
+  activeProjectsCount: number;
+  monthlyLoads: DepartmentMonthLoad[];
+}
+
 export interface Project {
   id: string;
   key: string;
@@ -94,6 +132,7 @@ export interface Project {
 
 export interface TeamCapacity {
   teamName: string;
+  departmentId: string | null;
   grossCapacityPerMonth: number;
   runPct: number;
 }
@@ -104,6 +143,7 @@ export type MappingFieldKey =
   | 'issueType'
   | 'status'
   | 'layer'
+  | 'department'
   | 'team'
   | 'assignee'
   | 'projectLead'
@@ -169,6 +209,7 @@ export interface PersistedState {
   isDemo: boolean;
   horizonMonths: 12 | 15 | 18;
   projects: Project[];
+  departments: Department[];
   teamCapacities: TeamCapacity[];
   people?: PersonCapacity[];
   jiraBaseUrl?: string;
@@ -178,6 +219,7 @@ export interface PersistedState {
 export interface ScenarioSnapshot extends PersistedState {
   format: 'portfolio-capacity-simulator-scenario';
   exportedAt: string; // ISO timestamp
+  selectedDepartmentId?: string;
   selectedTeam?: string;
   selectedPersonId?: string;
   selectedResourceType?: ResourceTypeFilter;
