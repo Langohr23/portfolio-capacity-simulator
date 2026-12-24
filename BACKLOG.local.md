@@ -7,8 +7,8 @@
 
 ## Ideen / Mittelfristig
 
-- [ ] **UI-Übersichtlichkeit – Paket 1 (Header & Layout):** Kopfzeile auf 1–2 kompakte Zeilen verschlanken (Branding + Reiter in einer Zeile), Detailfilter (*Person, Layer, Intern/Extern, Horizont*) in einklappbares Filter-Popover mit aktiven Filter-Chips auslagern, *Abteilungen / Personen / Backlog* als Tab-Container mit Warn-Badges bündeln und lange Untertitel in dezente `?`-Tooltips verschieben.
-- [ ] **UI-Übersichtlichkeit – Paket 2 (Simulations-Flow & Tabelle):** Kompakte 1-Zeilen-KPI-Leiste + Kapazitäts-Chart nach oben direkt über die Projekttabelle (optional fixierbar für Live-Feedback beim Verschieben), Projekttabelle entschlacken (ruhigere Farbhierarchie/weniger Badges, kompakte Personenanzeige, seltene Zeilen-Aktionen im `⋯`-Kontextmenü, optionaler Kompakt-Modus).
+- [ ] **UI-Übersichtlichkeit – Schritt 2 (Einheitlicher Projekt-Detail-Drawer):** `ProjectAssignmentModal`, `ProjectDetailsModal` und Notiz-Edit zu einem rechten Slide-Over-Panel (3 Tabs: *Ressourcen · Governance & CAB · Termine & Status*) zusammenlegen; `CabDecisionModal` bleibt als reiner Pflicht-Schutz-Guard.
+- [ ] **UI-Übersichtlichkeit – Schritt 3 (Projekttabelle & Chart entschlacken):** Ruhigere Farbhierarchie/weniger Badges, kompakte Personenanzeige, seltene Zeilen-Aktionen (`Ins Backlog`, `Zurücksetzen`) im `⋯`-Kontextmenü, optionaler Kompakt-Modus sowie integrierte Layer-Mix-Legende & `?`-Tooltips statt langer Untertitel.
 - [ ] Projekte nicht nur pausieren, sondern auch komplett aus der Planung herausnehmen können (ins Backlog setzen lassen und komplett beenden)
 - [ ] README um Screenshots der Anwendung erweitern
 
@@ -22,6 +22,7 @@
 
 ## Erledigt
 
+- [x] **UI-Übersichtlichkeit – Schritt 1 (Header & 3-Zonen-Layout):** Schlanke 2-Zeilen-Kopfzeile mit Filter-Popover & entfernbaren Filter-Chips, kompakte KPIs & ein-/umschaltbares Kapazitäts-Chart nach oben über die Projekttabelle sowie gemeinsamer Analyse-Tab-Container (*Abteilungen / Personen / Szenario-Vergleich / Backlog*) mit Überlastungs-Badges
 - [x] Eigenständige Ansicht „Import / Export & Datenverwaltung“ getrennt von „Organisation & Kapazitäten“ (Jira-CSV, Szenario-JSON, Kapazitäts-Vorlage, Entscheidungsliste-CSV, Jira-Basis-URL & lokaler Browser-Reset) inkl. aufgeräumter Kopfzeile
 - [x] Konfigurierbare Projekt-Layer inkl. Defaults (*Mandatory / Compliance*, *TechDebt*, *Grow*, *Transform*, *Run*), Reihenfolge, Farben, CSV-Auto-Erkennung, Zuweisungsdialog-Dropdown, Änderungs-Diff & JSON-Export/-Import (`v4`)
 - [x] Exakte, taggenaue Anpassung von Start- und Enddatum per Datumswähler (in Projekttabelle, Backlog-Einplanung und Live-Präsentation) zusätzlich zur `-1M`/`+1M`-Verschiebung inkl. Diff in *Änderungen* & CSV-Export

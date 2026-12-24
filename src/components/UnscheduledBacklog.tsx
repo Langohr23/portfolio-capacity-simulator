@@ -30,6 +30,7 @@ interface UnscheduledBacklogProps {
   onOpenAssignModal: (project: Project) => void;
   onChangeLayer?: (projectId: string, layer: PortfolioLayer) => void;
   onOpenDetailsModal?: (project: Project) => void;
+  embedded?: boolean;
 }
 
 export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
@@ -40,9 +41,11 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
   onScheduleProject,
   onOpenAssignModal,
   onChangeLayer,
-  onOpenDetailsModal
+  onOpenDetailsModal,
+  embedded = false
 }) => {
   const [expanded, setExpanded] = useState(true);
+  const isExpanded = embedded || expanded;
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [selectedStartKey, setSelectedStartKey] = useState<string>(
     months[0]?.key || ''
@@ -58,7 +61,18 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
   }, [people]);
 
   if (projects.length === 0) {
-    return null;
+    if (!embedded) return null;
+    return (
+      <div className="px-5 py-10 text-center bg-slate-50/50">
+        <Inbox className="w-7 h-7 text-slate-300 mx-auto mb-2" />
+        <p className="text-sm font-medium text-slate-700">
+          Aktuell keine ungeplanten Projekte im Backlog.
+        </p>
+        <p className="text-xs text-slate-500 mt-1">
+          Projekte ohne Start-/Enddatum oder über „Ins Backlog“ verschobene Themen erscheinen hier zum Einplanen.
+        </p>
+      </div>
+    );
   }
 
   const computeRangeFromMonthAndDuration = (
@@ -118,14 +132,16 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
   };
 
   return (
-    <section className="bg-white rounded-xl border border-amber-200 shadow-xs overflow-hidden">
-      <button
-        type="button"
-        onClick={() => setExpanded((v) => !v)}
-        className="w-full px-5 py-3.5 bg-amber-50/70 hover:bg-amber-50 flex items-center justify-between gap-3 text-left transition-colors"
-      >
-        <div className="flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
+    <section
+      className={
+        embedded
+          ? ''
+          : 'bg-white rounded-xl border border-amber-200 shadow-xs overflow-hidden'
+      }
+    >
+      {embedded ? (
+        <div className="px-5 py-3.5 bg-amber-50/50 border-b border-slate-200 flex items-center gap-2.5">
+          <div className="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
             <Inbox className="w-4 h-4" />
           </div>
           <div>
@@ -138,14 +154,35 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
             </p>
           </div>
         </div>
-        {expanded ? (
-          <ChevronUp className="w-4 h-4 text-slate-500" />
-        ) : (
-          <ChevronDown className="w-4 h-4 text-slate-500" />
-        )}
-      </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="w-full px-5 py-3.5 bg-amber-50/70 hover:bg-amber-50 flex items-center justify-between gap-3 text-left transition-colors"
+        >
+          <div className="flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
+              <Inbox className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Unscheduled / Backlog ({projects.length})
+              </h3>
+              <p className="text-xs text-slate-600">
+                Projekte ohne gültiges Start-/Enddatum — per Klick direkt in den
+                Simulations-Horizont einplanen.
+              </p>
+            </div>
+          </div>
+          {expanded ? (
+            <ChevronUp className="w-4 h-4 text-slate-500" />
+          ) : (
+            <ChevronDown className="w-4 h-4 text-slate-500" />
+          )}
+        </button>
+      )}
 
-      {expanded && (
+      {isExpanded && (
         <div className="divide-y divide-slate-100">
           {projects.map((p) => {
             const layerCfg = resolveLayerConfig(p.layer, layers);

@@ -24,6 +24,7 @@ interface PersonWorkloadOverviewProps {
   scenarioView: ScenarioView;
   onSelectPerson: (personId: string) => void;
   onOpenPeopleModal: () => void;
+  embedded?: boolean;
 }
 
 export const PersonWorkloadOverview: React.FC<PersonWorkloadOverviewProps> = ({
@@ -33,9 +34,11 @@ export const PersonWorkloadOverview: React.FC<PersonWorkloadOverviewProps> = ({
   unassignedProjectsCount,
   scenarioView,
   onSelectPerson,
-  onOpenPeopleModal
+  onOpenPeopleModal,
+  embedded = false
 }) => {
   const [expanded, setExpanded] = useState(true);
+  const isExpanded = embedded || expanded;
 
   const overloadedPeopleCount = summaries.filter(
     (s) => s.overloadedMonthsCount > 0
@@ -48,7 +51,13 @@ export const PersonWorkloadOverview: React.FC<PersonWorkloadOverviewProps> = ({
   ).length;
 
   return (
-    <section className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+    <section
+      className={
+        embedded
+          ? ''
+          : 'bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden'
+      }
+    >
       {/* Header */}
       <div className="px-5 py-3.5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div className="flex items-start sm:items-center gap-2.5 flex-wrap">
@@ -128,23 +137,25 @@ export const PersonWorkloadOverview: React.FC<PersonWorkloadOverviewProps> = ({
             <UserPlus className="w-3.5 h-3.5 text-slate-500" />
             Personen verwalten
           </button>
-          <button
-            type="button"
-            onClick={() => setExpanded((v) => !v)}
-            className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-500"
-            title={expanded ? 'Einklappen' : 'Ausklappen'}
-          >
-            {expanded ? (
-              <ChevronUp className="w-4 h-4" />
-            ) : (
-              <ChevronDown className="w-4 h-4" />
-            )}
-          </button>
+          {!embedded && (
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-500"
+              title={expanded ? 'Einklappen' : 'Ausklappen'}
+            >
+              {expanded ? (
+                <ChevronUp className="w-4 h-4" />
+              ) : (
+                <ChevronDown className="w-4 h-4" />
+              )}
+            </button>
+          )}
         </div>
       </div>
 
       {/* Body */}
-      {expanded && (
+      {isExpanded && (
         summaries.length === 0 ? (
           <div className="px-5 py-7 text-center bg-slate-50/50">
             <p className="text-sm font-medium text-slate-700">

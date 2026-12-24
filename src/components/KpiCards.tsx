@@ -10,9 +10,14 @@ import { PortfolioKpis, ScenarioView } from '../types/portfolio';
 interface KpiCardsProps {
   kpis: PortfolioKpis;
   scenarioView: ScenarioView;
+  compact?: boolean;
 }
 
-export const KpiCards: React.FC<KpiCardsProps> = ({ kpis, scenarioView }) => {
+export const KpiCards: React.FC<KpiCardsProps> = ({
+  kpis,
+  scenarioView,
+  compact = false
+}) => {
   const isOriginalView = scenarioView === 'original';
   const displayedOverload = isOriginalView
     ? kpis.originalOverloadedMonthsCount
@@ -30,20 +35,26 @@ export const KpiCards: React.FC<KpiCardsProps> = ({ kpis, scenarioView }) => {
       (kpis.freeQuarterCapacityPt - kpis.originalFreeQuarterCapacityPt) * 10
     ) / 10;
 
+  const cardPad = compact ? 'p-3' : 'p-4';
+  const iconSize = compact ? 'w-7 h-7' : 'w-8 h-8';
+  const valSize = compact ? 'text-xl' : 'text-2xl';
+  const mbHead = compact ? 'mb-1' : 'mb-2';
+  const mtSub = compact ? 'mt-1 truncate' : 'mt-1.5';
+
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 ${compact ? 'gap-3' : 'gap-4'}`}>
       {/* KPI 1: Überlastete Monate */}
       <div
-        className={`rounded-xl border p-4 bg-white shadow-xs ${
+        className={`rounded-xl border ${cardPad} bg-white shadow-xs ${
           displayedOverload > 0 ? 'border-red-200' : 'border-emerald-200'
         }`}
       >
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+        <div className={`flex items-center justify-between ${mbHead}`}>
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
             Überlastete Monate
           </span>
           <div
-            className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+            className={`${iconSize} rounded-lg flex items-center justify-center ${
               displayedOverload > 0
                 ? 'bg-red-50 text-red-600'
                 : 'bg-emerald-50 text-emerald-600'
@@ -54,7 +65,7 @@ export const KpiCards: React.FC<KpiCardsProps> = ({ kpis, scenarioView }) => {
         </div>
         <div className="flex items-baseline gap-2.5">
           <span
-            className={`text-2xl font-bold tabular-nums ${
+            className={`${valSize} font-bold tabular-nums ${
               displayedOverload > 0 ? 'text-red-600' : 'text-emerald-600'
             }`}
           >
@@ -68,7 +79,7 @@ export const KpiCards: React.FC<KpiCardsProps> = ({ kpis, scenarioView }) => {
             %
           </span>
         </div>
-        <p className="mt-1.5 text-xs text-slate-500 tabular-nums">
+        <p className={`${mtSub} text-xs text-slate-500 tabular-nums`}>
           {isOriginalView ? (
             'CSV-Ausgangsstand'
           ) : overloadDelta === 0 ? (
@@ -88,18 +99,18 @@ export const KpiCards: React.FC<KpiCardsProps> = ({ kpis, scenarioView }) => {
       </div>
 
       {/* KPI 2: Freie Kapazität nächstes Quartal */}
-      <div className="rounded-xl border border-slate-200 p-4 bg-white shadow-xs">
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+      <div className={`rounded-xl border border-slate-200 ${cardPad} bg-white shadow-xs`}>
+        <div className={`flex items-center justify-between ${mbHead}`}>
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
             Freie Kapazität {kpis.quarterLabel}
           </span>
-          <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+          <div className={`${iconSize} rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center`}>
             <BatteryCharging className="w-4 h-4" />
           </div>
         </div>
         <div className="flex items-baseline gap-2">
           <span
-            className={`text-2xl font-bold tabular-nums ${
+            className={`${valSize} font-bold tabular-nums ${
               displayedFreeQuarter < 0 ? 'text-red-600' : 'text-slate-900'
             }`}
           >
@@ -107,7 +118,7 @@ export const KpiCards: React.FC<KpiCardsProps> = ({ kpis, scenarioView }) => {
           </span>
           <span className="text-xs text-slate-500">{kpis.quarterRangeText}</span>
         </div>
-        <p className="mt-1.5 text-xs text-slate-500 tabular-nums">
+        <p className={`${mtSub} text-xs text-slate-500 tabular-nums`}>
           {isOriginalView
             ? 'Verfügbarer Netto-Puffer im Quartal'
             : quarterDelta === 0
@@ -119,17 +130,17 @@ export const KpiCards: React.FC<KpiCardsProps> = ({ kpis, scenarioView }) => {
       </div>
 
       {/* KPI 3: Pausierte / Gestoppte Projekte */}
-      <div className="rounded-xl border border-slate-200 p-4 bg-white shadow-xs">
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+      <div className={`rounded-xl border border-slate-200 ${cardPad} bg-white shadow-xs`}>
+        <div className={`flex items-center justify-between ${mbHead}`}>
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
             Pausiert / Gestoppt
           </span>
-          <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
+          <div className={`${iconSize} rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center`}>
             <PauseCircle className="w-4 h-4" />
           </div>
         </div>
         <div className="flex items-baseline gap-2 flex-wrap">
-          <span className="text-2xl font-bold text-slate-900 tabular-nums">
+          <span className={`${valSize} font-bold text-slate-900 tabular-nums`}>
             {kpis.pausedProjectsCount}
           </span>
           {kpis.stoppedProjectsCount > 0 && (
@@ -141,7 +152,7 @@ export const KpiCards: React.FC<KpiCardsProps> = ({ kpis, scenarioView }) => {
             {kpis.freedEffortPt} PT freigesetzt
           </span>
         </div>
-        <p className="mt-1.5 text-xs text-slate-500">
+        <p className={`${mtSub} text-xs text-slate-500`}>
           {kpis.pausedProjectsCount === 0 &&
           kpis.stoppedProjectsCount === 0 &&
           kpis.freedEffortPt === 0
@@ -152,18 +163,18 @@ export const KpiCards: React.FC<KpiCardsProps> = ({ kpis, scenarioView }) => {
 
       {/* KPI 4: Änderungen & Abhängigkeitskonflikte */}
       <div
-        className={`rounded-xl border p-4 bg-white shadow-xs ${
+        className={`rounded-xl border ${cardPad} bg-white shadow-xs ${
           kpis.totalConflictsCount > 0 || kpis.governanceWarningsCount > 0
             ? 'border-amber-300'
             : 'border-slate-200'
         }`}
       >
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+        <div className={`flex items-center justify-between ${mbHead}`}>
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
             Änderungen &amp; Konflikte
           </span>
           <div
-            className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+            className={`${iconSize} rounded-lg flex items-center justify-center ${
               kpis.totalConflictsCount > 0 || kpis.governanceWarningsCount > 0
                 ? 'bg-amber-50 text-amber-600'
                 : 'bg-slate-100 text-slate-600'
@@ -173,14 +184,14 @@ export const KpiCards: React.FC<KpiCardsProps> = ({ kpis, scenarioView }) => {
           </div>
         </div>
         <div className="flex items-baseline gap-2.5">
-          <span className="text-2xl font-bold text-slate-900 tabular-nums">
+          <span className={`${valSize} font-bold text-slate-900 tabular-nums`}>
             {kpis.modifiedProjectsCount}
           </span>
           <span className="text-xs text-slate-500">
             Simulierte Anpassungen
           </span>
         </div>
-        <p className="mt-1.5 text-xs tabular-nums">
+        <p className={`${mtSub} text-xs tabular-nums`}>
           {kpis.totalConflictsCount === 0 &&
           kpis.governanceWarningsCount === 0 ? (
             <span className="text-emerald-700 font-medium">

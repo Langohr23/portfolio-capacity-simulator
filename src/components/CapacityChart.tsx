@@ -12,7 +12,7 @@ import {
   XAxis,
   YAxis
 } from 'recharts';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, ChevronDown, ChevronUp } from 'lucide-react';
 import {
   DEFAULT_LAYERS,
   LayerConfig,
@@ -31,6 +31,7 @@ interface CapacityChartProps {
   hasChanges: boolean;
   compareScenarioLabel?: string | null;
   compareScenarioColor?: string;
+  collapsible?: boolean;
 }
 
 interface CustomTooltipProps {
@@ -128,10 +129,13 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
   scopeLabel,
   hasChanges,
   compareScenarioLabel,
-  compareScenarioColor = '#7c3aed'
+  compareScenarioColor = '#7c3aed',
+  collapsible = false
 }) => {
   const [showOriginalLine, setShowOriginalLine] = useState(true);
   const [showCompareLine, setShowCompareLine] = useState(true);
+  const [collapsed, setCollapsed] = useState(false);
+  const [compactHeight, setCompactHeight] = useState(true);
 
   const effectiveLayers = useMemo(() => {
     const result: LayerConfig[] = [...layers];
@@ -196,11 +200,11 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
   }, [data, netCapacity]);
 
   return (
-    <section className="bg-white rounded-xl border border-slate-200 shadow-xs p-5">
+    <section className="bg-white rounded-xl border border-slate-200 shadow-xs p-4 sm:p-5">
       {/* Chart Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+      <div className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 ${collapsed ? '' : 'mb-3'}`}>
         <div>
-          <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
             <h2 className="text-base font-bold text-slate-900">
               Monatliche Kapazitätsauslastung
             </h2>
@@ -218,16 +222,24 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
                 Veränderliche Kapazität (Vertragsende Externer)
               </span>
             )}
+            {collapsed && overloadedMonths.length > 0 && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-red-700 text-[11px] font-semibold">
+                <AlertCircle className="w-3 h-3" />
+                {overloadedMonths.length} überlastet
+              </span>
+            )}
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Lineare Verteilung aktiver Projekte auf überlappende Monate nach
-            Portfolio-Layer ({scenarioView === 'original' ? 'Original CSV-Stand' : 'Simuliertes Szenario'})
-          </p>
+          {!collapsed && (
+            <p className="text-xs text-slate-500 mt-0.5">
+              Lineare Verteilung aktiver Projekte auf überlappende Monate nach
+              Portfolio-Layer ({scenarioView === 'original' ? 'Original CSV-Stand' : 'Simuliertes Szenario'})
+            </p>
+          )}
         </div>
 
-        {/* Legend & Original Toggle */}
-        <div className="flex flex-wrap items-center gap-3">
-          {scenarioView === 'simulated' && hasChanges && (
+        {/* Legend, Toggles & Collapse */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {!collapsed && scenarioView === 'simulated' && hasChanges && (
             <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1">
               <input
                 type="checkbox"
@@ -235,10 +247,10 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
                 onChange={(e) => setShowOriginalLine(e.target.checked)}
                 className="rounded border-slate-300 text-slate-700 focus:ring-0"
               />
-              Original-Linie anzeigen
+              Original-Linie
             </label>
           )}
-          {compareScenarioLabel && (
+          {!collapsed && compareScenarioLabel && (
             <label className="inline-flex items-center gap-1.5 text-xs text-violet-800 cursor-pointer select-none bg-violet-50 border border-violet-200 rounded-lg px-2.5 py-1 font-medium">
               <input
                 type="checkbox"
@@ -249,19 +261,50 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
               Vergleich: {compareScenarioLabel}
             </label>
           )}
-          <div className="flex flex-wrap items-center gap-3 text-xs">
-            {effectiveLayers.map((layer) => (
-              <div key={layer.id} className="flex items-center gap-1.5 text-slate-600">
-                <span
-                  className="w-2.5 h-2.5 rounded-sm inline-block"
-                  style={{ backgroundColor: layer.color }}
-                />
-                <span>{layer.shortLabel}</span>
-              </div>
-            ))}
-          </div>
+          {!collapsed && (
+            <div className="flex flex-wrap items-center gap-2.5 text-xs">
+              {effectiveLayers.map((layer) => (
+                <div key={layer.id} className="flex items-center gap-1.5 text-slate-600">
+                  <span
+                    className="w-2.5 h-2.5 rounded-sm inline-block"
+                    style={{ backgroundColor: layer.color }}
+                  />
+                  <span>{layer.shortLabel}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {collapsible && (
+            <div className="inline-flex items-center gap-1 shrink-0">
+              {!collapsed && (
+                <button
+                  type="button"
+                  onClick={() => setCompactHeight((v) => !v)}
+                  className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-600 transition-colors"
+                  title="Chart-Höhe umschalten"
+                >
+                  {compactHeight ? 'Groß' : 'Kompakt'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setCollapsed((v) => !v)}
+                className="p-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-500"
+                title={collapsed ? 'Chart ausklappen' : 'Chart einklappen'}
+              >
+                {collapsed ? (
+                  <ChevronDown className="w-4 h-4" />
+                ) : (
+                  <ChevronUp className="w-4 h-4" />
+                )}
+              </button>
+            </div>
+          )}
         </div>
       </div>
+
+      {!collapsed && (
+        <>
 
       {/* Portfolio Mix Bar */}
       {layerMix && layerMix.length > 0 && (
@@ -324,7 +367,11 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
       )}
 
       {/* Recharts Visualization */}
-      <div className="w-full h-[350px]">
+      <div
+        className={`w-full ${
+          collapsible && compactHeight ? 'h-[245px]' : 'h-[340px]'
+        }`}
+      >
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart
             data={chartData}
@@ -497,6 +544,8 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
           </ComposedChart>
         </ResponsiveContainer>
       </div>
+        </>
+      )}
     </section>
   );
 };

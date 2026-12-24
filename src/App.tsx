@@ -1,5 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, CheckCircle2, Undo2, X } from 'lucide-react';
+import {
+  AlertCircle,
+  Building2,
+  CheckCircle2,
+  GitCompare,
+  Inbox,
+  Undo2,
+  Users,
+  X
+} from 'lucide-react';
 import { CabDecisionModal } from './components/CabDecisionModal';
 import { CapacityChart } from './components/CapacityChart';
 import { CapacityConfigView, ConfigTab } from './components/CapacityConfigView';
@@ -227,6 +236,9 @@ export function App() {
   const [csvModalOpen, setCsvModalOpen] = useState(false);
   const [pendingCsvFile, setPendingCsvFile] = useState<File | null>(null);
   const [activeView, setActiveView] = useState<AppView>('projects');
+  const [analysisTab, setAnalysisTab] = useState<
+    'departments' | 'people' | 'scenarios' | 'backlog'
+  >('departments');
   const [isPresentationFocus, setIsPresentationFocus] = useState(false);
   const [capacityConfigTab, setCapacityConfigTab] =
     useState<ConfigTab>('people');
@@ -2030,6 +2042,24 @@ export function App() {
     people
   ]);
 
+  const handleClearAllFilters = () => {
+    setSelectedDepartmentId('ALL');
+    setSelectedTeam('ALL');
+    setSelectedPersonId('ALL');
+    setSelectedResourceType('ALL');
+    setSelectedLayer('ALL');
+  };
+
+  const overloadedDeptsCount = useMemo(
+    () => departmentSummaries.filter((d) => d.overloadedMonthsCount > 0).length,
+    [departmentSummaries]
+  );
+
+  const overloadedPeopleCount = useMemo(
+    () => personSummaries.filter((p) => p.overloadedMonthsCount > 0).length,
+    [personSummaries]
+  );
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       {projects.length === 0 ? (
@@ -2079,6 +2109,7 @@ export function App() {
               modifiedCount={modifiedProjects.length}
               openChangesCount={openChangesCount}
               onResetSimulation={handleResetSimulation}
+              onClearAllFilters={handleClearAllFilters}
               onOpenDataTab={() => {
                 setIsPresentationFocus(false);
                 setActiveView('data');
@@ -2095,6 +2126,10 @@ export function App() {
           >
             {activeView === 'projects' ? (
               <>
+                {/* Zone 1: Compact KPIs */}
+                <KpiCards kpis={kpis} scenarioView={scenarioView} compact />
+
+                {/* Zone 2: Project Control Table */}
                 <ProjectTable
                   projects={scheduledProjects}
                   layers={layers}
@@ -2122,21 +2157,7 @@ export function App() {
                   onResolveDependencyConflicts={handleOpenResolveConflicts}
                 />
 
-                <ScenarioComparisonPanel
-                  rows={scenarioComparisonRows}
-                  scenarios={scenarios}
-                  onSelectScenario={handleSelectScenario}
-                  onSelectOriginal={() => setScenarioView('original')}
-                  onToggleCompare={(id) =>
-                    setCompareScenarioId((prev) => (prev === id ? null : id))
-                  }
-                  onCloneScenario={handleCloneScenario}
-                  onRenameScenario={handleRenameScenario}
-                  onDeleteScenario={handleDeleteScenario}
-                />
-
-                <KpiCards kpis={kpis} scenarioView={scenarioView} />
-
+                {/* Zone 3: Capacity Chart */}
                 <CapacityChart
                   data={chartSeries}
                   layers={layers}
@@ -2146,45 +2167,155 @@ export function App() {
                   hasChanges={hasChanges}
                   compareScenarioLabel={compareScenario?.name ?? null}
                   compareScenarioColor={compareScenario?.color}
+                  collapsible
                 />
 
-                <DepartmentWorkloadOverview
-                  summaries={departmentSummaries}
-                  months={months}
-                  selectedDepartmentId={selectedDepartmentId}
-                  scenarioView={scenarioView}
-                  onSelectDepartment={handleSelectDepartment}
-                  onOpenDepartmentsConfig={() => {
-                    setCapacityConfigTab('departments');
-                    setActiveView('capacity-config');
-                  }}
-                />
+                {/* Zone 3: Unified Analysis Tab Container */}
+                <section className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+                  <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setAnalysisTab('departments')}
+                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                        analysisTab === 'departments'
+                          ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
+                      }`}
+                    >
+                      <Building2 className="w-3.5 h-3.5 text-violet-600" />
+                      Abteilungen
+                      {overloadedDeptsCount > 0 ? (
+                        <span className="px-1.5 py-0.5 rounded-full bg-red-100 text-red-700 text-[10px] font-bold tabular-nums">
+                          {overloadedDeptsCount} überlastet
+                        </span>
+                      ) : (
+                        <span className="px-1.5 py-0.5 rounded-full bg-slate-200/70 text-slate-600 text-[10px] font-semibold tabular-nums">
+                          {departmentSummaries.length}
+                        </span>
+                      )}
+                    </button>
 
-                <PersonWorkloadOverview
-                  summaries={personSummaries}
-                  months={months}
-                  selectedPersonId={selectedPersonId}
-                  unassignedProjectsCount={unassignedProjectsCount}
-                  scenarioView={scenarioView}
-                  onSelectPerson={handleSelectPerson}
-                  onOpenPeopleModal={() => {
-                    setCapacityConfigTab('people');
-                    setActiveView('capacity-config');
-                  }}
-                />
+                    <button
+                      type="button"
+                      onClick={() => setAnalysisTab('people')}
+                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                        analysisTab === 'people'
+                          ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
+                      }`}
+                    >
+                      <Users className="w-3.5 h-3.5 text-indigo-600" />
+                      Personen
+                      {overloadedPeopleCount > 0 ? (
+                        <span className="px-1.5 py-0.5 rounded-full bg-red-100 text-red-700 text-[10px] font-bold tabular-nums">
+                          {overloadedPeopleCount} überlastet
+                        </span>
+                      ) : (
+                        <span className="px-1.5 py-0.5 rounded-full bg-slate-200/70 text-slate-600 text-[10px] font-semibold tabular-nums">
+                          {personSummaries.length}
+                        </span>
+                      )}
+                    </button>
 
-                {scenarioView === 'simulated' && (
-                  <UnscheduledBacklog
-                    projects={unscheduledProjects}
-                    layers={layers}
-                    people={people}
-                    months={months}
-                    onScheduleProject={handleScheduleFromBacklog}
-                    onOpenAssignModal={(project) => setAssigningProjectId(project.id)}
-                    onChangeLayer={handleChangeProjectLayer}
-                    onOpenDetailsModal={(project) => setDetailsProjectId(project.id)}
-                  />
-                )}
+                    <button
+                      type="button"
+                      onClick={() => setAnalysisTab('scenarios')}
+                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                        analysisTab === 'scenarios'
+                          ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
+                      }`}
+                    >
+                      <GitCompare className="w-3.5 h-3.5 text-violet-600" />
+                      Szenario-Vergleich
+                      <span className="px-1.5 py-0.5 rounded-full bg-slate-200/70 text-slate-600 text-[10px] font-semibold tabular-nums">
+                        {scenarios.length}{' '}
+                        {scenarios.length === 1 ? 'Variante' : 'Varianten'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setAnalysisTab('backlog')}
+                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                        analysisTab === 'backlog'
+                          ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
+                      }`}
+                    >
+                      <Inbox className="w-3.5 h-3.5 text-amber-600" />
+                      Backlog
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold tabular-nums ${
+                          unscheduledProjects.length > 0
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-slate-200/70 text-slate-600'
+                        }`}
+                      >
+                        {unscheduledProjects.length}
+                      </span>
+                    </button>
+                  </div>
+
+                  {analysisTab === 'departments' ? (
+                    <DepartmentWorkloadOverview
+                      summaries={departmentSummaries}
+                      months={months}
+                      selectedDepartmentId={selectedDepartmentId}
+                      scenarioView={scenarioView}
+                      onSelectDepartment={handleSelectDepartment}
+                      onOpenDepartmentsConfig={() => {
+                        setCapacityConfigTab('departments');
+                        setActiveView('capacity-config');
+                      }}
+                      embedded
+                    />
+                  ) : analysisTab === 'people' ? (
+                    <PersonWorkloadOverview
+                      summaries={personSummaries}
+                      months={months}
+                      selectedPersonId={selectedPersonId}
+                      unassignedProjectsCount={unassignedProjectsCount}
+                      scenarioView={scenarioView}
+                      onSelectPerson={handleSelectPerson}
+                      onOpenPeopleModal={() => {
+                        setCapacityConfigTab('people');
+                        setActiveView('capacity-config');
+                      }}
+                      embedded
+                    />
+                  ) : analysisTab === 'scenarios' ? (
+                    <ScenarioComparisonPanel
+                      rows={scenarioComparisonRows}
+                      scenarios={scenarios}
+                      onSelectScenario={handleSelectScenario}
+                      onSelectOriginal={() => setScenarioView('original')}
+                      onToggleCompare={(id) =>
+                        setCompareScenarioId((prev) => (prev === id ? null : id))
+                      }
+                      onCloneScenario={handleCloneScenario}
+                      onRenameScenario={handleRenameScenario}
+                      onDeleteScenario={handleDeleteScenario}
+                      embedded
+                    />
+                  ) : scenarioView === 'simulated' ? (
+                    <UnscheduledBacklog
+                      projects={unscheduledProjects}
+                      layers={layers}
+                      people={people}
+                      months={months}
+                      onScheduleProject={handleScheduleFromBacklog}
+                      onOpenAssignModal={(project) => setAssigningProjectId(project.id)}
+                      onChangeLayer={handleChangeProjectLayer}
+                      onOpenDetailsModal={(project) => setDetailsProjectId(project.id)}
+                      embedded
+                    />
+                  ) : (
+                    <div className="px-5 py-10 text-center bg-slate-50/50 text-xs text-slate-500">
+                      Einplanen aus dem Backlog ist im Modus „Simuliertes Szenario“ verfügbar.
+                    </div>
+                  )}
+                </section>
               </>
             ) : activeView === 'presentation' ? (
               <PresentationView

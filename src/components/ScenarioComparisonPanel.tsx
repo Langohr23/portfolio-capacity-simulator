@@ -32,6 +32,7 @@ interface ScenarioComparisonPanelProps {
   onCloneScenario: (sourceScenarioId: string) => void;
   onRenameScenario: (scenarioId: string, newName: string) => void;
   onDeleteScenario: (scenarioId: string) => void;
+  embedded?: boolean;
 }
 
 export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = ({
@@ -42,9 +43,11 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
   onToggleCompare,
   onCloneScenario,
   onRenameScenario,
-  onDeleteScenario
+  onDeleteScenario,
+  embedded = false
 }) => {
   const [expanded, setExpanded] = useState(scenarios.length > 1);
+  const isExpanded = embedded || expanded;
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState('');
 
@@ -64,24 +67,40 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
   };
 
   return (
-    <section className="no-print bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+    <section
+      className={
+        embedded
+          ? 'no-print'
+          : 'no-print bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden'
+      }
+    >
       <div className="px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5 bg-slate-50/70">
-        <button
-          type="button"
-          onClick={() => setExpanded((v) => !v)}
-          className="inline-flex items-center gap-2 text-left"
-        >
-          <GitCompare className="w-4 h-4 text-violet-600" />
-          <span className="text-sm font-bold text-slate-900">
-            What-If-Szenario-Vergleich ({scenarios.length}{' '}
-            {scenarios.length === 1 ? 'Variante' : 'Varianten'})
-          </span>
-          {expanded ? (
-            <ChevronUp className="w-4 h-4 text-slate-500" />
-          ) : (
-            <ChevronDown className="w-4 h-4 text-slate-500" />
-          )}
-        </button>
+        {embedded ? (
+          <div className="inline-flex items-center gap-2 text-left">
+            <GitCompare className="w-4 h-4 text-violet-600" />
+            <span className="text-sm font-bold text-slate-900">
+              What-If-Szenario-Vergleich ({scenarios.length}{' '}
+              {scenarios.length === 1 ? 'Variante' : 'Varianten'})
+            </span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="inline-flex items-center gap-2 text-left"
+          >
+            <GitCompare className="w-4 h-4 text-violet-600" />
+            <span className="text-sm font-bold text-slate-900">
+              What-If-Szenario-Vergleich ({scenarios.length}{' '}
+              {scenarios.length === 1 ? 'Variante' : 'Varianten'})
+            </span>
+            {expanded ? (
+              <ChevronUp className="w-4 h-4 text-slate-500" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-slate-500" />
+            )}
+          </button>
+        )}
 
         <div className="flex items-center gap-2">
           <button
@@ -105,7 +124,7 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
         </div>
       </div>
 
-      {expanded && (
+      {isExpanded && (
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
