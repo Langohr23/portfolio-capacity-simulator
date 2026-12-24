@@ -12,6 +12,7 @@ Reine Frontend-Web-Applikation für die lokale IT-Portfolio-Kapazitätsplanung a
 - **Kapazitäts-Konfiguration & Personenplanung**
   - Planung auf **Personen- und Teamebene**: Einzelpersonen mit individueller Monats-Kapazität (Brutto-PT, Run & Compliance %, TechDebt %) und Spezialthemen/Skills pflegen; Team-Kapazitäten berechnen sich automatisch aus den zugeordneten Personen.
   - Multi-Personen-Zuweisung pro Projekt mit individuellen PT-Anteilen (auch teamübergreifend) sowie CSV-Import von `Bearbeiter`/`Assignee`-Spalten.
+  - **Projektleiter-Zuordnung (teamübergreifend):** Jede Person aus allen Teams kann zusätzlich als **Projektleiter (`PL`)** hinterlegt werden (ohne doppelte PT-Anrechnung; optional per CSV-Spalte `Projektleiter` / `Project Lead` importierbar, sichtbar in Tabelle & Backlog, inkl. Vorher/Nachher-Diff im Reiter *Änderungen* und CSV-Export). Im CSV-Import-Dialog lässt sich zudem die **Standard-Zuweisung für Jira-`Assignee`/`Bearbeiter`-Spalten** dauerhaft festlegen (`Projektleiter` als Standard, `Projektleiter + Bearbeiter` oder `Nur Bearbeiter`, gespeichert im `localStorage`).
   - Monatliche **Personen-Auslastungs-Heatmap** zum sofortigen Erkennen von Spezialisten-Engpässen (`> 100 %`).
   - Lineare Verteilung des Aufwands aktiver Projekte auf überlappende Monate (12, 15 oder 18 Monate Horizont); ungeplante Themen landen im **Unscheduled / Backlog** und lassen sich per Klick einplanen.
 - **Drei spezialisierte Ansichten (Reiter)**

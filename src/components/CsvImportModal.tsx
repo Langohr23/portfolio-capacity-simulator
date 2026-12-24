@@ -81,6 +81,11 @@ const TARGET_FIELDS: Array<{
     hint: 'Einzelne oder kommagetrennte Personen'
   },
   {
+    key: 'projectLead',
+    label: 'Projektleiter (optional)',
+    hint: 'Verantwortliche Person (ohne Doppelzählung PT)'
+  },
+  {
     key: 'startDate',
     label: 'StartDate',
     hint: 'DD.MM.YYYY oder YYYY-MM-DD'
@@ -107,6 +112,49 @@ const TARGET_FIELDS: Array<{
   }
 ];
 
+type AssigneeImportRole = 'projectLead' | 'both' | 'assignee';
+
+const ASSIGNEE_ROLE_STORAGE_KEY = 'portfolio_csv_assignee_role_v1';
+
+function loadAssigneeRole(): AssigneeImportRole {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const saved = window.localStorage.getItem(ASSIGNEE_ROLE_STORAGE_KEY);
+      if (saved === 'projectLead' || saved === 'both' || saved === 'assignee') {
+        return saved;
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'projectLead';
+}
+
+function saveAssigneeRole(role: AssigneeImportRole): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(ASSIGNEE_ROLE_STORAGE_KEY, role);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+function applyAssigneeRoleToMapping(
+  baseMapping: ColumnMapping,
+  sourceHeader: string | null,
+  role: AssigneeImportRole
+): ColumnMapping {
+  if (!sourceHeader) return baseMapping;
+  if (role === 'projectLead') {
+    return { ...baseMapping, projectLead: sourceHeader, assignee: null };
+  }
+  if (role === 'both') {
+    return { ...baseMapping, projectLead: sourceHeader, assignee: sourceHeader };
+  }
+  return { ...baseMapping, projectLead: null, assignee: sourceHeader };
+}
+
 export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   isOpen,
   initialFile,
@@ -131,6 +179,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     layer: null,
     team: null,
     assignee: null,
+    projectLead: null,
     startDate: null,
     endDate: null,
     effort: null,
@@ -140,6 +189,12 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   const [effortUnit, setEffortUnit] = useState<EffortUnit>('days');
   const [multiTeamStrategy, setMultiTeamStrategy] =
     useState<MultiTeamStrategy>('split');
+  const [assigneeRole, setAssigneeRole] = useState<AssigneeImportRole>(() =>
+    loadAssigneeRole()
+  );
+  const [detectedAssigneeHeader, setDetectedAssigneeHeader] = useState<
+    string | null
+  >(null);
   const [selectedIssueTypes, setSelectedIssueTypes] = useState<string[]>([]);
   const [keepUnreferencedExisting, setKeepUnreferencedExisting] =
     useState(false);
@@ -166,7 +221,12 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
       setRows(parsed.rows);
 
       const autoMap = autoMapColumns(parsed.headers);
-      setMapping(autoMap);
+      setDetectedAssigneeHeader(autoMap.assignee);
+      const effectiveMap =
+        autoMap.assignee && !autoMap.projectLead
+          ? applyAssigneeRoleToMapping(autoMap, autoMap.assignee, assigneeRole)
+          : autoMap;
+      setMapping(effectiveMap);
 
       // Guess effort unit from header name
       const effortHeader = (autoMap.effort || '').toLowerCase();
@@ -353,11 +413,27 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
 
   if (!isOpen) return null;
 
+  const handleAssigneeRoleChange = (nextRole: AssigneeImportRole) => {
+    setAssigneeRole(nextRole);
+    saveAssigneeRole(nextRole);
+    const sourceHeader =
+      detectedAssigneeHeader || mapping.projectLead || mapping.assignee;
+    if (sourceHeader) {
+      setMapping((prev) =>
+        applyAssigneeRoleToMapping(prev, sourceHeader, nextRole)
+      );
+    }
+  };
+
   const previewRows = rows.slice(0, 5);
-  const reverseMappedHeader = new Map<string, string>();
+  const reverseMappedHeader = new Map<string, string[]>();
   (Object.keys(mapping) as MappingFieldKey[]).forEach((k) => {
     const col = mapping[k];
-    if (col) reverseMappedHeader.set(col, k);
+    if (col) {
+      const existing = reverseMappedHeader.get(col) || [];
+      existing.push(k);
+      reverseMappedHeader.set(col, existing);
+    }
   });
 
   return (
@@ -468,8 +544,8 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
 
           {rows.length > 0 && (
             <>
-              {/* Delimiter & Effort Unit & Multi-Team Options */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {/* Delimiter, Effort Unit, Multi-Team & Assignee Role Options */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
                   <label className="block text-xs font-bold text-slate-800 mb-2">
                     Erkanntes Trennzeichen
@@ -543,6 +619,36 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                   </select>
                   <p className="mt-1.5 text-[11px] text-slate-500">
                     Kann später pro Zeile angepasst werden.
+                  </p>
+                </div>
+
+                <div className="bg-sky-50/70 border border-sky-200 rounded-xl p-3.5">
+                  <label className="block text-xs font-bold text-slate-800 mb-2">
+                    Jira-Assignee übernehmen als
+                  </label>
+                  <select
+                    value={assigneeRole}
+                    onChange={(e) =>
+                      handleAssigneeRoleChange(
+                        e.target.value as AssigneeImportRole
+                      )
+                    }
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-sky-300 bg-white text-xs font-semibold text-slate-800"
+                  >
+                    <option value="projectLead">
+                      Projektleiter (PL) — Standard
+                    </option>
+                    <option value="both">
+                      Projektleiter (PL) + Bearbeiter (PT)
+                    </option>
+                    <option value="assignee">Nur Bearbeiter (PT)</option>
+                  </select>
+                  <p className="mt-1.5 text-[11px] text-sky-900/80">
+                    {assigneeRole === 'projectLead'
+                      ? 'PT bleiben im Team-Pool (keine Doppelzählung).'
+                      : assigneeRole === 'both'
+                      ? 'Setzt PL und weist den Aufwand zusätzlich zu.'
+                      : 'Weist Aufwand operativ zu, ohne PL zu setzen.'}
                   </p>
                 </div>
               </div>
@@ -685,9 +791,9 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                               className="py-2 px-3 font-semibold text-slate-700 whitespace-nowrap"
                             >
                               <div>{h}</div>
-                              {mappedTarget && (
+                              {mappedTarget && mappedTarget.length > 0 && (
                                 <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded bg-blue-100 text-blue-800 text-[10px] font-bold">
-                                  → {mappedTarget}
+                                  → {mappedTarget.join(', ')}
                                 </span>
                               )}
                             </th>

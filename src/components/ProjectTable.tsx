@@ -14,6 +14,7 @@ import {
   RotateCcw,
   Search,
   User,
+  UserCheck,
   UserPlus
 } from 'lucide-react';
 import {
@@ -29,6 +30,7 @@ import {
   getProjectAssignmentsForMode,
   getProjectDatesForMode,
   getProjectEffortForFilter,
+  getProjectLeadIdForMode,
   getUnassignedProjectEffort,
   isProjectModified,
   round1
@@ -125,7 +127,10 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
             return person ? `${person.name} ${person.skills.join(' ')}` : '';
           })
           .join(' ');
-        const hay = `${p.key} ${p.title} ${p.teams.join(' ')} ${p.layer} ${assignedNamesAndSkills}`.toLowerCase();
+        const leadId = getProjectLeadIdForMode(p, scenarioView);
+        const leadPerson = leadId ? peopleById.get(leadId) : undefined;
+        const leadText = leadPerson ? `${leadPerson.name} PL Projektleiter` : '';
+        const hay = `${p.key} ${p.title} ${p.teams.join(' ')} ${p.layer} ${assignedNamesAndSkills} ${leadText}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       if (quickFilter === 'modified' && !isProjectModified(p)) return false;
@@ -506,6 +511,30 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                             </span>
                           ))}
                         </div>
+
+                        {(() => {
+                          const leadId = getProjectLeadIdForMode(p, scenarioView);
+                          if (!leadId) return null;
+                          const leadPerson = peopleById.get(leadId);
+                          const isHighlighted = selectedPersonId === leadId;
+                          return (
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border w-fit ${
+                                isHighlighted
+                                  ? 'bg-sky-600 text-white border-sky-600'
+                                  : 'bg-sky-50 text-sky-800 border-sky-200'
+                              }`}
+                              title={
+                                leadPerson
+                                  ? `Projektleiter: ${leadPerson.name} (${leadPerson.teamName})`
+                                  : `Projektleiter: ${leadId}`
+                              }
+                            >
+                              <UserCheck className="w-2.5 h-2.5 shrink-0" />
+                              PL: {leadPerson ? leadPerson.name : leadId}
+                            </span>
+                          );
+                        })()}
 
                         {assignments.length > 0 ? (
                           <div className="flex flex-wrap gap-1">

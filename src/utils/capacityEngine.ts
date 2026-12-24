@@ -411,6 +411,17 @@ export function detectDependencyConflicts(
   return conflictsMap;
 }
 
+export function getProjectLeadIdForMode(
+  project: Project,
+  mode: ScenarioView
+): string | null {
+  return (
+    (mode === 'original'
+      ? project.originalProjectLeadId
+      : project.projectLeadId) ?? null
+  );
+}
+
 export function isProjectModified(project: Project): boolean {
   return (
     project.status !== project.originalStatus ||
@@ -418,7 +429,8 @@ export function isProjectModified(project: Project): boolean {
     project.startDate !== project.originalStartDate ||
     project.endDate !== project.originalEndDate ||
     project.multiTeamMode === 'single' ||
-    !areAssignmentsEqual(project.assignments, project.originalAssignments)
+    !areAssignmentsEqual(project.assignments, project.originalAssignments) ||
+    (project.projectLeadId ?? null) !== (project.originalProjectLeadId ?? null)
   );
 }
 

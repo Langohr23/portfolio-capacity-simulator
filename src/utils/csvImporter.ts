@@ -298,8 +298,16 @@ const FIELD_ALIASES: Record<MappingFieldKey, string[]> = {
     'mitarbeiter',
     'resource',
     'ressource',
-    'lead',
     'spezialist'
+  ],
+  projectLead: [
+    'projektleiter',
+    'project lead',
+    'project manager',
+    'projektmanager',
+    'projektleitung',
+    'pl',
+    'pm'
   ],
   startDate: [
     'start date',
@@ -436,6 +444,7 @@ export function autoMapColumns(headers: string[]): ColumnMapping {
     layer: null,
     team: null,
     assignee: null,
+    projectLead: null,
     startDate: null,
     endDate: null,
     effort: null,
@@ -668,6 +677,49 @@ export function buildProjectsFromCsv(
       });
     }
 
+    let projectLeadId: string | null = null;
+    if (mapping.projectLead && row[mapping.projectLead]) {
+      const leadName = String(row[mapping.projectLead])
+        .split(/[,;/]+/)
+        .map((n) => n.trim())
+        .filter(Boolean)[0];
+      if (leadName) {
+        const lowLead = leadName.toLowerCase();
+        let leadPerson = peopleByName.get(lowLead);
+        if (!leadPerson) {
+          const existing = existingPeopleMap.get(lowLead);
+          if (existing) {
+            leadPerson = {
+              ...existing,
+              skills: [...existing.skills]
+            };
+          } else {
+            let candidateId = slugifyPersonId(leadName, peopleByName.size + 1);
+            let suffix = 2;
+            while (usedPersonIds.has(candidateId)) {
+              candidateId = `${slugifyPersonId(
+                leadName,
+                peopleByName.size + 1
+              )}-${suffix}`;
+              suffix += 1;
+            }
+            usedPersonIds.add(candidateId);
+            leadPerson = {
+              id: candidateId,
+              name: leadName,
+              teamName: teams[0] || 'Allgemein',
+              skills: [],
+              grossCapacityPerMonth: 20,
+              runCompliancePct: 25,
+              techDebtPct: 15
+            };
+          }
+          peopleByName.set(lowLead, leadPerson);
+        }
+        projectLeadId = leadPerson.id;
+      }
+    }
+
     const importedStatus = mapping.status
       ? normalizeProjectStatus(row[mapping.status])
       : 'active';
@@ -682,6 +734,8 @@ export function buildProjectsFromCsv(
       multiTeamMode: 'split',
       originalAssignments: rowAssignments.map((a) => ({ ...a })),
       assignments: rowAssignments.map((a) => ({ ...a })),
+      originalProjectLeadId: projectLeadId,
+      projectLeadId,
       originalStartDate: startDate,
       originalEndDate: endDate,
       startDate,

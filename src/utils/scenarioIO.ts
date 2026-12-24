@@ -313,6 +313,14 @@ export function parseScenarioJson(
       rawProject.assignments,
       knownPersonIds
     );
+    const rawOrigLead = asOptionalNonEmptyString(
+      rawProject.originalProjectLeadId
+    );
+    const rawLead = asOptionalNonEmptyString(rawProject.projectLeadId);
+    const originalProjectLeadId =
+      rawOrigLead && knownPersonIds.has(rawOrigLead) ? rawOrigLead : null;
+    const projectLeadId =
+      rawLead && knownPersonIds.has(rawLead) ? rawLead : null;
 
     normalizedProjects.push({
       id,
@@ -325,6 +333,8 @@ export function parseScenarioJson(
       pinnedTeam,
       originalAssignments,
       assignments,
+      originalProjectLeadId,
+      projectLeadId,
       originalStartDate,
       originalEndDate,
       startDate,

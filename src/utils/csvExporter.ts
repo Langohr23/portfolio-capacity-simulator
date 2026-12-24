@@ -70,6 +70,17 @@ export function buildDecisionAction(
     );
   }
 
+  const origLead = project.originalProjectLeadId ?? null;
+  const currLead = project.projectLeadId ?? null;
+  if (currLead !== origLead) {
+    if (currLead) {
+      const leadName = peopleMap?.get(currLead)?.name || currLead;
+      actions.push(`Projektleiter: ${leadName}`);
+    } else {
+      actions.push('Projektleiter entfernen');
+    }
+  }
+
   return actions.length > 0 ? actions.join(' · ') : 'Unverändert fortführen';
 }
 
@@ -88,6 +99,8 @@ export function generateDecisionListCsvContent(
     'Teams',
     'Original Personen',
     'Simulierte Personen',
+    'Original Projektleiter',
+    'Simulierter Projektleiter',
     'Aufwand (PT)',
     'Score',
     'Original Status',
@@ -121,6 +134,12 @@ export function generateDecisionListCsvContent(
       effectiveTeams,
       formatAssignmentsList(p.originalAssignments, peopleMap),
       formatAssignmentsList(p.assignments, peopleMap),
+      p.originalProjectLeadId
+        ? peopleMap.get(p.originalProjectLeadId)?.name || p.originalProjectLeadId
+        : '—',
+      p.projectLeadId
+        ? peopleMap.get(p.projectLeadId)?.name || p.projectLeadId
+        : '—',
       String(p.effortDays).replace('.', ','),
       p.score ?? '',
       p.originalStatus === 'completed'

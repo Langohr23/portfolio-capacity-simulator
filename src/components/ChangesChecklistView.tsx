@@ -14,6 +14,7 @@ import {
   MessageSquare,
   RotateCcw,
   Search,
+  UserCheck,
   Users
 } from 'lucide-react';
 import {
@@ -126,6 +127,18 @@ function buildJiraComment(
     );
   }
 
+  const origLead = project.originalProjectLeadId ?? null;
+  const currLead = project.projectLeadId ?? null;
+  if (currLead !== origLead) {
+    const oldName = origLead
+      ? peopleMap.get(origLead)?.name || origLead
+      : 'Keiner';
+    const newName = currLead
+      ? peopleMap.get(currLead)?.name || currLead
+      : 'Keiner';
+    lines.push(`- Projektleiter: ${oldName} → ${newName}`);
+  }
+
   if (project.multiTeamMode === 'single' && project.pinnedTeam) {
     lines.push(`- Team-Fokus: ${project.pinnedTeam}`);
   }
@@ -228,9 +241,12 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
         ]
           .map((a) => peopleMap.get(a.personId)?.name || '')
           .join(' ');
+        const leadNames = [p.originalProjectLeadId, p.projectLeadId]
+          .map((id) => (id ? peopleMap.get(id)?.name || '' : ''))
+          .join(' ');
         const hay = `${p.key} ${p.title} ${p.teams.join(
           ' '
-        )} ${peopleNames} ${p.layer}`.toLowerCase();
+        )} ${peopleNames} ${leadNames} ${p.layer}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
 
@@ -475,6 +491,8 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
               p.assignments,
               p.originalAssignments
             );
+            const leadChanged =
+              (p.projectLeadId ?? null) !== (p.originalProjectLeadId ?? null);
             const teamPinned = p.multiTeamMode === 'single' && p.pinnedTeam;
 
             const actionSummary = buildDecisionAction(p, peopleMap);
@@ -706,6 +724,30 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
                               {formatAssignments(p.assignments, peopleMap)}
                             </span>
                           </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {leadChanged && (
+                      <div className="rounded-lg border border-sky-200 bg-sky-50/60 p-3">
+                        <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-sky-800 mb-1.5">
+                          <UserCheck className="w-3.5 h-3.5" />
+                          Projektleiter
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-slate-500 line-through">
+                            {p.originalProjectLeadId
+                              ? peopleMap.get(p.originalProjectLeadId)?.name ||
+                                p.originalProjectLeadId
+                              : 'Keiner'}
+                          </span>
+                          <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span className="font-bold text-slate-900">
+                            {p.projectLeadId
+                              ? peopleMap.get(p.projectLeadId)?.name ||
+                                p.projectLeadId
+                              : 'Keiner'}
+                          </span>
                         </div>
                       </div>
                     )}

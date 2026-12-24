@@ -29,6 +29,7 @@ import {
   getEffectiveTeams,
   getProjectAssignmentsForMode,
   getProjectEffortForFilter,
+  getProjectLeadIdForMode,
   getUnassignedProjectEffort,
   isProjectModified
 } from './utils/capacityEngine';
@@ -287,7 +288,8 @@ export function App() {
               shiftMonths: 0,
               multiTeamMode: 'split',
               pinnedTeam: undefined,
-              assignments: (p.originalAssignments || []).map((a) => ({ ...a }))
+              assignments: (p.originalAssignments || []).map((a) => ({ ...a })),
+              projectLeadId: p.originalProjectLeadId ?? null
             }
           : p
       )
@@ -323,7 +325,8 @@ export function App() {
         shiftMonths: 0,
         multiTeamMode: 'split',
         pinnedTeam: undefined,
-        assignments: (p.originalAssignments || []).map((a) => ({ ...a }))
+        assignments: (p.originalAssignments || []).map((a) => ({ ...a })),
+        projectLeadId: p.originalProjectLeadId ?? null
       }))
     );
     setAppliedChangeIds([]);
@@ -334,7 +337,8 @@ export function App() {
     projectId: string,
     assignments: ProjectAssignment[],
     updatedEffortDays?: number,
-    updatedTeams?: string[]
+    updatedTeams?: string[],
+    updatedProjectLeadId?: string | null
   ) => {
     setProjects((prev) =>
       prev.map((p) => {
@@ -351,6 +355,10 @@ export function App() {
           multiTeamMode: keepPin ? p.multiTeamMode : 'split',
           pinnedTeam: keepPin,
           assignments: assignments.map((a) => ({ ...a })),
+          projectLeadId:
+            updatedProjectLeadId !== undefined
+              ? updatedProjectLeadId
+              : p.projectLeadId ?? null,
           effortDays:
             updatedEffortDays !== undefined ? updatedEffortDays : p.effortDays
         };
@@ -567,9 +575,12 @@ export function App() {
       if (selectedLayer !== 'ALL' && p.layer !== selectedLayer) return false;
 
       if (selectedPersonId !== 'ALL' && selectedPersonId !== 'UNASSIGNED') {
-        return getProjectAssignmentsForMode(p, scenarioView).some(
+        const isAssigned = getProjectAssignmentsForMode(p, scenarioView).some(
           (a) => a.personId === selectedPersonId && a.effortDays > 0
         );
+        const isLead =
+          getProjectLeadIdForMode(p, scenarioView) === selectedPersonId;
+        return isAssigned || isLead;
       }
 
       if (selectedPersonId === 'UNASSIGNED') {
@@ -757,6 +768,8 @@ export function App() {
       (p.originalAssignments || []).forEach((a) => {
         if (a.effortDays > 0) set.add(a.personId);
       });
+      if (p.projectLeadId) set.add(p.projectLeadId);
+      if (p.originalProjectLeadId) set.add(p.originalProjectLeadId);
     });
     return Array.from(set);
   }, [projects]);

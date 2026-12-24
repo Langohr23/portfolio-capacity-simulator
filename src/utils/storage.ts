@@ -29,7 +29,13 @@ export function loadPersistedState(): PersistedState | null {
         originalAssignments: Array.isArray(p.originalAssignments)
           ? p.originalAssignments
           : [],
-        assignments: Array.isArray(p.assignments) ? p.assignments : []
+        assignments: Array.isArray(p.assignments) ? p.assignments : [],
+        originalProjectLeadId:
+          typeof p.originalProjectLeadId === 'string'
+            ? p.originalProjectLeadId
+            : null,
+        projectLeadId:
+          typeof p.projectLeadId === 'string' ? p.projectLeadId : null
       }))
     };
   } catch {

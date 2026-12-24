@@ -169,7 +169,8 @@ export function createDemoPortfolio(): {
     effortDays: number,
     score: number,
     dependencies: string[] = [],
-    assignments: ProjectAssignment[] = []
+    assignments: ProjectAssignment[] = [],
+    projectLeadId: string | null = null
   ): Project => {
     const { start, end } = monthRange(year, month, startOffset, endOffset);
     return {
@@ -182,6 +183,8 @@ export function createDemoPortfolio(): {
       multiTeamMode: 'split',
       originalAssignments: assignments.map((a) => ({ ...a })),
       assignments: assignments.map((a) => ({ ...a })),
+      originalProjectLeadId: projectLeadId,
+      projectLeadId,
       originalStartDate: start,
       originalEndDate: end,
       startDate: start,
@@ -206,7 +209,8 @@ export function createDemoPortfolio(): {
     effortDays: number,
     score: number,
     dependencies: string[] = [],
-    assignments: ProjectAssignment[] = []
+    assignments: ProjectAssignment[] = [],
+    projectLeadId: string | null = null
   ): Project => ({
     id,
     key,
@@ -217,6 +221,8 @@ export function createDemoPortfolio(): {
     multiTeamMode: 'split',
     originalAssignments: assignments.map((a) => ({ ...a })),
     assignments: assignments.map((a) => ({ ...a })),
+    originalProjectLeadId: projectLeadId,
+    projectLeadId,
     originalStartDate: null,
     originalEndDate: null,
     startDate: null,
@@ -246,7 +252,8 @@ export function createDemoPortfolio(): {
       [
         { personId: 'p-anna-weber', effortDays: 70 },
         { personId: 'p-miriam-koch', effortDays: 25 }
-      ]
+      ],
+      'p-anna-weber'
     ),
     makeScheduled(
       'demo-2',
@@ -263,7 +270,8 @@ export function createDemoPortfolio(): {
       [
         { personId: 'p-lukas-klein', effortDays: 95 },
         { personId: 'p-timo-schulz', effortDays: 70 }
-      ]
+      ],
+      'p-lukas-klein'
     ),
     makeScheduled(
       'demo-3',
@@ -294,7 +302,8 @@ export function createDemoPortfolio(): {
       [
         { personId: 'p-jonas-becker', effortDays: 100 },
         { personId: 'p-elena-wagner', effortDays: 60 }
-      ]
+      ],
+      'p-jonas-becker'
     ),
     makeScheduled(
       'demo-5',
@@ -311,7 +320,8 @@ export function createDemoPortfolio(): {
       [
         { personId: 'p-stefan-hoffmann', effortDays: 120 },
         { personId: 'p-katrin-bauer', effortDays: 45 }
-      ]
+      ],
+      'p-stefan-hoffmann'
     ),
     makeScheduled(
       'demo-6',
@@ -342,7 +352,8 @@ export function createDemoPortfolio(): {
       [
         { personId: 'p-markus-neumann', effortDays: 95 },
         { personId: 'p-jonas-becker', effortDays: 55 }
-      ]
+      ],
+      'p-markus-neumann'
     ),
     makeScheduled(
       'demo-8',
@@ -360,7 +371,8 @@ export function createDemoPortfolio(): {
         { personId: 'p-stefan-hoffmann', effortDays: 50 },
         { personId: 'p-katrin-bauer', effortDays: 50 },
         { personId: 'p-elena-wagner', effortDays: 40 }
-      ]
+      ],
+      'p-anna-weber' // Cross-team PL example
     ),
     makeScheduled(
       'demo-9',
@@ -433,7 +445,8 @@ export function createDemoPortfolio(): {
       [
         { personId: 'p-sophie-richter', effortDays: 75 },
         { personId: 'p-anna-weber', effortDays: 40 }
-      ]
+      ],
+      'p-elena-wagner' // Cross-team PL example
     ),
     makeUnscheduled(
       'demo-14',
@@ -445,7 +458,8 @@ export function createDemoPortfolio(): {
       70,
       74,
       ['DAT-401'],
-      [{ personId: 'p-markus-neumann', effortDays: 70 }]
+      [{ personId: 'p-markus-neumann', effortDays: 70 }],
+      'p-markus-neumann'
     ),
     makeUnscheduled(
       'demo-15',

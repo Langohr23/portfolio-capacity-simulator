@@ -5,6 +5,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  UserCheck,
   UserPlus,
   Users,
   X
@@ -30,7 +31,8 @@ interface ProjectAssignmentModalProps {
     projectId: string,
     assignments: ProjectAssignment[],
     updatedEffortDays?: number,
-    updatedTeams?: string[]
+    updatedTeams?: string[],
+    updatedProjectLeadId?: string | null
   ) => void;
   onQuickAddPerson: (person: PersonCapacity) => void;
 }
@@ -67,6 +69,9 @@ export const ProjectAssignmentModal: React.FC<ProjectAssignmentModalProps> = ({
 }) => {
   const [draftMap, setDraftMap] = useState<Record<string, number>>({});
   const [draftTeams, setDraftTeams] = useState<string[]>([]);
+  const [draftProjectLeadId, setDraftProjectLeadId] = useState<string | null>(
+    null
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [adjustProjectEffort, setAdjustProjectEffort] = useState(false);
 
@@ -89,6 +94,7 @@ export const ProjectAssignmentModal: React.FC<ProjectAssignmentModalProps> = ({
       setDraftTeams(
         project.teams.length > 0 ? [...project.teams] : ['Allgemein']
       );
+      setDraftProjectLeadId(project.projectLeadId ?? null);
       setSearchQuery('');
       setAdjustProjectEffort(false);
       setShowAddForm(false);
@@ -200,6 +206,7 @@ export const ProjectAssignmentModal: React.FC<ProjectAssignmentModalProps> = ({
       }
     });
     setDraftMap(next);
+    setDraftProjectLeadId(project.originalProjectLeadId ?? null);
   };
 
   const handleCreateQuickPerson = () => {
@@ -250,7 +257,8 @@ export const ProjectAssignmentModal: React.FC<ProjectAssignmentModalProps> = ({
       project.id,
       assignments,
       adjustProjectEffort && assignedTotal > 0 ? assignedTotal : undefined,
-      draftTeams
+      draftTeams,
+      draftProjectLeadId
     );
     onClose();
   };
@@ -283,6 +291,22 @@ export const ProjectAssignmentModal: React.FC<ProjectAssignmentModalProps> = ({
       ...draftTeams
     ])
   ).filter(Boolean);
+
+  const peopleGroupedByTeam = (() => {
+    const map = new Map<string, PersonCapacity[]>();
+    people.forEach((person) => {
+      const t = person.teamName || 'Allgemein';
+      const arr = map.get(t) || [];
+      arr.push(person);
+      map.set(t, arr);
+    });
+    return Array.from(map.entries())
+      .sort(([a], [b]) => a.localeCompare(b, 'de'))
+      .map(([teamName, members]) => ({
+        teamName,
+        members: [...members].sort((a, b) => a.name.localeCompare(b.name, 'de'))
+      }));
+  })();
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
@@ -390,8 +414,44 @@ export const ProjectAssignmentModal: React.FC<ProjectAssignmentModalProps> = ({
           </div>
         </div>
 
-        {/* Project Teams + Search & Quick Add Person */}
+        {/* Project Lead + Project Teams + Search & Quick Add Person */}
         <div className="px-6 pt-4 pb-2 space-y-3">
+          <div className="p-3 rounded-xl border border-sky-200 bg-sky-50/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+                <UserCheck className="w-4 h-4" />
+              </div>
+              <div>
+                <label
+                  htmlFor="project-lead-select"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-sky-900"
+                >
+                  Projektleiter (aus allen Teams)
+                </label>
+                <p className="text-[10px] text-sky-700/80">
+                  Verantwortungsrolle — wird nicht doppelt auf PT-Kapazität angerechnet
+                </p>
+              </div>
+            </div>
+            <select
+              id="project-lead-select"
+              value={draftProjectLeadId ?? ''}
+              onChange={(e) => setDraftProjectLeadId(e.target.value || null)}
+              className="px-2.5 py-1.5 rounded-lg border border-sky-300 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-sky-500 min-w-[240px]"
+            >
+              <option value="">— Kein Projektleiter —</option>
+              {peopleGroupedByTeam.map((group) => (
+                <optgroup key={group.teamName} label={group.teamName}>
+                  {group.members.map((person) => (
+                    <option key={person.id} value={person.id}>
+                      {person.name} ({person.teamName})
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </div>
+
           <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">

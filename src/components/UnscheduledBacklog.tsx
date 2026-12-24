@@ -5,6 +5,7 @@ import {
   ChevronUp,
   Inbox,
   User,
+  UserCheck,
   UserPlus
 } from 'lucide-react';
 import {
@@ -137,6 +138,12 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
                   {p.score !== null && (
                     <span className="text-xs text-slate-500 tabular-nums">
                       Score {p.score}
+                    </span>
+                  )}
+                  {p.projectLeadId && (
+                    <span className="inline-flex items-center gap-1 text-[11px] bg-sky-50 text-sky-800 border border-sky-200 px-2 py-0.5 rounded-md font-semibold">
+                      <UserCheck className="w-3 h-3" />
+                      PL: {peopleById.get(p.projectLeadId)?.name || p.projectLeadId}
                     </span>
                   )}
                   {(p.assignments || []).filter((a) => a.effortDays > 0).length > 0 ? (

@@ -61,6 +61,8 @@ export interface Project {
   pinnedTeam?: string;
   originalAssignments: ProjectAssignment[];
   assignments: ProjectAssignment[];
+  originalProjectLeadId?: string | null;
+  projectLeadId?: string | null;
   originalStartDate: string | null;
   originalEndDate: string | null;
   startDate: string | null;
@@ -89,6 +91,7 @@ export type MappingFieldKey =
   | 'layer'
   | 'team'
   | 'assignee'
+  | 'projectLead'
   | 'startDate'
   | 'endDate'
   | 'effort'
