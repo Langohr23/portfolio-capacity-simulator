@@ -6,7 +6,8 @@ import {
   LayerConfig,
   PersonCapacity,
   ResourceType,
-  TeamCapacity
+  TeamCapacity,
+  isDefaultMandatoryLayerId
 } from '../types/portfolio';
 import { round1 } from './capacityEngine';
 import { triggerTextDownload } from './csvExporter';
@@ -20,7 +21,7 @@ export type CapacityImportMode = 'merge' | 'replace';
 
 export interface CapacityPresetSnapshot {
   format: typeof CAPACITY_FORMAT;
-  version: 4;
+  version: 5;
   exportedAt: string;
   layers: LayerConfig[];
   departments: Department[];
@@ -112,13 +113,17 @@ export function exportCapacitiesJson(
 ): string {
   const snapshot: CapacityPresetSnapshot = {
     format: CAPACITY_FORMAT,
-    version: 4,
+    version: 5,
     exportedAt: new Date().toISOString(),
     layers: layers.map((l) => ({
       id: l.id,
       label: l.label,
       shortLabel: l.shortLabel,
-      color: l.color
+      color: l.color,
+      isMandatory:
+        typeof l.isMandatory === 'boolean'
+          ? l.isMandatory
+          : isDefaultMandatoryLayerId(l.id || l.label)
     })),
     departments: departments.map((d) => ({
       id: d.id,
@@ -383,7 +388,11 @@ export function parseCapacitiesJson(rawText: string): CapacitiesParseResult {
       const color =
         asNonEmptyString(rawL.color) ??
         LAYER_COLORS[list.length % LAYER_COLORS.length];
-      list.push({ id, label: label ?? id, shortLabel, color });
+      const isMandatory =
+        typeof rawL.isMandatory === 'boolean'
+          ? rawL.isMandatory
+          : isDefaultMandatoryLayerId(id || label || '');
+      list.push({ id, label: label ?? id, shortLabel, color, isMandatory });
     }
     if (list.length > 0) {
       normalizedLayers = list;
@@ -685,7 +694,12 @@ export function mergeImportedCapacities(params: {
           id: existing.id,
           label: imp.label,
           shortLabel: imp.shortLabel,
-          color: imp.color
+          color: imp.color,
+          isMandatory:
+            typeof imp.isMandatory === 'boolean'
+              ? imp.isMandatory
+              : existing.isMandatory ??
+                isDefaultMandatoryLayerId(imp.id || imp.label)
         });
       } else {
         addedLayersCount += 1;
@@ -696,7 +710,11 @@ export function mergeImportedCapacities(params: {
           id: uniqueId,
           label: imp.label,
           shortLabel: imp.shortLabel,
-          color: imp.color
+          color: imp.color,
+          isMandatory:
+            typeof imp.isMandatory === 'boolean'
+              ? imp.isMandatory
+              : isDefaultMandatoryLayerId(imp.id || imp.label)
         });
       }
     });

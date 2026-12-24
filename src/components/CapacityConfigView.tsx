@@ -275,7 +275,13 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
     setIsDirty(true);
     setDraftLayers((prev) => [
       ...prev,
-      { id, label: trimmedLabel, shortLabel, color: newLayerColor }
+      {
+        id,
+        label: trimmedLabel,
+        shortLabel,
+        color: newLayerColor,
+        isMandatory: false
+      }
     ]);
     setNewLayerLabel('');
     setNewLayerShortLabel('');
@@ -491,7 +497,8 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
         id: l.id,
         label,
         shortLabel: l.shortLabel.trim() || label,
-        color: l.color || '#64748b'
+        color: l.color || '#64748b',
+        isMandatory: Boolean(l.isMandatory)
       };
     });
     const syncedDepts: Department[] = draftDepartments.map((d) => ({
@@ -763,6 +770,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                     <th className="py-2.5 px-3 min-w-[140px]">Kurzname</th>
                     <th className="py-2.5 px-3 min-w-[175px]">Farbe</th>
                     <th className="py-2.5 px-3 min-w-[140px]">Vorschau</th>
+                    <th className="py-2.5 px-3 w-28 text-center">Pflicht / Schutz</th>
                     <th className="py-2.5 px-3 w-24 text-right">Projekte</th>
                     <th className="py-2.5 px-3 w-12"></th>
                   </tr>
@@ -865,6 +873,32 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                             />
                             {layer.shortLabel || layer.label || 'Layer'}
                           </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-center">
+                          <label
+                            className="inline-flex items-center gap-1.5 cursor-pointer select-none"
+                            title="Schützt Projekte dieses Layers vor versehentlichem Pausieren, Stoppen oder Verschieben (CAB-Override-Begründung erforderlich)"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={Boolean(layer.isMandatory)}
+                              onChange={(e) =>
+                                handleUpdateLayer(layer.id, {
+                                  isMandatory: e.target.checked
+                                })
+                              }
+                              className="rounded border-slate-300 text-slate-900 focus:ring-slate-500"
+                            />
+                            <span
+                              className={`text-[10px] font-semibold ${
+                                layer.isMandatory
+                                  ? 'text-slate-900'
+                                  : 'text-slate-400'
+                              }`}
+                            >
+                              {layer.isMandatory ? 'Pflicht' : 'Frei'}
+                            </span>
+                          </label>
                         </td>
                         <td className="py-2.5 px-3 text-right tabular-nums font-medium text-slate-700">
                           {count}

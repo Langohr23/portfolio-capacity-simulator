@@ -2,19 +2,22 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
+  ArrowDownToLine,
   ArrowUp,
   ArrowUpDown,
   Calendar,
   Check,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Flag,
   GitBranch,
-  Pause,
+  Lock,
+  MessageSquare,
   Pencil,
-  Play,
   RotateCcw,
   Search,
+  ShieldAlert,
+  Sliders,
   User,
   UserCheck,
   UserPlus,
@@ -22,11 +25,16 @@ import {
 } from 'lucide-react';
 import {
   DependencyConflict,
+  GovernanceWarning,
   LayerConfig,
   MonthBucket,
   PersonCapacity,
+  PortfolioLayer,
   Project,
+  ProjectStatus,
+  ResourceTypeFilter,
   ScenarioView,
+  TeamCapacity,
   getLayerBadgeStyle,
   getPersonResourceType,
   getPriorityMeta,
@@ -40,6 +48,7 @@ import {
   getProjectLayerForMode,
   getProjectLeadIdForMode,
   getUnassignedProjectEffort,
+  isProjectMandatory,
   isProjectModified,
   round1
 } from '../utils/capacityEngine';
@@ -57,40 +66,59 @@ export type TableQuickFilter =
   | 'modified'
   | 'conflicts'
   | 'paused'
+  | 'stopped'
   | 'completed';
 
 interface ProjectTableProps {
   projects: Project[];
   layers: LayerConfig[];
   people: PersonCapacity[];
+  teamCapacities: TeamCapacity[];
   months: MonthBucket[];
+  selectedDepartmentId: string;
   selectedTeam: string;
   selectedPersonId: string;
+  selectedResourceType: ResourceTypeFilter;
   scenarioView: ScenarioView;
   conflictsMap: Map<string, DependencyConflict[]>;
-  onToggleStatus: (projectId: string) => void;
+  governanceWarningsMap: Map<string, GovernanceWarning[]>;
+  onChangeStatus: (projectId: string, status: ProjectStatus) => void;
+  onChangeLayer: (projectId: string, layer: PortfolioLayer) => void;
+  onMoveToBacklog: (projectId: string) => void;
   onShiftMonths: (projectId: string, delta: number) => void;
   onUpdateDates: (projectId: string, startDate: string, endDate: string) => void;
   onRevertProject: (projectId: string) => void;
   onSetMultiTeamPin: (projectId: string, pinnedTeam: string | null) => void;
   onOpenAssignModal: (project: Project) => void;
+  onOpenDetailsModal: (project: Project) => void;
+  onOpenCabNote: (project: Project) => void;
+  onPauseExclusivePeers?: (project: Project) => void;
 }
 
 export const ProjectTable: React.FC<ProjectTableProps> = ({
   projects,
   layers,
   people,
+  teamCapacities,
   months,
+  selectedDepartmentId,
   selectedTeam,
   selectedPersonId,
+  selectedResourceType,
   scenarioView,
   conflictsMap,
-  onToggleStatus,
+  governanceWarningsMap,
+  onChangeStatus,
+  onChangeLayer,
+  onMoveToBacklog,
   onShiftMonths,
   onUpdateDates,
   onRevertProject,
   onSetMultiTeamPin,
-  onOpenAssignModal
+  onOpenAssignModal,
+  onOpenDetailsModal,
+  onOpenCabNote,
+  onPauseExclusivePeers
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [quickFilter, setQuickFilter] = useState<TableQuickFilter>('all');
@@ -174,8 +202,15 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
         if (!hay.includes(q)) return false;
       }
       if (quickFilter === 'modified' && !isProjectModified(p)) return false;
-      if (quickFilter === 'conflicts' && !conflictsMap.has(p.id)) return false;
+      if (
+        quickFilter === 'conflicts' &&
+        !conflictsMap.has(p.id) &&
+        !governanceWarningsMap.has(p.id)
+      ) {
+        return false;
+      }
       if (quickFilter === 'paused' && p.status !== 'paused') return false;
+      if (quickFilter === 'stopped' && p.status !== 'stopped') return false;
       if (quickFilter === 'completed' && p.status !== 'completed') return false;
       return true;
     });
@@ -194,14 +229,20 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
           people,
           selectedTeam,
           selectedPersonId,
-          scenarioView
+          scenarioView,
+          selectedResourceType,
+          selectedDepartmentId,
+          teamCapacities
         );
         const eb = getProjectEffortForFilter(
           b,
           people,
           selectedTeam,
           selectedPersonId,
-          scenarioView
+          scenarioView,
+          selectedResourceType,
+          selectedDepartmentId,
+          teamCapacities
         );
         if (ea !== eb) return (ea - eb) * mul;
         return a.key.localeCompare(b.key);
@@ -218,13 +259,17 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
     projects,
     people,
     peopleById,
+    teamCapacities,
     searchQuery,
     quickFilter,
     sortField,
     sortDir,
     conflictsMap,
+    governanceWarningsMap,
+    selectedDepartmentId,
     selectedTeam,
     selectedPersonId,
+    selectedResourceType,
     scenarioView
   ]);
 
@@ -232,15 +277,17 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
     let modified = 0;
     let conflicts = 0;
     let paused = 0;
+    let stopped = 0;
     let completed = 0;
     for (const p of projects) {
       if (isProjectModified(p)) modified++;
-      if (conflictsMap.has(p.id)) conflicts++;
+      if (conflictsMap.has(p.id) || governanceWarningsMap.has(p.id)) conflicts++;
       if (p.status === 'paused') paused++;
+      if (p.status === 'stopped') stopped++;
       if (p.status === 'completed') completed++;
     }
-    return { modified, conflicts, paused, completed };
-  }, [projects, conflictsMap]);
+    return { modified, conflicts, paused, stopped, completed };
+  }, [projects, conflictsMap, governanceWarningsMap]);
 
   const computeBarStyle = (
     startIso: string | null,
@@ -300,6 +347,14 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                 { id: 'modified', label: `Geändert (${counts.modified})` },
                 { id: 'conflicts', label: `Konflikte (${counts.conflicts})` },
                 { id: 'paused', label: `Pausiert (${counts.paused})` },
+                ...(counts.stopped > 0
+                  ? [
+                      {
+                        id: 'stopped' as const,
+                        label: `Gestoppt (${counts.stopped})`
+                      }
+                    ]
+                  : []),
                 ...(counts.completed > 0
                   ? [
                       {
@@ -400,7 +455,20 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                 const rowStatus = isOriginalView ? p.originalStatus : p.status;
                 const isCompleted = rowStatus === 'completed';
                 const isPaused = rowStatus === 'paused';
+                const isStopped = rowStatus === 'stopped';
                 const conflicts = conflictsMap.get(p.id) || [];
+                const govWarnings = governanceWarningsMap.get(p.id) || [];
+                const isMandatory = isProjectMandatory(p, layers, scenarioView);
+                const deadlineExceeded = govWarnings.some(
+                  (w) => w.kind === 'deadline'
+                );
+                const deadlineMarkerPct = p.hardDeadline
+                  ? (() => {
+                      const dMs = isoToUtcMs(p.hardDeadline);
+                      if (dMs < horizonStartMs || dMs > horizonEndMs) return null;
+                      return ((dMs - horizonStartMs) / horizonSpanMs) * 100;
+                    })()
+                  : null;
                 const modified = isProjectModified(p);
                 const effectiveTeams = getEffectiveTeams(p);
                 const assignments = getProjectAssignmentsForMode(p, scenarioView).filter(
@@ -413,7 +481,10 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                     people,
                     selectedTeam,
                     selectedPersonId,
-                    scenarioView
+                    scenarioView,
+                    selectedResourceType,
+                    selectedDepartmentId,
+                    teamCapacities
                   )
                 );
 
@@ -445,49 +516,45 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                         : 'hover:bg-slate-50/80'
                     }`}
                   >
-                    {/* Status Toggle */}
+                    {/* Status Selector & Backlog Action */}
                     <td className="py-3 px-4 align-top">
-                      {isCompleted ? (
-                        <span
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border bg-slate-100 text-slate-700 border-slate-300"
-                          title="Bereits abgeschlossen (aus Import)"
-                        >
-                          <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                          Abgeschlossen
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
+                      <div className="flex flex-col gap-1.5 w-[124px]">
+                        <select
+                          aria-label={`Status für ${p.key}`}
                           disabled={isOriginalView}
-                          onClick={() => onToggleStatus(p.id)}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
-                            isOriginalView ? 'opacity-60 cursor-not-allowed ' : ''
-                          }${
-                            isActive
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                              : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
-                          }`}
-                          title={
-                            isOriginalView
-                              ? 'In Original-Ansicht schreibgeschützt'
-                              : isActive
-                              ? 'Klicken zum Pausieren'
-                              : 'Klicken zum Aktivieren'
+                          value={rowStatus}
+                          onChange={(e) =>
+                            onChangeStatus(p.id, e.target.value as ProjectStatus)
                           }
+                          className={`w-full px-2 py-1 rounded-full text-[11px] font-semibold border focus:outline-none transition-colors ${
+                            isOriginalView ? 'opacity-65 cursor-not-allowed ' : 'cursor-pointer '
+                          }${
+                            rowStatus === 'active'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : rowStatus === 'paused'
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : rowStatus === 'stopped'
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : 'bg-slate-100 text-slate-700 border-slate-300'
+                          }`}
                         >
-                          {isActive ? (
-                            <>
-                              <Play className="w-3 h-3 fill-current" />
-                              Aktiv
-                            </>
-                          ) : (
-                            <>
-                              <Pause className="w-3 h-3 fill-current" />
-                              Pausiert
-                            </>
-                          )}
-                        </button>
-                      )}
+                          <option value="active">Aktiv</option>
+                          <option value="paused">Pausiert</option>
+                          <option value="stopped">Gestoppt</option>
+                          <option value="completed">Abgeschlossen</option>
+                        </select>
+                        {!isOriginalView && !isCompleted && startDate && endDate && (
+                          <button
+                            type="button"
+                            onClick={() => onMoveToBacklog(p.id)}
+                            className="inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded border border-slate-200 bg-white hover:bg-amber-50 hover:border-amber-200 hover:text-amber-800 text-slate-500 text-[10px] font-medium transition-colors"
+                            title="Projekt aus der Planung nehmen und zurück ins Backlog setzen"
+                          >
+                            <ArrowDownToLine className="w-2.5 h-2.5" />
+                            Ins Backlog
+                          </button>
+                        )}
+                      </div>
                     </td>
 
                     {/* Project & Layer & Conflicts */}
@@ -499,7 +566,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                         <div className="min-w-0">
                           <div
                             className={`font-semibold leading-snug ${
-                              isPaused
+                              isPaused || isStopped
                                 ? 'line-through text-slate-500'
                                 : isCompleted
                                 ? 'text-slate-600'
@@ -509,12 +576,90 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                             {p.title}
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                            <span
-                              className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border"
-                              style={getLayerBadgeStyle(layerCfg.color)}
-                            >
-                              {layerCfg.shortLabel}
-                            </span>
+                            {isOriginalView ? (
+                              <span
+                                className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border"
+                                style={getLayerBadgeStyle(layerCfg.color)}
+                              >
+                                {layerCfg.shortLabel}
+                              </span>
+                            ) : (
+                              <select
+                                aria-label={`Portfolio-Layer für ${p.key}`}
+                                value={layerCfg.id}
+                                onChange={(e) =>
+                                  onChangeLayer(p.id, e.target.value)
+                                }
+                                className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold border cursor-pointer focus:outline-none"
+                                style={getLayerBadgeStyle(layerCfg.color)}
+                                title="Portfolio-Layer direkt ändern"
+                              >
+                                {layers.map((l) => (
+                                  <option
+                                    key={l.id}
+                                    value={l.id}
+                                    className="bg-white text-slate-900 font-medium"
+                                  >
+                                    {l.shortLabel}
+                                  </option>
+                                ))}
+                                {!layers.some((l) => l.id === layerCfg.id) && (
+                                  <option
+                                    value={layerCfg.id}
+                                    className="bg-white text-slate-900 font-medium"
+                                  >
+                                    {layerCfg.shortLabel}
+                                  </option>
+                                )}
+                              </select>
+                            )}
+                            {isMandatory && (
+                              <span
+                                className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-800 bg-slate-100 border border-slate-300 px-1.5 py-0.5 rounded"
+                                title="Pflichtvorhaben (CAB-Schutz aktiv)"
+                              >
+                                <Lock className="w-2.5 h-2.5" />
+                                Pflicht
+                              </span>
+                            )}
+                            {p.isOverrideDecision && (
+                              <span
+                                className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded"
+                                title={
+                                  p.cabDecisionReason ||
+                                  'CAB-Override durchgeführt'
+                                }
+                              >
+                                <ShieldAlert className="w-2.5 h-2.5" />
+                                Override
+                              </span>
+                            )}
+                            {p.hardDeadline && (
+                              <span
+                                className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded border tabular-nums ${
+                                  deadlineExceeded
+                                    ? 'bg-red-50 text-red-700 border-red-300'
+                                    : 'bg-slate-50 text-slate-600 border-slate-200'
+                                }`}
+                                title={`Harte Frist${
+                                  p.deadlineLabel ? ` (${p.deadlineLabel})` : ''
+                                }: ${formatDateDE(p.hardDeadline)}`}
+                              >
+                                <Flag className="w-2.5 h-2.5" />
+                                {p.deadlineLabel
+                                  ? `${p.deadlineLabel}: `
+                                  : 'Frist '}
+                                {formatDateShortDE(p.hardDeadline)}
+                              </span>
+                            )}
+                            {p.exclusiveGroup && (
+                              <span
+                                className="inline-flex items-center text-[10px] font-medium text-violet-700 bg-violet-50 border border-violet-200 px-1.5 py-0.5 rounded"
+                                title={`Alternativ-Gruppe: ${p.exclusiveGroup}`}
+                              >
+                                Alt: {p.exclusiveGroup}
+                              </span>
+                            )}
                             {p.issueType && (
                               <span className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
                                 {p.issueType}
@@ -529,14 +674,44 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                                 {p.dependencies.join(', ')}
                               </span>
                             )}
+                            {!isOriginalView && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenDetailsModal(p)}
+                                  className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 hover:border-slate-300 transition-colors"
+                                  title="Layer, Pflicht-Schutz, harte Frist, Alternativ-Gruppe & CAB-Notiz bearbeiten"
+                                >
+                                  <Sliders className="w-2.5 h-2.5" />
+                                  CAB / Details
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenCabNote(p)}
+                                  className={`inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded border transition-colors ${
+                                    p.cabDecisionReason?.trim()
+                                      ? 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
+                                      : 'bg-white text-slate-400 border-slate-200 hover:text-slate-700 hover:border-slate-300'
+                                  }`}
+                                  title={
+                                    p.cabDecisionReason?.trim()
+                                      ? `CAB-Begründung: ${p.cabDecisionReason}`
+                                      : 'CAB-Begründung / Notiz hinterlegen'
+                                  }
+                                >
+                                  <MessageSquare className="w-2.5 h-2.5" />
+                                  {p.cabDecisionReason?.trim() ? 'Notiz' : '+ Notiz'}
+                                </button>
+                              </>
+                            )}
                           </div>
 
-                          {/* Dependency Conflict Warnings */}
-                          {conflicts.length > 0 && (
+                          {/* Dependency & Governance Warnings */}
+                          {(conflicts.length > 0 || govWarnings.length > 0) && (
                             <div className="mt-1.5 space-y-1">
                               {conflicts.map((c, idx) => (
                                 <div
-                                  key={idx}
+                                  key={`dep-${idx}`}
                                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium mr-1 ${
                                     c.severity === 'error'
                                       ? 'bg-red-50 text-red-700 border border-red-200'
@@ -545,6 +720,34 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                                 >
                                   <AlertTriangle className="w-3 h-3 shrink-0" />
                                   <span>{c.reason}</span>
+                                </div>
+                              ))}
+                              {govWarnings.map((w, idx) => (
+                                <div
+                                  key={`gov-${idx}`}
+                                  className={`inline-flex flex-wrap items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium mr-1 ${
+                                    w.severity === 'error'
+                                      ? 'bg-red-50 text-red-700 border border-red-200'
+                                      : 'bg-violet-50 text-violet-800 border border-violet-200'
+                                  }`}
+                                >
+                                  {w.kind === 'deadline' ? (
+                                    <Flag className="w-3 h-3 shrink-0" />
+                                  ) : (
+                                    <AlertTriangle className="w-3 h-3 shrink-0" />
+                                  )}
+                                  <span>{w.message}</span>
+                                  {!isOriginalView &&
+                                    w.kind === 'exclusive' &&
+                                    onPauseExclusivePeers && (
+                                      <button
+                                        type="button"
+                                        onClick={() => onPauseExclusivePeers(p)}
+                                        className="ml-1 px-1.5 py-0.2 rounded bg-white border border-violet-300 text-violet-800 hover:bg-violet-100 text-[10px] font-semibold"
+                                      >
+                                        Alternative pausieren
+                                      </button>
+                                    )}
                                 </div>
                               ))}
                             </div>
@@ -735,7 +938,10 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                       <div className="font-semibold text-slate-900">
                         {p.effortDays} PT
                       </div>
-                      {(selectedTeam !== 'ALL' || selectedPersonId !== 'ALL') &&
+                      {(selectedDepartmentId !== 'ALL' ||
+                        selectedTeam !== 'ALL' ||
+                        selectedPersonId !== 'ALL' ||
+                        selectedResourceType !== 'ALL') &&
                         Math.abs(filteredEffort - p.effortDays) > 0.1 && (
                           <div className="text-[10px] text-blue-700 font-medium">
                             Anteil: {filteredEffort} PT
@@ -784,6 +990,17 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                               width: `${activeBar.widthPct}%`,
                               backgroundColor: layerCfg.color
                             }}
+                          />
+                        )}
+
+                        {/* Hard Deadline marker */}
+                        {deadlineMarkerPct !== null && (
+                          <div
+                            className="absolute top-0 bottom-0 w-0.5 bg-red-600 z-10 pointer-events-none"
+                            style={{ left: `${deadlineMarkerPct}%` }}
+                            title={`Harte Frist${
+                              p.deadlineLabel ? ` (${p.deadlineLabel})` : ''
+                            }: ${formatDateDE(p.hardDeadline)}`}
                           />
                         )}
                       </div>

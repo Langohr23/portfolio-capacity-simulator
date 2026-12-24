@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, X } from 'lucide-react';
+import { CabDecisionModal } from './components/CabDecisionModal';
 import { CapacityChart } from './components/CapacityChart';
 import { CapacityConfigView, ConfigTab } from './components/CapacityConfigView';
 import { ChangesChecklistView } from './components/ChangesChecklistView';
@@ -11,6 +12,10 @@ import { KpiCards } from './components/KpiCards';
 import { PersonWorkloadOverview } from './components/PersonWorkloadOverview';
 import { PresentationView } from './components/PresentationView';
 import { ProjectAssignmentModal } from './components/ProjectAssignmentModal';
+import {
+  ProjectDetailsModal,
+  ProjectDetailsPatch
+} from './components/ProjectDetailsModal';
 import { ProjectTable } from './components/ProjectTable';
 import { TopControlBar } from './components/TopControlBar';
 import { UnscheduledBacklog } from './components/UnscheduledBacklog';
@@ -25,6 +30,7 @@ import {
   PortfolioLayer,
   Project,
   ProjectAssignment,
+  ProjectStatus,
   ResourceTypeFilter,
   ScenarioView,
   TeamCapacity,
@@ -33,10 +39,12 @@ import {
 } from './types/portfolio';
 import {
   calculateDepartmentLoadSummaries,
+  calculateLayerMix,
   calculateMonthlySeries,
   calculatePersonLoadSummaries,
   computeKpis,
   detectDependencyConflicts,
+  detectGovernanceWarnings,
   getEffectivePersonDepartmentId,
   getEffectiveTeams,
   getProjectAssignmentsForMode,
@@ -44,6 +52,7 @@ import {
   getProjectLayerForMode,
   getProjectLeadIdForMode,
   getUnassignedProjectEffort,
+  isProjectMandatory,
   isProjectModified
 } from './utils/capacityEngine';
 import { exportDecisionListCsv } from './utils/csvExporter';
@@ -56,6 +65,7 @@ import { exportScenarioJson, readScenarioFile } from './utils/scenarioIO';
 import {
   addMonthsISO,
   computeExactMonthShift,
+  formatDateDE,
   generateMonthHorizon,
   getCurrentMonthStart,
   parseIsoParts
@@ -120,6 +130,14 @@ export function App() {
   const [assigningProjectId, setAssigningProjectId] = useState<string | null>(
     null
   );
+  const [detailsProjectId, setDetailsProjectId] = useState<string | null>(null);
+  const [pendingCabGuard, setPendingCabGuard] = useState<{
+    projectId: string;
+    actionSummary: string;
+    warningText: string | null;
+    requireReason: boolean;
+    onApply: (reason: string) => void;
+  } | null>(null);
   const [notification, setNotification] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -137,7 +155,7 @@ export function App() {
   useEffect(() => {
     if (projects.length > 0) {
       savePersistedState({
-        version: 4,
+        version: 5,
         datasetName,
         isDemo,
         horizonMonths,
@@ -339,61 +357,275 @@ export function App() {
     }
   };
 
-  const handleToggleStatus = (projectId: string) => {
-    setProjects((prev) =>
-      prev.map((p) => {
-        if (p.id !== projectId || p.status === 'completed') return p;
-        return { ...p, status: p.status === 'active' ? 'paused' : 'active' };
-      })
+  const runWithCabGuard = (
+    project: Project,
+    actionSummary: string,
+    nextEndDate: string | null,
+    isRestrictiveAction: boolean,
+    applyUpdate: (overrideReason?: string) => void
+  ) => {
+    const mandatory = isProjectMandatory(project, layers, 'simulated');
+    const newlyExceedsDeadline =
+      Boolean(project.hardDeadline) &&
+      Boolean(nextEndDate) &&
+      nextEndDate! > project.hardDeadline! &&
+      !(project.endDate && project.endDate > project.hardDeadline!);
+
+    const alreadyOverriddenWithReason =
+      Boolean(project.isOverrideDecision) &&
+      Boolean(project.cabDecisionReason?.trim());
+
+    const needsOverridePrompt =
+      newlyExceedsDeadline ||
+      (mandatory && isRestrictiveAction && !alreadyOverriddenWithReason);
+
+    if (!needsOverridePrompt) {
+      applyUpdate();
+      return;
+    }
+
+    const warnings: string[] = [];
+    if (mandatory && isRestrictiveAction) {
+      warnings.push(
+        'Dieses Vorhaben ist als Pflichtprojekt (Mandatory) geschützt.'
+      );
+    }
+    if (newlyExceedsDeadline && project.hardDeadline) {
+      warnings.push(
+        `Das neue Enddatum (${formatDateDE(
+          nextEndDate
+        )}) überschreitet die harte Frist${
+          project.deadlineLabel ? ` „${project.deadlineLabel}“` : ''
+        } (${formatDateDE(project.hardDeadline)}).`
+      );
+    }
+
+    setPendingCabGuard({
+      projectId: project.id,
+      actionSummary,
+      warningText: warnings.join(' '),
+      requireReason: true,
+      onApply: (reason: string) => applyUpdate(reason)
+    });
+  };
+
+  const applyCabReasonPatch = (
+    _p: Project,
+    overrideReason?: string
+  ): Partial<Project> => {
+    if (overrideReason === undefined) return {};
+    return {
+      cabDecisionReason: overrideReason,
+      isOverrideDecision: true
+    };
+  };
+
+  const handleOpenCabNote = (project: Project) => {
+    setPendingCabGuard({
+      projectId: project.id,
+      actionSummary: 'CAB-Begründung / Notiz pflegen',
+      warningText: project.isOverrideDecision
+        ? 'Für dieses Vorhaben ist ein CAB-Override markiert.'
+        : null,
+      requireReason: false,
+      onApply: (reason: string) => {
+        setProjects((prev) =>
+          prev.map((p) =>
+            p.id === project.id ? { ...p, cabDecisionReason: reason } : p
+          )
+        );
+        unmarkApplied(project.id);
+      }
+    });
+  };
+
+  const handleChangeStatus = (projectId: string, nextStatus: ProjectStatus) => {
+    const project = projects.find((p) => p.id === projectId);
+    if (!project || project.status === nextStatus) return;
+    const isRestrictive = nextStatus === 'paused' || nextStatus === 'stopped';
+    const label =
+      nextStatus === 'paused'
+        ? 'Pausieren'
+        : nextStatus === 'stopped'
+        ? 'Stoppen / Abbrechen'
+        : nextStatus === 'completed'
+        ? 'Als abgeschlossen markieren'
+        : 'Reaktivieren';
+
+    runWithCabGuard(
+      project,
+      `Status ändern auf „${label}“`,
+      nextStatus === 'active' ? project.endDate : null,
+      isRestrictive,
+      (overrideReason) => {
+        setProjects((prev) =>
+          prev.map((p) =>
+            p.id === projectId
+              ? {
+                  ...p,
+                  status: nextStatus,
+                  ...applyCabReasonPatch(p, overrideReason)
+                }
+              : p
+          )
+        );
+        unmarkApplied(projectId);
+      }
     );
-    unmarkApplied(projectId);
+  };
+
+  const handleToggleStatus = (projectId: string) => {
+    const project = projects.find((p) => p.id === projectId);
+    if (!project || project.status === 'completed') return;
+    const nextStatus: ProjectStatus =
+      project.status === 'active' ? 'paused' : 'active';
+    handleChangeStatus(projectId, nextStatus);
+  };
+
+  const handleMoveToBacklog = (projectId: string) => {
+    const project = projects.find((p) => p.id === projectId);
+    if (!project || project.status === 'completed') return;
+    runWithCabGuard(
+      project,
+      'Projekt zurück ins Backlog stellen (Termin entfernen)',
+      null,
+      true,
+      (overrideReason) => {
+        setProjects((prev) =>
+          prev.map((p) =>
+            p.id === projectId
+              ? {
+                  ...p,
+                  startDate: null,
+                  endDate: null,
+                  shiftMonths: 0,
+                  status: 'active',
+                  ...applyCabReasonPatch(p, overrideReason)
+                }
+              : p
+          )
+        );
+        unmarkApplied(projectId);
+      }
+    );
+  };
+
+  const handlePauseExclusivePeers = (project: Project) => {
+    const groupKey = project.exclusiveGroup?.trim().toLowerCase();
+    if (!groupKey) return;
+    const peers = projects.filter(
+      (p) =>
+        p.id !== project.id &&
+        p.status === 'active' &&
+        p.exclusiveGroup?.trim().toLowerCase() === groupKey
+    );
+    if (peers.length === 0) return;
+    const mandatoryPeer = peers.find((p) =>
+      isProjectMandatory(p, layers, 'simulated')
+    );
+    if (mandatoryPeer) {
+      setPendingCabGuard({
+        projectId: mandatoryPeer.id,
+        actionSummary: `Alternativ-Vorhaben pausieren (Gruppe „${project.exclusiveGroup}“, zugunsten von ${project.key})`,
+        warningText: `${mandatoryPeer.key} ist als Pflichtprojekt (Mandatory) geschützt.`,
+        requireReason: true,
+        onApply: (reason: string) => {
+          const peerIds = new Set(peers.map((p) => p.id));
+          setProjects((prev) =>
+            prev.map((p) =>
+              peerIds.has(p.id)
+                ? {
+                    ...p,
+                    status: 'paused',
+                    cabDecisionReason: reason,
+                    isOverrideDecision:
+                      p.id === mandatoryPeer.id ? true : p.isOverrideDecision
+                  }
+                : p
+            )
+          );
+          peers.forEach((p) => unmarkApplied(p.id));
+        }
+      });
+      return;
+    }
+    const peerIds = new Set(peers.map((p) => p.id));
+    setProjects((prev) =>
+      prev.map((p) => (peerIds.has(p.id) ? { ...p, status: 'paused' } : p))
+    );
+    peers.forEach((p) => unmarkApplied(p.id));
+    setNotification({
+      type: 'success',
+      message: `${peers.map((p) => p.key).join(', ')} pausiert (Alternativ-Gruppe „${
+        project.exclusiveGroup
+      }“).`
+    });
   };
 
   const handleShiftMonths = (projectId: string, delta: number) => {
-    setProjects((prev) =>
-      prev.map((p) => {
-        if (
-          p.id !== projectId ||
-          p.status === 'completed' ||
-          !p.startDate ||
-          !p.endDate
-        ) {
-          return p;
-        }
-        const isPureShift =
-          !p.wasUnscheduled &&
-          p.originalStartDate &&
-          p.originalEndDate &&
-          p.startDate === addMonthsISO(p.originalStartDate, p.shiftMonths) &&
-          p.endDate === addMonthsISO(p.originalEndDate, p.shiftMonths);
-        if (isPureShift && p.originalStartDate && p.originalEndDate) {
-          const nextShift = p.shiftMonths + delta;
-          return {
-            ...p,
-            startDate: addMonthsISO(p.originalStartDate, nextShift),
-            endDate: addMonthsISO(p.originalEndDate, nextShift),
-            shiftMonths: nextShift
-          };
-        }
-        const nextStart = addMonthsISO(p.startDate, delta);
-        const nextEnd = addMonthsISO(p.endDate, delta);
-        const exactShift = !p.wasUnscheduled
-          ? computeExactMonthShift(
-              p.originalStartDate,
-              p.originalEndDate,
-              nextStart,
-              nextEnd
-            )
-          : 0;
-        return {
-          ...p,
-          startDate: nextStart,
-          endDate: nextEnd,
-          shiftMonths: exactShift ?? 0
-        };
-      })
+    const project = projects.find((p) => p.id === projectId);
+    if (
+      !project ||
+      project.status === 'completed' ||
+      !project.startDate ||
+      !project.endDate
+    ) {
+      return;
+    }
+
+    const isPureShift =
+      !project.wasUnscheduled &&
+      project.originalStartDate &&
+      project.originalEndDate &&
+      project.startDate ===
+        addMonthsISO(project.originalStartDate, project.shiftMonths) &&
+      project.endDate ===
+        addMonthsISO(project.originalEndDate, project.shiftMonths);
+
+    const nextStart =
+      isPureShift && project.originalStartDate
+        ? addMonthsISO(project.originalStartDate, project.shiftMonths + delta)
+        : addMonthsISO(project.startDate, delta);
+    const nextEnd =
+      isPureShift && project.originalEndDate
+        ? addMonthsISO(project.originalEndDate, project.shiftMonths + delta)
+        : addMonthsISO(project.endDate, delta);
+    const nextShift =
+      isPureShift && project.originalStartDate && project.originalEndDate
+        ? project.shiftMonths + delta
+        : !project.wasUnscheduled
+        ? computeExactMonthShift(
+            project.originalStartDate,
+            project.originalEndDate,
+            nextStart,
+            nextEnd
+          ) ?? 0
+        : 0;
+
+    runWithCabGuard(
+      project,
+      `Projekt um ${delta > 0 ? `+${delta}` : delta} Monat(e) verschieben (${formatDateDE(
+        nextStart
+      )} – ${formatDateDE(nextEnd)})`,
+      nextEnd,
+      delta > 0,
+      (overrideReason) => {
+        setProjects((prev) =>
+          prev.map((p) =>
+            p.id === projectId
+              ? {
+                  ...p,
+                  startDate: nextStart,
+                  endDate: nextEnd,
+                  shiftMonths: nextShift,
+                  ...applyCabReasonPatch(p, overrideReason)
+                }
+              : p
+          )
+        );
+        unmarkApplied(projectId);
+      }
     );
-    unmarkApplied(projectId);
   };
 
   const handleUpdateProjectDates = (
@@ -404,26 +636,38 @@ export function App() {
     if (!parseIsoParts(startIso) || !parseIsoParts(endIso) || endIso < startIso) {
       return;
     }
-    setProjects((prev) =>
-      prev.map((p) => {
-        if (p.id !== projectId || p.status === 'completed') return p;
-        const exactShift = !p.wasUnscheduled
-          ? computeExactMonthShift(
-              p.originalStartDate,
-              p.originalEndDate,
-              startIso,
-              endIso
-            )
-          : 0;
-        return {
-          ...p,
-          startDate: startIso,
-          endDate: endIso,
-          shiftMonths: exactShift ?? 0
-        };
-      })
+    const project = projects.find((p) => p.id === projectId);
+    if (!project || project.status === 'completed') return;
+    const isDelayed = Boolean(project.endDate && endIso > project.endDate);
+    runWithCabGuard(
+      project,
+      `Zeitraum ändern auf ${formatDateDE(startIso)} – ${formatDateDE(endIso)}`,
+      endIso,
+      isDelayed,
+      (overrideReason) => {
+        setProjects((prev) =>
+          prev.map((p) => {
+            if (p.id !== projectId || p.status === 'completed') return p;
+            const exactShift = !p.wasUnscheduled
+              ? computeExactMonthShift(
+                  p.originalStartDate,
+                  p.originalEndDate,
+                  startIso,
+                  endIso
+                )
+              : 0;
+            return {
+              ...p,
+              startDate: startIso,
+              endDate: endIso,
+              shiftMonths: exactShift ?? 0,
+              ...applyCabReasonPatch(p, overrideReason)
+            };
+          })
+        );
+        unmarkApplied(projectId);
+      }
     );
-    unmarkApplied(projectId);
   };
 
   const handleScheduleFromBacklog = (
@@ -457,11 +701,18 @@ export function App() {
               endDate: p.originalEndDate,
               status: p.originalStatus,
               layer: p.originalLayer,
+              teams: p.originalTeams ? [...p.originalTeams] : p.teams,
+              effortDays:
+                p.originalEffortDays !== undefined
+                  ? p.originalEffortDays
+                  : p.effortDays,
               shiftMonths: 0,
               multiTeamMode: 'split',
               pinnedTeam: undefined,
               assignments: (p.originalAssignments || []).map((a) => ({ ...a })),
-              projectLeadId: p.originalProjectLeadId ?? null
+              projectLeadId: p.originalProjectLeadId ?? null,
+              cabDecisionReason: '',
+              isOverrideDecision: false
             }
           : p
       )
@@ -495,11 +746,18 @@ export function App() {
         endDate: p.originalEndDate,
         status: p.originalStatus,
         layer: p.originalLayer,
+        teams: p.originalTeams ? [...p.originalTeams] : p.teams,
+        effortDays:
+          p.originalEffortDays !== undefined
+            ? p.originalEffortDays
+            : p.effortDays,
         shiftMonths: 0,
         multiTeamMode: 'split',
         pinnedTeam: undefined,
         assignments: (p.originalAssignments || []).map((a) => ({ ...a })),
-        projectLeadId: p.originalProjectLeadId ?? null
+        projectLeadId: p.originalProjectLeadId ?? null,
+        cabDecisionReason: '',
+        isOverrideDecision: false
       }))
     );
     setAppliedChangeIds([]);
@@ -511,8 +769,7 @@ export function App() {
     assignments: ProjectAssignment[],
     updatedEffortDays?: number,
     updatedTeams?: string[],
-    updatedProjectLeadId?: string | null,
-    updatedLayer?: PortfolioLayer
+    updatedProjectLeadId?: string | null
   ) => {
     setProjects((prev) =>
       prev.map((p) => {
@@ -526,7 +783,6 @@ export function App() {
         return {
           ...p,
           teams: nextTeams,
-          layer: updatedLayer ?? p.layer,
           multiTeamMode: keepPin ? p.multiTeamMode : 'split',
           pinnedTeam: keepPin,
           assignments: assignments.map((a) => ({ ...a })),
@@ -538,6 +794,42 @@ export function App() {
             updatedEffortDays !== undefined ? updatedEffortDays : p.effortDays
         };
       })
+    );
+    unmarkApplied(projectId);
+  };
+
+  const handleChangeProjectLayer = (
+    projectId: string,
+    nextLayer: PortfolioLayer
+  ) => {
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id === projectId && p.layer !== nextLayer
+          ? { ...p, layer: nextLayer }
+          : p
+      )
+    );
+    unmarkApplied(projectId);
+  };
+
+  const handleSaveProjectDetails = (
+    projectId: string,
+    patch: ProjectDetailsPatch
+  ) => {
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id === projectId
+          ? {
+              ...p,
+              layer: patch.layer,
+              isMandatoryOverride: patch.isMandatoryOverride,
+              hardDeadline: patch.hardDeadline,
+              deadlineLabel: patch.deadlineLabel,
+              exclusiveGroup: patch.exclusiveGroup,
+              cabDecisionReason: patch.cabDecisionReason
+            }
+          : p
+      )
     );
     unmarkApplied(projectId);
   };
@@ -835,10 +1127,25 @@ export function App() {
       }
 
       if (selectedPersonId === 'UNASSIGNED') {
+        if (selectedResourceType === 'external') return false;
         const unassigned = getUnassignedProjectEffort(p, scenarioView);
         if (unassigned <= 0.1) return false;
         if (selectedTeam !== 'ALL') {
           return getEffectiveTeams(p).includes(selectedTeam);
+        }
+        if (selectedDepartmentId !== 'ALL') {
+          return (
+            getProjectEffortForFilter(
+              p,
+              people,
+              'ALL',
+              'UNASSIGNED',
+              scenarioView,
+              selectedResourceType,
+              selectedDepartmentId,
+              teamCapacities
+            ) > 0.1
+          );
         }
         return true;
       }
@@ -976,6 +1283,51 @@ export function App() {
     [projects]
   );
 
+  const governanceWarningsMap = useMemo(
+    () => detectGovernanceWarnings(projects, scenarioView),
+    [projects, scenarioView]
+  );
+
+  const simulatedGovernanceWarningsMap = useMemo(
+    () => detectGovernanceWarnings(projects, 'simulated'),
+    [projects]
+  );
+
+  const layerMix = useMemo(
+    () =>
+      calculateLayerMix(
+        projects,
+        layers,
+        scenarioView,
+        people,
+        selectedTeam,
+        selectedPersonId,
+        selectedResourceType,
+        selectedDepartmentId,
+        teamCapacities
+      ),
+    [
+      projects,
+      layers,
+      scenarioView,
+      people,
+      selectedTeam,
+      selectedPersonId,
+      selectedResourceType,
+      selectedDepartmentId,
+      teamCapacities
+    ]
+  );
+
+  const existingExclusiveGroups = useMemo(() => {
+    const set = new Set<string>();
+    projects.forEach((p) => {
+      const g = p.exclusiveGroup?.trim();
+      if (g) set.add(g);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'de'));
+  }, [projects]);
+
   const kpis = useMemo(
     () =>
       computeKpis(
@@ -989,7 +1341,8 @@ export function App() {
         selectedPersonId,
         selectedResourceType,
         selectedDepartmentId,
-        teamCapacities
+        teamCapacities,
+        governanceWarningsMap
       ),
     [
       simulatedSeries,
@@ -1002,7 +1355,8 @@ export function App() {
       selectedPersonId,
       selectedResourceType,
       selectedDepartmentId,
-      teamCapacities
+      teamCapacities,
+      governanceWarningsMap
     ]
   );
 
@@ -1071,6 +1425,7 @@ export function App() {
   );
 
   const unassignedProjectsCount = useMemo(() => {
+    if (selectedResourceType === 'external') return 0;
     return projects.filter((p) => {
       if (
         selectedLayer !== 'ALL' &&
@@ -1081,9 +1436,32 @@ export function App() {
       if (selectedTeam !== 'ALL' && !getEffectiveTeams(p).includes(selectedTeam)) {
         return false;
       }
+      if (selectedDepartmentId !== 'ALL') {
+        return (
+          getProjectEffortForFilter(
+            p,
+            people,
+            selectedTeam,
+            'UNASSIGNED',
+            scenarioView,
+            selectedResourceType,
+            selectedDepartmentId,
+            teamCapacities
+          ) > 0.1
+        );
+      }
       return getUnassignedProjectEffort(p, scenarioView) > 0.1;
     }).length;
-  }, [projects, selectedLayer, selectedTeam, scenarioView]);
+  }, [
+    projects,
+    people,
+    teamCapacities,
+    selectedDepartmentId,
+    selectedResourceType,
+    selectedLayer,
+    selectedTeam,
+    scenarioView
+  ]);
 
   const projectCountByTeam = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -1121,6 +1499,11 @@ export function App() {
   const assigningProject = useMemo(
     () => projects.find((p) => p.id === assigningProjectId) || null,
     [projects, assigningProjectId]
+  );
+
+  const detailsProject = useMemo(
+    () => projects.find((p) => p.id === detailsProjectId) || null,
+    [projects, detailsProjectId]
   );
 
   const chartScopeLabel = useMemo(() => {
@@ -1216,17 +1599,26 @@ export function App() {
                   projects={scheduledProjects}
                   layers={layers}
                   people={people}
+                  teamCapacities={teamCapacities}
                   months={months}
+                  selectedDepartmentId={selectedDepartmentId}
                   selectedTeam={selectedTeam}
                   selectedPersonId={selectedPersonId}
+                  selectedResourceType={selectedResourceType}
                   scenarioView={scenarioView}
                   conflictsMap={conflictsMap}
-                  onToggleStatus={handleToggleStatus}
+                  governanceWarningsMap={governanceWarningsMap}
+                  onChangeStatus={handleChangeStatus}
+                  onChangeLayer={handleChangeProjectLayer}
+                  onMoveToBacklog={handleMoveToBacklog}
                   onShiftMonths={handleShiftMonths}
                   onUpdateDates={handleUpdateProjectDates}
                   onRevertProject={handleRevertProject}
                   onSetMultiTeamPin={handleSetMultiTeamPin}
                   onOpenAssignModal={(project) => setAssigningProjectId(project.id)}
+                  onOpenDetailsModal={(project) => setDetailsProjectId(project.id)}
+                  onOpenCabNote={handleOpenCabNote}
+                  onPauseExclusivePeers={handlePauseExclusivePeers}
                 />
 
                 <KpiCards kpis={kpis} scenarioView={scenarioView} />
@@ -1234,6 +1626,7 @@ export function App() {
                 <CapacityChart
                   data={chartSeries}
                   layers={layers}
+                  layerMix={layerMix}
                   scenarioView={scenarioView}
                   scopeLabel={chartScopeLabel}
                   hasChanges={hasChanges}
@@ -1272,6 +1665,8 @@ export function App() {
                     months={months}
                     onScheduleProject={handleScheduleFromBacklog}
                     onOpenAssignModal={(project) => setAssigningProjectId(project.id)}
+                    onChangeLayer={handleChangeProjectLayer}
+                    onOpenDetailsModal={(project) => setDetailsProjectId(project.id)}
                   />
                 )}
               </>
@@ -1279,6 +1674,7 @@ export function App() {
               <PresentationView
                 projects={filteredProjects}
                 layers={layers}
+                layerMix={layerMix}
                 unscheduledCount={unscheduledProjects.length}
                 departments={departments}
                 teamCapacities={teamCapacities}
@@ -1291,6 +1687,7 @@ export function App() {
                 scenarioView={scenarioView}
                 hasChanges={hasChanges}
                 conflictsMap={conflictsMap}
+                governanceWarningsMap={governanceWarningsMap}
                 isFocusMode={isPresentationFocus}
                 onToggleFocusMode={() => setIsPresentationFocus((v) => !v)}
                 onChangeScenarioView={setScenarioView}
@@ -1307,7 +1704,10 @@ export function App() {
                 projects={projects}
                 layers={layers}
                 people={people}
+                datasetName={datasetName}
+                kpis={kpis}
                 conflictsMap={simulatedConflictsMap}
+                governanceWarningsMap={simulatedGovernanceWarningsMap}
                 appliedChangeIds={appliedChangeIds}
                 jiraBaseUrl={jiraBaseUrl}
                 onChangeJiraBaseUrl={setJiraBaseUrl}
@@ -1315,12 +1715,14 @@ export function App() {
                 onMarkAllApplied={handleMarkAllApplied}
                 onClearApplied={handleClearApplied}
                 onRevertProject={handleRevertProject}
+                onEditCabNote={handleOpenCabNote}
                 onExportCsv={() =>
                   exportDecisionListCsv(
                     projects,
                     simulatedConflictsMap,
                     people,
-                    layers
+                    layers,
+                    simulatedGovernanceWarningsMap
                   )
                 }
                 onBackToProjects={() => setActiveView('projects')}
@@ -1349,7 +1751,8 @@ export function App() {
                     projects,
                     simulatedConflictsMap,
                     people,
-                    layers
+                    layers,
+                    simulatedGovernanceWarningsMap
                   )
                 }
                 onResetSimulation={handleResetSimulation}
@@ -1399,6 +1802,38 @@ export function App() {
         onClose={() => setAssigningProjectId(null)}
         onSave={handleSaveProjectAssignments}
         onQuickAddPerson={handleQuickAddPerson}
+      />
+
+      <ProjectDetailsModal
+        isOpen={detailsProject !== null}
+        project={detailsProject}
+        layers={layers}
+        existingExclusiveGroups={existingExclusiveGroups}
+        onClose={() => setDetailsProjectId(null)}
+        onSave={handleSaveProjectDetails}
+      />
+
+      <CabDecisionModal
+        isOpen={pendingCabGuard !== null}
+        project={
+          pendingCabGuard
+            ? projects.find((p) => p.id === pendingCabGuard.projectId) || null
+            : null
+        }
+        actionSummary={pendingCabGuard?.actionSummary || ''}
+        warningText={pendingCabGuard?.warningText || null}
+        requireReason={pendingCabGuard?.requireReason ?? false}
+        initialReason={
+          pendingCabGuard
+            ? projects.find((p) => p.id === pendingCabGuard.projectId)
+                ?.cabDecisionReason || ''
+            : ''
+        }
+        onConfirm={(reason) => {
+          pendingCabGuard?.onApply(reason);
+          setPendingCabGuard(null);
+        }}
+        onCancel={() => setPendingCabGuard(null)}
       />
 
       {notification && (

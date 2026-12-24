@@ -5,6 +5,11 @@ export interface LayerConfig {
   label: string;
   shortLabel: string;
   color: string;
+  isMandatory?: boolean;
+}
+
+export function isDefaultMandatoryLayerId(value: string): boolean {
+  return /mandat|complian|pflicht|regulat/i.test((value || '').trim());
 }
 
 export const LAYER_COLORS: string[] = [
@@ -33,7 +38,7 @@ export type AppView =
   | 'capacity-config'
   | 'data';
 
-export type ProjectStatus = 'active' | 'paused' | 'completed';
+export type ProjectStatus = 'active' | 'paused' | 'stopped' | 'completed';
 
 export type ResourceType = 'internal' | 'external';
 
@@ -128,6 +133,7 @@ export interface Project {
   issueType?: string;
   originalLayer: PortfolioLayer;
   layer: PortfolioLayer;
+  originalTeams?: string[];
   teams: string[];
   multiTeamMode: 'split' | 'single';
   pinnedTeam?: string;
@@ -139,6 +145,7 @@ export interface Project {
   originalEndDate: string | null;
   startDate: string | null;
   endDate: string | null;
+  originalEffortDays?: number;
   effortDays: number;
   score: number | null;
   dependencies: string[];
@@ -146,6 +153,26 @@ export interface Project {
   status: ProjectStatus;
   shiftMonths: number;
   wasUnscheduled: boolean;
+  isMandatoryOverride?: boolean | null;
+  hardDeadline?: string | null;
+  deadlineLabel?: string;
+  exclusiveGroup?: string | null;
+  cabDecisionReason?: string;
+  isOverrideDecision?: boolean;
+}
+
+export interface GovernanceWarning {
+  kind: 'deadline' | 'exclusive';
+  severity: 'error' | 'warning';
+  message: string;
+  relatedKeys?: string[];
+}
+
+export interface LayerMixItem {
+  layer: LayerConfig;
+  effortDays: number;
+  sharePct: number;
+  projectsCount: number;
 }
 
 export interface TeamCapacity {
@@ -167,6 +194,7 @@ export type MappingFieldKey =
   | 'projectLead'
   | 'startDate'
   | 'endDate'
+  | 'hardDeadline'
   | 'effort'
   | 'score'
   | 'dependencies';
@@ -208,14 +236,17 @@ export interface PortfolioKpis {
   overloadedMonthsCount: number;
   originalOverloadedMonthsCount: number;
   maxUtilizationPct: number;
+  originalMaxUtilizationPct: number;
   freeQuarterCapacityPt: number;
   originalFreeQuarterCapacityPt: number;
   quarterLabel: string;
   quarterRangeText: string;
   pausedProjectsCount: number;
+  stoppedProjectsCount: number;
   freedEffortPt: number;
   modifiedProjectsCount: number;
   totalConflictsCount: number;
+  governanceWarningsCount: number;
 }
 
 export interface PersistedState {
@@ -248,31 +279,36 @@ export const DEFAULT_LAYERS: LayerConfig[] = [
     id: 'Mandatory/Compliance',
     label: 'Mandatory / Compliance',
     shortLabel: 'Compliance',
-    color: '#334155'
+    color: '#334155',
+    isMandatory: true
   },
   {
     id: 'TechDebt',
     label: 'TechDebt',
     shortLabel: 'TechDebt',
-    color: '#0d9488'
+    color: '#0d9488',
+    isMandatory: false
   },
   {
     id: 'Grow',
     label: 'Grow',
     shortLabel: 'Grow',
-    color: '#2563eb'
+    color: '#2563eb',
+    isMandatory: false
   },
   {
     id: 'Transform',
     label: 'Transform',
     shortLabel: 'Transform',
-    color: '#7c3aed'
+    color: '#7c3aed',
+    isMandatory: false
   },
   {
     id: 'Run',
     label: 'Run',
     shortLabel: 'Run',
-    color: '#d97706'
+    color: '#d97706',
+    isMandatory: false
   }
 ];
 

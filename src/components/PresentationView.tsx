@@ -6,8 +6,10 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Flag,
   Layers,
   ListOrdered,
+  Lock,
   Maximize2,
   Minimize2,
   Pause,
@@ -21,7 +23,9 @@ import {
 import {
   Department,
   DependencyConflict,
+  GovernanceWarning,
   LayerConfig,
+  LayerMixItem,
   MonthBucket,
   MonthlyCapacityPoint,
   PersonCapacity,
@@ -37,6 +41,7 @@ import {
   getProjectLayerForMode,
   getProjectLeadIdForMode,
   getTeamDepartmentId,
+  isProjectMandatory,
   round1
 } from '../utils/capacityEngine';
 import { formatDateDE, isoToUtcMs } from '../utils/dateUtils';
@@ -48,6 +53,7 @@ type GanttGrouping = 'layer' | 'department' | 'team' | 'priority';
 interface PresentationViewProps {
   projects: Project[];
   layers: LayerConfig[];
+  layerMix?: LayerMixItem[];
   unscheduledCount: number;
   departments: Department[];
   teamCapacities: TeamCapacity[];
@@ -60,6 +66,7 @@ interface PresentationViewProps {
   scenarioView: ScenarioView;
   hasChanges: boolean;
   conflictsMap: Map<string, DependencyConflict[]>;
+  governanceWarningsMap?: Map<string, GovernanceWarning[]>;
   isFocusMode: boolean;
   onToggleFocusMode: () => void;
   onChangeScenarioView: (view: ScenarioView) => void;
@@ -80,6 +87,7 @@ interface GanttGroup {
 export const PresentationView: React.FC<PresentationViewProps> = ({
   projects,
   layers,
+  layerMix,
   unscheduledCount,
   departments,
   teamCapacities,
@@ -92,6 +100,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
   scenarioView,
   hasChanges,
   conflictsMap,
+  governanceWarningsMap,
   isFocusMode,
   onToggleFocusMode,
   onChangeScenarioView,
@@ -265,7 +274,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
           totalEffort: round1(sorted.reduce((s, p) => s + p.effortDays, 0))
         };
       });
-  }, [visibleProjects, grouping, scenarioView]);
+  }, [visibleProjects, grouping, scenarioView, layers, departments, teamCapacities]);
 
   const computeBarMetrics = (
     startIso: string | null,
@@ -440,7 +449,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
               onChange={(e) => setShowPaused(e.target.checked)}
               className="rounded border-slate-300 text-slate-800"
             />
-            Pausierte
+            Pausierte / Gestoppte
           </label>
 
           {!isOriginalView && hasChanges && (
@@ -637,19 +646,48 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                       ? peopleById.get(leadId)
                       : undefined;
                     const conflicts = conflictsMap.get(p.id) || [];
+                    const govWarnings = governanceWarningsMap?.get(p.id) || [];
+                    const isMandatory = isProjectMandatory(
+                      p,
+                      layers,
+                      scenarioView
+                    );
+                    const rowStatus = isOriginalView
+                      ? p.originalStatus
+                      : p.status;
+                    const deadlineMarkerPct = p.hardDeadline
+                      ? (() => {
+                          const dMs = isoToUtcMs(p.hardDeadline);
+                          if (dMs < horizonStartMs || dMs > horizonEndMs) {
+                            return null;
+                          }
+                          return ((dMs - horizonStartMs) / horizonSpanMs) * 100;
+                        })()
+                      : null;
                     const datesChanged =
                       p.startDate !== p.originalStartDate ||
                       p.endDate !== p.originalEndDate;
 
                     const tooltipText = [
                       `${p.key} — ${p.title}`,
-                      `Layer: ${layerCfg.label}`,
+                      `Layer: ${layerCfg.label}${isMandatory ? ' (Pflicht)' : ''}`,
                       `Zeitraum: ${formatDateDE(startDate)} – ${formatDateDE(endDate)}`,
+                      p.hardDeadline
+                        ? `Harte Frist${
+                            p.deadlineLabel ? ` (${p.deadlineLabel})` : ''
+                          }: ${formatDateDE(p.hardDeadline)}`
+                        : null,
                       `Aufwand: ${p.effortDays} PT`,
                       `Teams: ${getEffectiveTeams(p).join(', ')}`,
                       leadPerson ? `Projektleiter: ${leadPerson.name}` : null,
+                      p.cabDecisionReason?.trim()
+                        ? `CAB-Begründung: ${p.cabDecisionReason.trim()}`
+                        : null,
                       conflicts.length > 0
                         ? `Konflikte: ${conflicts.map((c) => c.reason).join('; ')}`
+                        : null,
+                      govWarnings.length > 0
+                        ? `Governance: ${govWarnings.map((w) => w.message).join('; ')}`
                         : null
                     ]
                       .filter(Boolean)
@@ -684,10 +722,25 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                             >
                               {p.title}
                             </span>
-                            {conflicts.length > 0 && (
+                            {isMandatory && (
                               <span
-                                className="shrink-0 text-amber-600"
-                                title={conflicts.map((c) => c.reason).join(' | ')}
+                                className="shrink-0 text-slate-600"
+                                title="Pflichtvorhaben (CAB-Schutz)"
+                              >
+                                <Lock className="w-3 h-3" />
+                              </span>
+                            )}
+                            {(conflicts.length > 0 || govWarnings.length > 0) && (
+                              <span
+                                className={`shrink-0 ${
+                                  govWarnings.some((w) => w.severity === 'error')
+                                    ? 'text-red-600'
+                                    : 'text-amber-600'
+                                }`}
+                                title={[
+                                  ...conflicts.map((c) => c.reason),
+                                  ...govWarnings.map((w) => w.message)
+                                ].join(' | ')}
                               >
                                 <AlertTriangle className="w-3.5 h-3.5" />
                               </span>
@@ -732,8 +785,16 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                                   </span>
                                 )}
                               {!isActive && (
-                                <span className="px-1 rounded bg-amber-100 text-amber-800 font-bold shrink-0">
-                                  Pausiert
+                                <span
+                                  className={`px-1 rounded font-bold shrink-0 ${
+                                    rowStatus === 'stopped'
+                                      ? 'bg-rose-100 text-rose-800'
+                                      : 'bg-amber-100 text-amber-800'
+                                  }`}
+                                >
+                                  {rowStatus === 'stopped'
+                                    ? 'Gestoppt'
+                                    : 'Pausiert'}
                                 </span>
                               )}
                             </div>
@@ -912,8 +973,10 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                                   ? 'opacity-45 border border-dashed border-white/70'
                                   : ''
                               } ${
-                                conflicts.length > 0
-                                  ? 'ring-2 ring-amber-400 ring-offset-0'
+                                conflicts.length > 0 || govWarnings.length > 0
+                                  ? govWarnings.some((w) => w.severity === 'error')
+                                    ? 'ring-2 ring-red-500 ring-offset-0'
+                                    : 'ring-2 ring-amber-400 ring-offset-0'
                                   : ''
                               }`}
                               style={{
@@ -928,6 +991,19 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                                   {p.key} · {p.effortDays} PT
                                 </span>
                               )}
+                            </div>
+                          )}
+
+                          {/* Hard Deadline Marker */}
+                          {deadlineMarkerPct !== null && (
+                            <div
+                              className="absolute top-0 bottom-0 w-0.5 bg-red-600 z-10 pointer-events-none"
+                              style={{ left: `${deadlineMarkerPct}%` }}
+                              title={`Harte Frist${
+                                p.deadlineLabel ? ` (${p.deadlineLabel})` : ''
+                              }: ${formatDateDE(p.hardDeadline)}`}
+                            >
+                              <div className="w-2.5 h-2.5 bg-red-600 rotate-45 -ml-[4px] -mt-0.5 rounded-[1px]" />
                             </div>
                           )}
                         </div>
@@ -964,6 +1040,10 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
               <AlertTriangle className="w-3 h-3" />
               Abhängigkeitskonflikt
             </span>
+            <span className="inline-flex items-center gap-1 text-red-700 font-medium">
+              <Flag className="w-3 h-3" />
+              Harte Frist
+            </span>
           </div>
 
           {unscheduledCount > 0 && (
@@ -982,6 +1062,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
       <CapacityChart
         data={chartSeries}
         layers={layers}
+        layerMix={layerMix}
         scenarioView={scenarioView}
         scopeLabel={scopeLabel}
         hasChanges={hasChanges}

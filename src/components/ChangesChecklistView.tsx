@@ -9,18 +9,23 @@ import {
   Copy,
   Download,
   ExternalLink,
+  FileText,
+  Flag,
   Link2,
   ListChecks,
   MessageSquare,
   RotateCcw,
   Search,
+  ShieldAlert,
   UserCheck,
   Users
 } from 'lucide-react';
 import {
   DependencyConflict,
+  GovernanceWarning,
   LayerConfig,
   PersonCapacity,
+  PortfolioKpis,
   Project,
   ProjectAssignment,
   ProjectStatus,
@@ -29,11 +34,15 @@ import {
 } from '../types/portfolio';
 import {
   areAssignmentsEqual,
+  areTeamsEqual,
   getEffectiveTeams,
   isProjectModified,
   round1
 } from '../utils/capacityEngine';
-import { buildDecisionAction } from '../utils/csvExporter';
+import {
+  buildCabSummaryMarkdown,
+  buildDecisionAction
+} from '../utils/csvExporter';
 import { formatDateDE } from '../utils/dateUtils';
 
 type ChangeFilter = 'all' | 'open' | 'done' | 'conflicts';
@@ -42,7 +51,10 @@ interface ChangesChecklistViewProps {
   projects: Project[];
   layers: LayerConfig[];
   people: PersonCapacity[];
+  datasetName: string;
+  kpis?: PortfolioKpis;
   conflictsMap: Map<string, DependencyConflict[]>;
+  governanceWarningsMap?: Map<string, GovernanceWarning[]>;
   appliedChangeIds: string[];
   jiraBaseUrl: string;
   onChangeJiraBaseUrl: (url: string) => void;
@@ -50,12 +62,14 @@ interface ChangesChecklistViewProps {
   onMarkAllApplied: (projectIds: string[]) => void;
   onClearApplied: () => void;
   onRevertProject: (projectId: string) => void;
+  onEditCabNote: (project: Project) => void;
   onExportCsv: () => void;
   onBackToProjects: () => void;
 }
 
 function formatStatusLabel(status: ProjectStatus): string {
   if (status === 'completed') return 'Abgeschlossen';
+  if (status === 'stopped') return 'Gestoppt';
   return status === 'active' ? 'Aktiv' : 'Pausiert';
 }
 
@@ -155,6 +169,32 @@ function buildJiraComment(
     );
   }
 
+  if (
+    project.originalEffortDays !== undefined &&
+    Math.abs(project.effortDays - project.originalEffortDays) > 0.05
+  ) {
+    lines.push(
+      `- Aufwand: ${project.originalEffortDays} PT → ${project.effortDays} PT`
+    );
+  }
+
+  if (
+    project.originalTeams !== undefined &&
+    !areTeamsEqual(project.teams, project.originalTeams)
+  ) {
+    lines.push(
+      `- Teams: ${project.originalTeams.join(', ')} → ${project.teams.join(', ')}`
+    );
+  }
+
+  if (project.isOverrideDecision) {
+    lines.push(`- Hinweis: CAB-Override auf geschütztes Vorhaben / harte Frist`);
+  }
+
+  if (project.cabDecisionReason?.trim()) {
+    lines.push(`- CAB-Begründung: ${project.cabDecisionReason.trim()}`);
+  }
+
   return lines.join('\n');
 }
 
@@ -193,7 +233,10 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
   projects,
   layers,
   people,
+  datasetName,
+  kpis,
   conflictsMap,
+  governanceWarningsMap,
   appliedChangeIds,
   jiraBaseUrl,
   onChangeJiraBaseUrl,
@@ -201,6 +244,7 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
   onMarkAllApplied,
   onClearApplied,
   onRevertProject,
+  onEditCabNote,
   onExportCsv,
   onBackToProjects
 }) => {
@@ -208,6 +252,7 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedKeyId, setCopiedKeyId] = useState<string | null>(null);
   const [copiedCommentId, setCopiedCommentId] = useState<string | null>(null);
+  const [copiedProtocol, setCopiedProtocol] = useState(false);
 
   const peopleMap = useMemo(() => {
     const map = new Map<string, PersonCapacity>();
@@ -230,13 +275,15 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
     let conflicts = 0;
     modifiedProjects.forEach((p) => {
       if (appliedSet.has(p.id)) done++;
-      if (conflictsMap.has(p.id)) conflicts++;
+      if (conflictsMap.has(p.id) || governanceWarningsMap?.has(p.id)) {
+        conflicts++;
+      }
     });
     const total = modifiedProjects.length;
     const open = total - done;
     const progressPct = total > 0 ? Math.round((done / total) * 100) : 0;
     return { total, done, open, conflicts, progressPct };
-  }, [modifiedProjects, appliedSet, conflictsMap]);
+  }, [modifiedProjects, appliedSet, conflictsMap, governanceWarningsMap]);
 
   const visibleChanges = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -245,7 +292,13 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
       const isDone = appliedSet.has(p.id);
       if (filter === 'open' && isDone) return false;
       if (filter === 'done' && !isDone) return false;
-      if (filter === 'conflicts' && !conflictsMap.has(p.id)) return false;
+      if (
+        filter === 'conflicts' &&
+        !conflictsMap.has(p.id) &&
+        !governanceWarningsMap?.has(p.id)
+      ) {
+        return false;
+      }
 
       if (q) {
         const peopleNames = [
@@ -302,6 +355,23 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
     }
   };
 
+  const handleCopyCabProtocol = async () => {
+    const md = buildCabSummaryMarkdown({
+      datasetName,
+      projects,
+      layers,
+      people,
+      kpis,
+      conflictsMap,
+      governanceWarningsMap
+    });
+    const ok = await copyTextSafe(md);
+    if (ok) {
+      setCopiedProtocol(true);
+      window.setTimeout(() => setCopiedProtocol(false), 2000);
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* Header & Progress Card */}
@@ -351,6 +421,24 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
             >
               <RotateCcw className="w-3.5 h-3.5" />
               Haken zurücksetzen
+            </button>
+            <button
+              type="button"
+              onClick={handleCopyCabProtocol}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-800 text-xs font-semibold transition-colors"
+              title="Kompaktes CAB-Protokoll als Markdown kopieren"
+            >
+              {copiedProtocol ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  Protokoll kopiert
+                </>
+              ) : (
+                <>
+                  <FileText className="w-3.5 h-3.5" />
+                  CAB-Protokoll (MD)
+                </>
+              )}
             </button>
             <button
               type="button"
@@ -496,16 +584,27 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
             const origLayerCfg = resolveLayerConfig(p.originalLayer, layers);
             const layerChanged = p.layer !== p.originalLayer;
             const conflicts = conflictsMap.get(p.id) || [];
+            const govWarnings = governanceWarningsMap?.get(p.id) || [];
             const browseUrl = buildJiraBrowseUrl(jiraBaseUrl, p.key);
 
             const datesChanged =
               p.startDate !== p.originalStartDate ||
               p.endDate !== p.originalEndDate;
+            const movedBackToBacklog =
+              p.status === 'active' &&
+              !p.startDate &&
+              Boolean(p.originalStartDate);
             const statusChanged = p.status !== p.originalStatus;
             const assignmentsChanged = !areAssignmentsEqual(
               p.assignments,
               p.originalAssignments
             );
+            const effortChanged =
+              p.originalEffortDays !== undefined &&
+              Math.abs(p.effortDays - p.originalEffortDays) > 0.05;
+            const teamsChanged =
+              p.originalTeams !== undefined &&
+              !areTeamsEqual(p.teams, p.originalTeams);
             const leadChanged =
               (p.projectLeadId ?? null) !== (p.originalProjectLeadId ?? null);
             const teamPinned = p.multiTeamMode === 'single' && p.pinnedTeam;
@@ -583,6 +682,13 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
                           {p.score !== null && (
                             <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 tabular-nums">
                               Score {p.score}
+                            </span>
+                          )}
+
+                          {p.isOverrideDecision && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+                              <ShieldAlert className="w-3 h-3" />
+                              CAB-Override
                             </span>
                           )}
 
@@ -671,6 +777,10 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
                             <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
                               Neu eingeplant
                             </span>
+                          ) : movedBackToBacklog ? (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                              Zurück ins Backlog
+                            </span>
                           ) : p.shiftMonths !== 0 ? (
                             <span
                               className={`px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums ${
@@ -719,6 +829,8 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
                                 ? 'bg-emerald-100 text-emerald-800'
                                 : p.status === 'paused'
                                 ? 'bg-amber-100 text-amber-800'
+                                : p.status === 'stopped'
+                                ? 'bg-rose-100 text-rose-800'
                                 : 'bg-slate-200 text-slate-800'
                             }`}
                           >
@@ -792,6 +904,40 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
                       </div>
                     )}
 
+                    {effortChanged && (
+                      <div className="rounded-lg border border-slate-200 bg-slate-50/80 p-3">
+                        <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-1.5">
+                          Aufwand (PT)
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 tabular-nums">
+                          <span className="text-slate-500 line-through">
+                            {p.originalEffortDays} PT
+                          </span>
+                          <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span className="font-bold text-slate-900">
+                            {p.effortDays} PT
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    {teamsChanged && (
+                      <div className="rounded-lg border border-slate-200 bg-slate-50/80 p-3">
+                        <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-1.5">
+                          Teams
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-slate-500 line-through">
+                            {(p.originalTeams || []).join(', ')}
+                          </span>
+                          <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span className="font-bold text-slate-900">
+                            {p.teams.join(', ')}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
                     {teamPinned && (
                       <div className="rounded-lg border border-slate-200 bg-slate-50/80 p-3">
                         <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-1.5">
@@ -810,12 +956,43 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
                     )}
                   </div>
 
-                  {/* Dependency Conflicts Warning */}
-                  {conflicts.length > 0 && (
+                  {/* CAB Decision Reason */}
+                  {(p.cabDecisionReason?.trim() || p.isOverrideDecision) && (
+                    <div className="mt-3 pl-7">
+                      <div
+                        className={`rounded-lg border px-3 py-2 text-xs flex items-start justify-between gap-3 ${
+                          p.isOverrideDecision
+                            ? 'bg-rose-50/60 border-rose-200 text-rose-900'
+                            : 'bg-blue-50/60 border-blue-200 text-blue-900'
+                        }`}
+                      >
+                        <div className="flex items-start gap-2 min-w-0">
+                          <MessageSquare className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                          <div>
+                            <span className="font-bold">CAB-Begründung: </span>
+                            <span>
+                              {p.cabDecisionReason?.trim() ||
+                                'Keine Begründung hinterlegt.'}
+                            </span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onEditCabNote(p)}
+                          className="text-[11px] font-semibold underline shrink-0 hover:opacity-80"
+                        >
+                          Bearbeiten
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Dependency & Governance Warnings */}
+                  {(conflicts.length > 0 || govWarnings.length > 0) && (
                     <div className="mt-3 pl-7 flex flex-wrap gap-1.5">
                       {conflicts.map((c, idx) => (
                         <div
-                          key={idx}
+                          key={`dep-${idx}`}
                           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border ${
                             c.severity === 'error'
                               ? 'bg-red-50 text-red-700 border-red-200'
@@ -824,6 +1001,23 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
                         >
                           <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                           <span>{c.reason}</span>
+                        </div>
+                      ))}
+                      {govWarnings.map((w, idx) => (
+                        <div
+                          key={`gov-${idx}`}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border ${
+                            w.severity === 'error'
+                              ? 'bg-red-50 text-red-700 border-red-200'
+                              : 'bg-violet-50 text-violet-800 border-violet-200'
+                          }`}
+                        >
+                          {w.kind === 'deadline' ? (
+                            <Flag className="w-3.5 h-3.5 shrink-0" />
+                          ) : (
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                          <span>{w.message}</span>
                         </div>
                       ))}
                     </div>

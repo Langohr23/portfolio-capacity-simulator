@@ -14,7 +14,6 @@ import {
   LayerConfig,
   PersonCapacity,
   PersonLoadSummary,
-  PortfolioLayer,
   Project,
   ProjectAssignment,
   ResourceType,
@@ -39,8 +38,7 @@ interface ProjectAssignmentModalProps {
     assignments: ProjectAssignment[],
     updatedEffortDays?: number,
     updatedTeams?: string[],
-    updatedProjectLeadId?: string | null,
-    updatedLayer?: PortfolioLayer
+    updatedProjectLeadId?: string | null
   ) => void;
   onQuickAddPerson: (person: PersonCapacity) => void;
 }
@@ -78,7 +76,6 @@ export const ProjectAssignmentModal: React.FC<ProjectAssignmentModalProps> = ({
 }) => {
   const [draftMap, setDraftMap] = useState<Record<string, number>>({});
   const [draftTeams, setDraftTeams] = useState<string[]>([]);
-  const [draftLayer, setDraftLayer] = useState<PortfolioLayer>('');
   const [draftProjectLeadId, setDraftProjectLeadId] = useState<string | null>(
     null
   );
@@ -107,7 +104,6 @@ export const ProjectAssignmentModal: React.FC<ProjectAssignmentModalProps> = ({
       setDraftTeams(
         project.teams.length > 0 ? [...project.teams] : ['Allgemein']
       );
-      setDraftLayer(project.layer);
       setDraftProjectLeadId(project.projectLeadId ?? null);
       setSearchQuery('');
       setAdjustProjectEffort(false);
@@ -167,7 +163,7 @@ export const ProjectAssignmentModal: React.FC<ProjectAssignmentModalProps> = ({
 
   if (!isOpen || !project) return null;
 
-  const layerCfg = resolveLayerConfig(draftLayer || project.layer, layers);
+  const layerCfg = resolveLayerConfig(project.layer, layers);
   const diffPt = round1(project.effortDays - assignedTotal);
   const isBalanced = Math.abs(diffPt) <= 0.1;
 
@@ -227,7 +223,6 @@ export const ProjectAssignmentModal: React.FC<ProjectAssignmentModalProps> = ({
       }
     });
     setDraftMap(next);
-    setDraftLayer(project.originalLayer);
     setDraftProjectLeadId(project.originalProjectLeadId ?? null);
   };
 
@@ -286,8 +281,7 @@ export const ProjectAssignmentModal: React.FC<ProjectAssignmentModalProps> = ({
       assignments,
       adjustProjectEffort && assignedTotal > 0 ? assignedTotal : undefined,
       draftTeams,
-      draftProjectLeadId,
-      draftLayer || project.layer
+      draftProjectLeadId
     );
     onClose();
   };
@@ -482,41 +476,19 @@ export const ProjectAssignmentModal: React.FC<ProjectAssignmentModalProps> = ({
             </select>
           </div>
 
-          <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                Zugeordnete Teams ({draftTeams.length})
-              </span>
-              {selectedIds.length > 0 && (
-                <button
-                  type="button"
-                  onClick={applyTeamsFromSelectedPeople}
-                  className="text-[11px] font-semibold text-blue-600 hover:text-blue-700"
-                >
-                  Teams aus Personen übernehmen
-                </button>
-              )}
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <label
-                htmlFor="project-layer-select"
-                className="text-[11px] font-bold uppercase tracking-wider text-slate-600"
+          <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+              Zugeordnete Teams ({draftTeams.length})
+            </span>
+            {selectedIds.length > 0 && (
+              <button
+                type="button"
+                onClick={applyTeamsFromSelectedPeople}
+                className="text-[11px] font-semibold text-blue-600 hover:text-blue-700"
               >
-                Layer:
-              </label>
-              <select
-                id="project-layer-select"
-                value={draftLayer}
-                onChange={(e) => setDraftLayer(e.target.value)}
-                className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-blue-500"
-              >
-                {layers.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+                Teams aus Personen übernehmen
+              </button>
+            )}
           </div>
           <div className="flex flex-wrap gap-1.5 -mt-1.5">
             {availableTeams.map((tName) => {

@@ -107,6 +107,11 @@ const TARGET_FIELDS: Array<{
     hint: 'DD.MM.YYYY oder YYYY-MM-DD'
   },
   {
+    key: 'hardDeadline',
+    label: 'Harte Frist (optional)',
+    hint: 'Compliance-Frist, Lizenz-/Support-Ende (EOL/EOS)'
+  },
+  {
     key: 'effort',
     label: 'Effort (Aufwand)',
     hint: 'PT, Stunden oder Jira-Sekunden'
@@ -196,6 +201,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     projectLead: null,
     startDate: null,
     endDate: null,
+    hardDeadline: null,
     effort: null,
     score: null,
     dependencies: null

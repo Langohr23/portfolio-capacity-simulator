@@ -61,7 +61,11 @@ export const KpiCards: React.FC<KpiCardsProps> = ({ kpis, scenarioView }) => {
             {displayedOverload}
           </span>
           <span className="text-xs text-slate-500 tabular-nums">
-            Peak {kpis.maxUtilizationPct}%
+            Peak{' '}
+            {isOriginalView
+              ? kpis.originalMaxUtilizationPct
+              : kpis.maxUtilizationPct}
+            %
           </span>
         </div>
         <p className="mt-1.5 text-xs text-slate-500 tabular-nums">
@@ -114,26 +118,33 @@ export const KpiCards: React.FC<KpiCardsProps> = ({ kpis, scenarioView }) => {
         </p>
       </div>
 
-      {/* KPI 3: Pausierte Projekte */}
+      {/* KPI 3: Pausierte / Gestoppte Projekte */}
       <div className="rounded-xl border border-slate-200 p-4 bg-white shadow-xs">
         <div className="flex items-center justify-between mb-2">
           <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-            Pausierte Projekte
+            Pausiert / Gestoppt
           </span>
           <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
             <PauseCircle className="w-4 h-4" />
           </div>
         </div>
-        <div className="flex items-baseline gap-2">
+        <div className="flex items-baseline gap-2 flex-wrap">
           <span className="text-2xl font-bold text-slate-900 tabular-nums">
             {kpis.pausedProjectsCount}
           </span>
+          {kpis.stoppedProjectsCount > 0 && (
+            <span className="text-xs font-semibold text-rose-600 tabular-nums">
+              · {kpis.stoppedProjectsCount} gestoppt
+            </span>
+          )}
           <span className="text-xs text-slate-500 tabular-nums">
             {kpis.freedEffortPt} PT freigesetzt
           </span>
         </div>
         <p className="mt-1.5 text-xs text-slate-500">
-          {kpis.pausedProjectsCount === 0
+          {kpis.pausedProjectsCount === 0 &&
+          kpis.stoppedProjectsCount === 0 &&
+          kpis.freedEffortPt === 0
             ? 'Alle eingeplanten Initiativen aktiv'
             : 'Entlastet Kapazität direkt im Chart'}
         </p>
@@ -142,7 +153,9 @@ export const KpiCards: React.FC<KpiCardsProps> = ({ kpis, scenarioView }) => {
       {/* KPI 4: Änderungen & Abhängigkeitskonflikte */}
       <div
         className={`rounded-xl border p-4 bg-white shadow-xs ${
-          kpis.totalConflictsCount > 0 ? 'border-amber-300' : 'border-slate-200'
+          kpis.totalConflictsCount > 0 || kpis.governanceWarningsCount > 0
+            ? 'border-amber-300'
+            : 'border-slate-200'
         }`}
       >
         <div className="flex items-center justify-between mb-2">
@@ -151,7 +164,7 @@ export const KpiCards: React.FC<KpiCardsProps> = ({ kpis, scenarioView }) => {
           </span>
           <div
             className={`w-8 h-8 rounded-lg flex items-center justify-center ${
-              kpis.totalConflictsCount > 0
+              kpis.totalConflictsCount > 0 || kpis.governanceWarningsCount > 0
                 ? 'bg-amber-50 text-amber-600'
                 : 'bg-slate-100 text-slate-600'
             }`}
@@ -168,14 +181,24 @@ export const KpiCards: React.FC<KpiCardsProps> = ({ kpis, scenarioView }) => {
           </span>
         </div>
         <p className="mt-1.5 text-xs tabular-nums">
-          {kpis.totalConflictsCount > 0 ? (
-            <span className="text-amber-700 font-semibold">
-              {kpis.totalConflictsCount} Abhängigkeits-Konflikt
-              {kpis.totalConflictsCount > 1 ? 'e' : ''} erkannt
+          {kpis.totalConflictsCount === 0 &&
+          kpis.governanceWarningsCount === 0 ? (
+            <span className="text-emerald-700 font-medium">
+              Keine Konflikte oder Fristverletzungen
             </span>
           ) : (
-            <span className="text-emerald-700 font-medium">
-              Keine Abhängigkeitskonflikte
+            <span className="text-amber-700 font-semibold">
+              {kpis.totalConflictsCount > 0 &&
+                `${kpis.totalConflictsCount} Abhängigkeits-Konflikt${
+                  kpis.totalConflictsCount > 1 ? 'e' : ''
+                }`}
+              {kpis.totalConflictsCount > 0 &&
+                kpis.governanceWarningsCount > 0 &&
+                ' · '}
+              {kpis.governanceWarningsCount > 0 &&
+                `${kpis.governanceWarningsCount} Governance-Hinweis${
+                  kpis.governanceWarningsCount > 1 ? 'e' : ''
+                }`}
             </span>
           )}
         </p>

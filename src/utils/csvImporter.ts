@@ -173,6 +173,21 @@ export function normalizeProjectStatus(
   }
 
   if (
+    val === 'stopped' ||
+    val === 'gestoppt' ||
+    val === 'stop' ||
+    val === 'cancelled' ||
+    val === 'canceled' ||
+    val === 'abgebrochen' ||
+    val === 'rejected' ||
+    val === 'abgelehnt' ||
+    val === 'verworfen' ||
+    val === 'discarded'
+  ) {
+    return 'stopped';
+  }
+
+  if (
     val === 'paused' ||
     val === 'pausiert' ||
     val === 'on hold' ||
@@ -475,6 +490,21 @@ const FIELD_ALIASES: Record<MappingFieldKey, string[]> = {
     'geplantes ende',
     'bis'
   ],
+  hardDeadline: [
+    'hard deadline',
+    'deadline',
+    'frist',
+    'harte frist',
+    'stichtag',
+    'support ende',
+    'support-ende',
+    'lizenz ende',
+    'lizenz-ende',
+    'compliance frist',
+    'compliance-frist',
+    'eol',
+    'eos'
+  ],
   effort: [
     'effort',
     'aufwand',
@@ -590,6 +620,7 @@ export function autoMapColumns(headers: string[]): ColumnMapping {
     projectLead: null,
     startDate: null,
     endDate: null,
+    hardDeadline: null,
     effort: null,
     score: null,
     dependencies: null
@@ -812,7 +843,8 @@ export function buildProjectsFromCsv(
         id: layer,
         label: layer,
         shortLabel: layer,
-        color: LAYER_COLORS[layersList.length % LAYER_COLORS.length]
+        color: LAYER_COLORS[layersList.length % LAYER_COLORS.length],
+        isMandatory: /mandat|complian|pflicht|regulat/i.test(layer)
       });
     }
 
@@ -945,6 +977,10 @@ export function buildProjectsFromCsv(
       ? normalizeProjectStatus(row[mapping.status])
       : 'active';
 
+    const hardDeadline = mapping.hardDeadline
+      ? parseFlexibleDate(row[mapping.hardDeadline])
+      : null;
+
     projects.push({
       id: `${key}-${index}-${Math.random().toString(36).slice(2, 6)}`,
       key,
@@ -952,6 +988,7 @@ export function buildProjectsFromCsv(
       issueType,
       originalLayer: layer,
       layer,
+      originalTeams: [...teams],
       teams,
       multiTeamMode: 'split',
       originalAssignments: rowAssignments.map((a) => ({ ...a })),
@@ -962,13 +999,20 @@ export function buildProjectsFromCsv(
       originalEndDate: endDate,
       startDate,
       endDate,
+      originalEffortDays: effortDays,
       effortDays,
       score,
       dependencies,
       originalStatus: importedStatus,
       status: importedStatus,
       shiftMonths: 0,
-      wasUnscheduled: !validRange
+      wasUnscheduled: !validRange,
+      isMandatoryOverride: null,
+      hardDeadline,
+      deadlineLabel: '',
+      exclusiveGroup: null,
+      cabDecisionReason: '',
+      isOverrideDecision: false
     });
   });
 

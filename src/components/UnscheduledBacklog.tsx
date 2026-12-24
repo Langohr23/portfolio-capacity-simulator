@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronUp,
   Inbox,
+  Sliders,
   User,
   UserCheck,
   UserPlus
@@ -12,6 +13,7 @@ import {
   LayerConfig,
   MonthBucket,
   PersonCapacity,
+  PortfolioLayer,
   Project,
   getLayerBadgeStyle,
   resolveLayerConfig
@@ -26,6 +28,8 @@ interface UnscheduledBacklogProps {
   months: MonthBucket[];
   onScheduleProject: (projectId: string, startIso: string, endIso: string) => void;
   onOpenAssignModal: (project: Project) => void;
+  onChangeLayer?: (projectId: string, layer: PortfolioLayer) => void;
+  onOpenDetailsModal?: (project: Project) => void;
 }
 
 export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
@@ -34,7 +38,9 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
   people,
   months,
   onScheduleProject,
-  onOpenAssignModal
+  onOpenAssignModal,
+  onChangeLayer,
+  onOpenDetailsModal
 }) => {
   const [expanded, setExpanded] = useState(true);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
@@ -167,12 +173,41 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
                   <span className="text-sm font-semibold text-slate-900 truncate">
                     {p.title}
                   </span>
-                  <span
-                    className="text-[11px] font-medium px-2 py-0.5 rounded-full border"
-                    style={getLayerBadgeStyle(layerCfg.color)}
-                  >
-                    {layerCfg.shortLabel}
-                  </span>
+                  {onChangeLayer ? (
+                    <select
+                      aria-label={`Portfolio-Layer für ${p.key}`}
+                      value={layerCfg.id}
+                      onChange={(e) => onChangeLayer(p.id, e.target.value)}
+                      className="text-[11px] font-medium px-1.5 py-0.5 rounded-full border cursor-pointer focus:outline-none"
+                      style={getLayerBadgeStyle(layerCfg.color)}
+                      title="Portfolio-Layer direkt ändern"
+                    >
+                      {layers.map((l) => (
+                        <option
+                          key={l.id}
+                          value={l.id}
+                          className="bg-white text-slate-900 font-medium"
+                        >
+                          {l.shortLabel}
+                        </option>
+                      ))}
+                      {!layers.some((l) => l.id === layerCfg.id) && (
+                        <option
+                          value={layerCfg.id}
+                          className="bg-white text-slate-900 font-medium"
+                        >
+                          {layerCfg.shortLabel}
+                        </option>
+                      )}
+                    </select>
+                  ) : (
+                    <span
+                      className="text-[11px] font-medium px-2 py-0.5 rounded-full border"
+                      style={getLayerBadgeStyle(layerCfg.color)}
+                    >
+                      {layerCfg.shortLabel}
+                    </span>
+                  )}
                   <span className="text-xs text-slate-500">
                     {p.teams.join(', ')}
                   </span>
@@ -210,6 +245,17 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
 
                 {!isScheduling ? (
                   <div className="flex items-center gap-2 self-start lg:self-auto shrink-0">
+                    {onOpenDetailsModal && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenDetailsModal(p)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
+                        title="Layer, Pflicht-Schutz, harte Frist, Alternativ-Gruppe & CAB-Notiz bearbeiten"
+                      >
+                        <Sliders className="w-3.5 h-3.5 text-slate-500" />
+                        CAB / Details
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onOpenAssignModal(p)}

@@ -1,15 +1,20 @@
 import {
   DEFAULT_LAYERS,
   DependencyConflict,
+  GovernanceWarning,
   LayerConfig,
   PersonCapacity,
+  PortfolioKpis,
   Project,
   ProjectAssignment,
+  ProjectStatus,
   resolveLayerConfig
 } from '../types/portfolio';
 import {
   areAssignmentsEqual,
+  areTeamsEqual,
   getEffectiveTeams,
+  isProjectMandatory,
   isProjectModified
 } from './capacityEngine';
 import { formatDateDE } from './dateUtils';
@@ -39,6 +44,13 @@ function formatAssignmentsList(
   return parts.length > 0 ? parts.join(', ') : 'Nicht zugewiesen';
 }
 
+function formatStatusText(status: ProjectStatus): string {
+  if (status === 'completed') return 'Abgeschlossen';
+  if (status === 'stopped') return 'Gestoppt';
+  if (status === 'paused') return 'Pausiert';
+  return 'Aktiv';
+}
+
 export function buildDecisionAction(
   project: Project,
   peopleMap?: Map<string, PersonCapacity>,
@@ -48,10 +60,23 @@ export function buildDecisionAction(
   const datesChanged =
     project.startDate !== project.originalStartDate ||
     project.endDate !== project.originalEndDate;
+  const movedBackToBacklog =
+    project.status === 'active' &&
+    !project.startDate &&
+    Boolean(project.originalStartDate);
+
   if (project.status === 'completed') {
-    actions.push('Bereits abgeschlossen');
+    actions.push(
+      project.originalStatus === 'completed'
+        ? 'Bereits abgeschlossen'
+        : 'Als abgeschlossen markieren'
+    );
+  } else if (project.status === 'stopped') {
+    actions.push('Stoppen / Abbrechen');
   } else if (project.status === 'paused') {
     actions.push('Pausieren / Zurückstellen');
+  } else if (movedBackToBacklog) {
+    actions.push('Ins Backlog zurückstellen');
   } else {
     if (project.wasUnscheduled && project.startDate && project.endDate) {
       actions.push('Neu einplanen (Startdatum setzen)');
@@ -75,6 +100,22 @@ export function buildDecisionAction(
     if (project.multiTeamMode === 'single' && project.pinnedTeam) {
       actions.push(`Team fokussieren (${project.pinnedTeam})`);
     }
+  }
+
+  if (
+    project.originalEffortDays !== undefined &&
+    Math.abs(project.effortDays - project.originalEffortDays) > 0.05
+  ) {
+    actions.push(
+      `Aufwand: ${project.originalEffortDays} → ${project.effortDays} PT`
+    );
+  }
+
+  if (
+    project.originalTeams !== undefined &&
+    !areTeamsEqual(project.teams, project.originalTeams)
+  ) {
+    actions.push(`Teams: ${project.teams.join(', ')}`);
   }
 
   if (!areAssignmentsEqual(project.assignments, project.originalAssignments)) {
@@ -103,6 +144,10 @@ export function buildDecisionAction(
     actions.push(`Layer: ${resolveLayerConfig(project.layer, layers).label}`);
   }
 
+  if (project.isOverrideDecision) {
+    actions.push('CAB-Override');
+  }
+
   return actions.length > 0 ? actions.join(' · ') : 'Unverändert fortführen';
 }
 
@@ -110,7 +155,8 @@ export function generateDecisionListCsvContent(
   projects: Project[],
   conflictsMap: Map<string, DependencyConflict[]>,
   people: PersonCapacity[] = [],
-  layers: LayerConfig[] = DEFAULT_LAYERS
+  layers: LayerConfig[] = DEFAULT_LAYERS,
+  governanceWarningsMap?: Map<string, GovernanceWarning[]>
 ): string {
   const peopleMap = new Map<string, PersonCapacity>();
   people.forEach((p) => peopleMap.set(p.id, p));
@@ -119,6 +165,8 @@ export function generateDecisionListCsvContent(
     'Key',
     'Titel',
     'Layer',
+    'Pflicht (Mandatory)',
+    'Harte Frist',
     'Teams',
     'Original Personen',
     'Simulierte Personen',
@@ -134,7 +182,9 @@ export function generateDecisionListCsvContent(
     'Neues Ende',
     'Verschiebung (Monate)',
     'Empfohlene Jira-Aktion',
-    'Abhängigkeits-Hinweise'
+    'CAB-Begründung / Override',
+    'Abhängigkeits-Hinweise',
+    'Governance-Hinweise'
   ];
 
   // Sort modified projects first, then by Score descending
@@ -148,12 +198,28 @@ export function generateDecisionListCsvContent(
   const rows = sorted.map((p) => {
     const conflicts = conflictsMap.get(p.id) || [];
     const conflictText = conflicts.map((c) => c.reason).join(' | ');
+    const govWarnings = governanceWarningsMap?.get(p.id) || [];
+    const govText = govWarnings.map((w) => w.message).join(' | ');
     const effectiveTeams = getEffectiveTeams(p).join(', ');
+    const mandatory = isProjectMandatory(p, layers, 'simulated');
+    const deadlineText = p.hardDeadline
+      ? `${formatDateDE(p.hardDeadline)}${
+          p.deadlineLabel?.trim() ? ` (${p.deadlineLabel.trim()})` : ''
+        }`
+      : '';
+    const cabText = [
+      p.isOverrideDecision ? '[OVERRIDE]' : '',
+      p.cabDecisionReason?.trim() || ''
+    ]
+      .filter(Boolean)
+      .join(' ');
 
     return [
       p.key,
       p.title,
       resolveLayerConfig(p.layer, layers).label,
+      mandatory ? 'Ja' : 'Nein',
+      deadlineText,
       effectiveTeams,
       formatAssignmentsList(p.originalAssignments, peopleMap),
       formatAssignmentsList(p.assignments, peopleMap),
@@ -165,23 +231,17 @@ export function generateDecisionListCsvContent(
         : '—',
       String(p.effortDays).replace('.', ','),
       p.score ?? '',
-      p.originalStatus === 'completed'
-        ? 'Abgeschlossen'
-        : p.originalStatus === 'active'
-        ? 'Aktiv'
-        : 'Pausiert',
-      p.status === 'completed'
-        ? 'Abgeschlossen'
-        : p.status === 'active'
-        ? 'Aktiv'
-        : 'Pausiert',
+      formatStatusText(p.originalStatus),
+      formatStatusText(p.status),
       formatDateDE(p.originalStartDate),
       formatDateDE(p.originalEndDate),
       formatDateDE(p.startDate),
       formatDateDE(p.endDate),
       p.shiftMonths,
       buildDecisionAction(p, peopleMap, layers),
-      conflictText
+      cabText,
+      conflictText,
+      govText
     ]
       .map(escapeCsvCell)
       .join(';');
@@ -210,14 +270,94 @@ export function exportDecisionListCsv(
   projects: Project[],
   conflictsMap: Map<string, DependencyConflict[]>,
   people: PersonCapacity[] = [],
-  layers: LayerConfig[] = DEFAULT_LAYERS
+  layers: LayerConfig[] = DEFAULT_LAYERS,
+  governanceWarningsMap?: Map<string, GovernanceWarning[]>
 ): void {
   const csv = generateDecisionListCsvContent(
     projects,
     conflictsMap,
     people,
-    layers
+    layers,
+    governanceWarningsMap
   );
   const today = new Date().toISOString().slice(0, 10);
   triggerTextDownload(csv, `portfolio-entscheidungsliste-${today}.csv`);
+}
+
+export function buildCabSummaryMarkdown(params: {
+  datasetName: string;
+  projects: Project[];
+  layers: LayerConfig[];
+  people: PersonCapacity[];
+  kpis?: PortfolioKpis;
+  conflictsMap: Map<string, DependencyConflict[]>;
+  governanceWarningsMap?: Map<string, GovernanceWarning[]>;
+}): string {
+  const {
+    datasetName,
+    projects,
+    layers,
+    people,
+    kpis,
+    conflictsMap,
+    governanceWarningsMap
+  } = params;
+  const peopleMap = new Map<string, PersonCapacity>();
+  people.forEach((p) => peopleMap.set(p.id, p));
+
+  const todayDe = new Date().toLocaleDateString('de-DE');
+  const modified = projects
+    .filter(isProjectModified)
+    .sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
+
+  const lines: string[] = [
+    `# CAB-Protokoll — Portfolio-Kapazitätsplanung`,
+    ``,
+    `- **Stand:** ${todayDe}`,
+    `- **Datenbasis:** ${datasetName || 'Portfolio'}`,
+    `- **Geänderte Vorhaben:** ${modified.length}`
+  ];
+
+  if (kpis) {
+    lines.push(
+      `- **Überlastete Monate:** ${kpis.overloadedMonthsCount} (Original: ${kpis.originalOverloadedMonthsCount}, Peak: ${kpis.maxUtilizationPct}%)`,
+      `- **Freie Kapazität ${kpis.quarterLabel}:** ${kpis.freeQuarterCapacityPt} PT (Original: ${kpis.originalFreeQuarterCapacityPt} PT)`,
+      `- **Freigesetzt durch Pause/Stop/Backlog:** ${kpis.freedEffortPt} PT (${kpis.pausedProjectsCount} pausiert, ${kpis.stoppedProjectsCount} gestoppt)`
+    );
+  }
+
+  lines.push(``, `## Beschlossene Änderungen`);
+
+  if (modified.length === 0) {
+    lines.push(``, `_Keine Änderungen gegenüber dem Ausgangsstand._`);
+  } else {
+    lines.push(``);
+    modified.forEach((p) => {
+      const action = buildDecisionAction(p, peopleMap, layers);
+      const overrideTag = p.isOverrideDecision ? ' **[OVERRIDE]**' : '';
+      lines.push(`- **${p.key}** — ${p.title}${overrideTag}: ${action}`);
+      if (p.cabDecisionReason?.trim()) {
+        lines.push(`  - _Begründung:_ ${p.cabDecisionReason.trim()}`);
+      }
+      const deps = conflictsMap.get(p.id) || [];
+      deps.forEach((c) => lines.push(`  - _Abhängigkeitskonflikt:_ ${c.reason}`));
+      const govs = governanceWarningsMap?.get(p.id) || [];
+      govs.forEach((w) => lines.push(`  - _Governance-Hinweis:_ ${w.message}`));
+    });
+  }
+
+  const openRisks: string[] = [];
+  projects.forEach((p) => {
+    if (isProjectModified(p)) return;
+    const deps = conflictsMap.get(p.id) || [];
+    const govs = governanceWarningsMap?.get(p.id) || [];
+    deps.forEach((c) => openRisks.push(`- **${p.key}** (${p.title}): ${c.reason}`));
+    govs.forEach((w) => openRisks.push(`- **${p.key}** (${p.title}): ${w.message}`));
+  });
+
+  if (openRisks.length > 0) {
+    lines.push(``, `## Weitere offene Risiken & Konflikte`, ``, ...openRisks);
+  }
+
+  return lines.join('\n');
 }

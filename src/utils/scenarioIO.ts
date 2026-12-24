@@ -8,11 +8,13 @@ import {
   PortfolioLayer,
   Project,
   ProjectAssignment,
+  ProjectStatus,
   ResourceType,
   ResourceTypeFilter,
   ScenarioSnapshot,
   ScenarioView,
-  TeamCapacity
+  TeamCapacity,
+  isDefaultMandatoryLayerId
 } from '../types/portfolio';
 import { triggerTextDownload } from './csvExporter';
 import { parseFlexibleDate } from './dateUtils';
@@ -52,7 +54,7 @@ export function exportScenarioJson(params: {
 }): string {
   const snapshot: ScenarioSnapshot = {
     format: SCENARIO_FORMAT,
-    version: 4,
+    version: 5,
     exportedAt: new Date().toISOString(),
     datasetName: params.datasetName,
     isDemo: params.isDemo,
@@ -205,7 +207,17 @@ export function parseScenarioJson(
     const color =
       asOptionalNonEmptyString(rawL.color) ??
       LAYER_COLORS[normalizedLayers.length % LAYER_COLORS.length];
-    normalizedLayers.push({ id, label: label ?? id, shortLabel, color });
+    const isMandatory =
+      typeof rawL.isMandatory === 'boolean'
+        ? rawL.isMandatory
+        : isDefaultMandatoryLayerId(id || label || '');
+    normalizedLayers.push({
+      id,
+      label: label ?? id,
+      shortLabel,
+      color,
+      isMandatory
+    });
   }
   if (normalizedLayers.length === 0) {
     DEFAULT_LAYERS.forEach((l) => {
@@ -230,7 +242,8 @@ export function parseScenarioJson(
       id: str,
       label: str,
       shortLabel: str,
-      color: LAYER_COLORS[normalizedLayers.length % LAYER_COLORS.length]
+      color: LAYER_COLORS[normalizedLayers.length % LAYER_COLORS.length],
+      isMandatory: isDefaultMandatoryLayerId(str)
     });
     return str;
   };
@@ -365,6 +378,8 @@ export function parseScenarioJson(
 
     const parsedTeams = asTrimmedStringArray(rawProject.teams);
     const teams = parsedTeams.length > 0 ? parsedTeams : ['Unassigned'];
+    const parsedOrigTeams = asTrimmedStringArray(rawProject.originalTeams);
+    const originalTeams = parsedOrigTeams.length > 0 ? parsedOrigTeams : [...teams];
 
     const multiTeamMode =
       rawProject.multiTeamMode === 'single' ? 'single' : 'split';
@@ -375,6 +390,13 @@ export function parseScenarioJson(
     const startDate = asNullableDateString(rawProject.startDate);
     const endDate = asNullableDateString(rawProject.endDate);
 
+    const originalEffortDays =
+      typeof rawProject.originalEffortDays === 'number' &&
+      isFinite(rawProject.originalEffortDays) &&
+      rawProject.originalEffortDays >= 0
+        ? rawProject.originalEffortDays
+        : effortDays;
+
     const score =
       typeof rawProject.score === 'number' && isFinite(rawProject.score)
         ? rawProject.score
@@ -382,18 +404,14 @@ export function parseScenarioJson(
 
     const dependencies = asTrimmedStringArray(rawProject.dependencies);
 
-    const originalStatus =
-      rawProject.originalStatus === 'completed'
-        ? 'completed'
-        : rawProject.originalStatus === 'paused'
-        ? 'paused'
-        : 'active';
-    const status =
-      rawProject.status === 'completed'
-        ? 'completed'
-        : rawProject.status === 'paused'
-        ? 'paused'
-        : 'active';
+    const parseStatus = (val: unknown): ProjectStatus => {
+      if (val === 'completed') return 'completed';
+      if (val === 'stopped') return 'stopped';
+      if (val === 'paused') return 'paused';
+      return 'active';
+    };
+    const originalStatus = parseStatus(rawProject.originalStatus);
+    const status = parseStatus(rawProject.status);
 
     const shiftMonths =
       typeof rawProject.shiftMonths === 'number' && isFinite(rawProject.shiftMonths)
@@ -401,6 +419,24 @@ export function parseScenarioJson(
         : 0;
 
     const wasUnscheduled = Boolean(rawProject.wasUnscheduled);
+
+    const isMandatoryOverride =
+      rawProject.isMandatoryOverride === true
+        ? true
+        : rawProject.isMandatoryOverride === false
+        ? false
+        : null;
+    const hardDeadline =
+      typeof rawProject.hardDeadline === 'string'
+        ? parseFlexibleDate(rawProject.hardDeadline)
+        : null;
+    const deadlineLabel = asOptionalNonEmptyString(rawProject.deadlineLabel) ?? '';
+    const exclusiveGroup = asOptionalNonEmptyString(rawProject.exclusiveGroup) ?? null;
+    const cabDecisionReason =
+      typeof rawProject.cabDecisionReason === 'string'
+        ? rawProject.cabDecisionReason
+        : '';
+    const isOverrideDecision = Boolean(rawProject.isOverrideDecision);
 
     const originalAssignments = parseAssignmentsArray(
       rawProject.originalAssignments,
@@ -426,6 +462,7 @@ export function parseScenarioJson(
       issueType,
       originalLayer,
       layer,
+      originalTeams,
       teams,
       multiTeamMode,
       pinnedTeam,
@@ -437,13 +474,20 @@ export function parseScenarioJson(
       originalEndDate,
       startDate,
       endDate,
+      originalEffortDays,
       effortDays,
       score,
       dependencies,
       originalStatus,
       status,
       shiftMonths,
-      wasUnscheduled
+      wasUnscheduled,
+      isMandatoryOverride,
+      hardDeadline,
+      deadlineLabel,
+      exclusiveGroup,
+      cabDecisionReason,
+      isOverrideDecision
     });
   }
 
@@ -461,16 +505,21 @@ export function parseScenarioJson(
 
     const teamName = asOptionalNonEmptyString(rawTeam.teamName);
     const gross = rawTeam.grossCapacityPerMonth;
-    const runPct = rawTeam.runPct;
+    const rawRunPct = rawTeam.runPct;
+    const rawProjectPct = rawTeam.projectPct;
+    const resolvedRunPct =
+      typeof rawRunPct === 'number' && isFinite(rawRunPct) && rawRunPct >= 0
+        ? clampPct(rawRunPct)
+        : typeof rawProjectPct === 'number' && isFinite(rawProjectPct)
+        ? Math.max(0, 100 - clampPct(rawProjectPct))
+        : null;
 
     if (
       !teamName ||
       typeof gross !== 'number' ||
       !isFinite(gross) ||
       gross < 0 ||
-      typeof runPct !== 'number' ||
-      !isFinite(runPct) ||
-      runPct < 0
+      resolvedRunPct === null
     ) {
       return {
         ok: false,
@@ -487,7 +536,7 @@ export function parseScenarioJson(
         teamName,
         departmentId,
         grossCapacityPerMonth: gross,
-        runPct: clampPct(runPct)
+        runPct: resolvedRunPct
       });
     }
   }
@@ -591,7 +640,7 @@ export function parseScenarioJson(
     ok: true,
     data: {
       format: SCENARIO_FORMAT,
-      version: 4,
+      version: 5,
       exportedAt,
       datasetName,
       isDemo,

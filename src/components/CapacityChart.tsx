@@ -16,6 +16,7 @@ import { AlertCircle } from 'lucide-react';
 import {
   DEFAULT_LAYERS,
   LayerConfig,
+  LayerMixItem,
   MonthlyCapacityPoint,
   ScenarioView,
   resolveLayerConfig
@@ -24,6 +25,7 @@ import {
 interface CapacityChartProps {
   data: MonthlyCapacityPoint[];
   layers?: LayerConfig[];
+  layerMix?: LayerMixItem[];
   scenarioView: ScenarioView;
   scopeLabel: string;
   hasChanges: boolean;
@@ -111,6 +113,7 @@ const CustomChartTooltip: React.FC<CustomTooltipProps> = ({
 export const CapacityChart: React.FC<CapacityChartProps> = ({
   data,
   layers = DEFAULT_LAYERS,
+  layerMix,
   scenarioView,
   scopeLabel,
   hasChanges
@@ -210,6 +213,45 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Portfolio Mix Bar */}
+      {layerMix && layerMix.length > 0 && (
+        <div className="mb-4 px-3.5 py-2.5 rounded-lg bg-slate-50 border border-slate-200">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] mb-1.5">
+            <span className="font-semibold text-slate-700">
+              Portfolio-Mix (aktive Vorhaben nach Layer)
+            </span>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums text-slate-600">
+              {layerMix.map((item) => (
+                <span key={item.layer.id} className="inline-flex items-center gap-1">
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: item.layer.color }}
+                  />
+                  <span className="font-medium text-slate-700">
+                    {item.layer.shortLabel}:
+                  </span>
+                  <span>
+                    {item.sharePct}% ({item.effortDays} PT)
+                  </span>
+                </span>
+              ))}
+            </div>
+          </div>
+          <div className="h-2.5 w-full rounded-full overflow-hidden flex bg-slate-200">
+            {layerMix.map((item) => (
+              <div
+                key={item.layer.id}
+                style={{
+                  width: `${item.sharePct}%`,
+                  backgroundColor: item.layer.color
+                }}
+                title={`${item.layer.label}: ${item.effortDays} PT (${item.sharePct}%, ${item.projectsCount} Projekte)`}
+              />
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Overload Warning Banner */}
       {overloadedMonths.length > 0 && (

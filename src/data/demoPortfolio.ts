@@ -192,7 +192,13 @@ export function createDemoPortfolio(): {
     score: number,
     dependencies: string[] = [],
     assignments: ProjectAssignment[] = [],
-    projectLeadId: string | null = null
+    projectLeadId: string | null = null,
+    extras: Partial<
+      Pick<
+        Project,
+        'hardDeadline' | 'deadlineLabel' | 'exclusiveGroup' | 'isMandatoryOverride'
+      >
+    > = {}
   ): Project => {
     const { start, end } = monthRange(year, month, startOffset, endOffset);
     return {
@@ -202,6 +208,7 @@ export function createDemoPortfolio(): {
       issueType,
       originalLayer: layer,
       layer,
+      originalTeams: [...teams],
       teams,
       multiTeamMode: 'split',
       originalAssignments: assignments.map((a) => ({ ...a })),
@@ -212,13 +219,20 @@ export function createDemoPortfolio(): {
       originalEndDate: end,
       startDate: start,
       endDate: end,
+      originalEffortDays: effortDays,
       effortDays,
       score,
       dependencies,
       originalStatus: 'active',
       status: 'active',
       shiftMonths: 0,
-      wasUnscheduled: false
+      wasUnscheduled: false,
+      isMandatoryOverride: extras.isMandatoryOverride ?? null,
+      hardDeadline: extras.hardDeadline ?? null,
+      deadlineLabel: extras.deadlineLabel ?? '',
+      exclusiveGroup: extras.exclusiveGroup ?? null,
+      cabDecisionReason: '',
+      isOverrideDecision: false
     };
   };
 
@@ -233,7 +247,13 @@ export function createDemoPortfolio(): {
     score: number,
     dependencies: string[] = [],
     assignments: ProjectAssignment[] = [],
-    projectLeadId: string | null = null
+    projectLeadId: string | null = null,
+    extras: Partial<
+      Pick<
+        Project,
+        'hardDeadline' | 'deadlineLabel' | 'exclusiveGroup' | 'isMandatoryOverride'
+      >
+    > = {}
   ): Project => ({
     id,
     key,
@@ -241,6 +261,7 @@ export function createDemoPortfolio(): {
     issueType,
     originalLayer: layer,
     layer,
+    originalTeams: [...teams],
     teams,
     multiTeamMode: 'split',
     originalAssignments: assignments.map((a) => ({ ...a })),
@@ -251,13 +272,20 @@ export function createDemoPortfolio(): {
     originalEndDate: null,
     startDate: null,
     endDate: null,
+    originalEffortDays: effortDays,
     effortDays,
     score,
     dependencies,
     originalStatus: 'active',
     status: 'active',
     shiftMonths: 0,
-    wasUnscheduled: true
+    wasUnscheduled: true,
+    isMandatoryOverride: extras.isMandatoryOverride ?? null,
+    hardDeadline: extras.hardDeadline ?? null,
+    deadlineLabel: extras.deadlineLabel ?? '',
+    exclusiveGroup: extras.exclusiveGroup ?? null,
+    cabDecisionReason: '',
+    isOverrideDecision: false
   });
 
   const projects: Project[] = [
@@ -277,7 +305,11 @@ export function createDemoPortfolio(): {
         { personId: 'p-anna-weber', effortDays: 70 },
         { personId: 'p-miriam-koch', effortDays: 25 }
       ],
-      'p-anna-weber'
+      'p-anna-weber',
+      {
+        hardDeadline: monthRange(year, month, 3, 3).end,
+        deadlineLabel: 'NIS2-Frist'
+      }
     ),
     makeScheduled(
       'demo-2',
@@ -359,7 +391,12 @@ export function createDemoPortfolio(): {
       90,
       73,
       [],
-      [{ personId: 'p-katrin-bauer', effortDays: 90 }]
+      [{ personId: 'p-katrin-bauer', effortDays: 90 }],
+      null,
+      {
+        hardDeadline: monthRange(year, month, 4, 4).end,
+        deadlineLabel: 'ESB Support-Ende'
+      }
     ),
     makeScheduled(
       'demo-7',
@@ -410,7 +447,9 @@ export function createDemoPortfolio(): {
       85,
       82,
       [],
-      [{ personId: 'p-sophie-richter', effortDays: 85 }]
+      [{ personId: 'p-sophie-richter', effortDays: 85 }],
+      null,
+      { exclusiveGroup: 'KI-Fokus' }
     ),
     makeScheduled(
       'demo-10',
@@ -452,7 +491,12 @@ export function createDemoPortfolio(): {
       72,
       90,
       [],
-      [{ personId: 'p-stefan-hoffmann', effortDays: 72 }]
+      [{ personId: 'p-stefan-hoffmann', effortDays: 72 }],
+      null,
+      {
+        hardDeadline: monthRange(year, month, 9, 9).end,
+        deadlineLabel: 'B2G E-Rechnung'
+      }
     ),
     makeScheduled(
       'demo-13',
@@ -483,7 +527,8 @@ export function createDemoPortfolio(): {
       74,
       ['DAT-401'],
       [{ personId: 'p-markus-neumann', effortDays: 70 }],
-      'p-markus-neumann'
+      'p-markus-neumann',
+      { exclusiveGroup: 'KI-Fokus' }
     ),
     makeUnscheduled(
       'demo-15',

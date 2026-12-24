@@ -4,7 +4,9 @@ import {
   DepartmentLoadSummary,
   DepartmentMonthLoad,
   DependencyConflict,
+  GovernanceWarning,
   LayerConfig,
+  LayerMixItem,
   MonthBucket,
   MonthlyCapacityPoint,
   PersonCapacity,
@@ -14,11 +16,14 @@ import {
   PortfolioLayer,
   Project,
   ProjectAssignment,
+  ProjectStatus,
   ResourceTypeFilter,
   ScenarioView,
   TeamCapacity,
   UNASSIGNED_DEPARTMENT_ID,
-  getPersonResourceType
+  getPersonResourceType,
+  isDefaultMandatoryLayerId,
+  resolveLayerConfig
 } from '../types/portfolio';
 import {
   diffDaysInclusive,
@@ -581,11 +586,50 @@ export function calculateMonthlySeries(
   return buckets;
 }
 
+export function getProjectStatusForMode(
+  project: Project,
+  mode: ScenarioView
+): ProjectStatus {
+  return mode === 'original' ? project.originalStatus : project.status;
+}
+
+export function areTeamsEqual(
+  a: string[] | undefined,
+  b: string[] | undefined
+): boolean {
+  const norm = (list: string[] | undefined) =>
+    Array.from(
+      new Set((list || []).map((t) => t.trim()).filter(Boolean))
+    ).sort();
+  const normA = norm(a);
+  const normB = norm(b);
+  if (normA.length !== normB.length) return false;
+  for (let i = 0; i < normA.length; i++) {
+    if (normA[i] !== normB[i]) return false;
+  }
+  return true;
+}
+
+export function isProjectMandatory(
+  project: Project,
+  layers: LayerConfig[] = DEFAULT_LAYERS,
+  mode: ScenarioView = 'simulated'
+): boolean {
+  if (project.isMandatoryOverride === true) return true;
+  if (project.isMandatoryOverride === false) return false;
+  const layerCfg = resolveLayerConfig(getProjectLayerForMode(project, mode), layers);
+  if (typeof layerCfg.isMandatory === 'boolean') {
+    return layerCfg.isMandatory;
+  }
+  return isDefaultMandatoryLayerId(layerCfg.id || layerCfg.label);
+}
+
 /**
  * Checks active projects for dependency violations against their blocker keys:
- * 1) Blocker is paused
- * 2) Blocker is unscheduled
- * 3) Dependent starts before blocker finishes
+ * 1) Blocker is completed -> no conflict
+ * 2) Blocker is stopped or paused -> error
+ * 3) Blocker is unscheduled -> warning
+ * 4) Dependent starts before blocker finishes -> error
  */
 export function detectDependencyConflicts(
   projects: Project[],
@@ -611,9 +655,21 @@ export function detectDependencyConflicts(
       const blocker = byKey.get(depKey);
       if (!blocker) continue;
 
-      const blockerDates = getProjectDatesForMode(blocker, mode);
+      const blockerStatus = getProjectStatusForMode(blocker, mode);
+      if (blockerStatus === 'completed') {
+        continue;
+      }
 
-      if (!blockerDates.isActive) {
+      if (blockerStatus === 'stopped') {
+        projectConflicts.push({
+          blockerKey: blocker.key,
+          reason: `Blocker ${blocker.key} ist gestoppt`,
+          severity: 'error'
+        });
+        continue;
+      }
+
+      if (blockerStatus === 'paused') {
         projectConflicts.push({
           blockerKey: blocker.key,
           reason: `Blocker ${blocker.key} ist pausiert`,
@@ -621,6 +677,8 @@ export function detectDependencyConflicts(
         });
         continue;
       }
+
+      const blockerDates = getProjectDatesForMode(blocker, mode);
 
       if (!blockerDates.startDate || !blockerDates.endDate) {
         projectConflicts.push({
@@ -650,6 +708,146 @@ export function detectDependencyConflicts(
   return conflictsMap;
 }
 
+/**
+ * Checks active projects for CAB governance warnings:
+ * 1) Hard deadline exceeded (endDate > hardDeadline)
+ * 2) Mutually exclusive group collision (>= 2 active projects sharing exclusiveGroup)
+ */
+export function detectGovernanceWarnings(
+  projects: Project[],
+  mode: ScenarioView
+): Map<string, GovernanceWarning[]> {
+  const warningsMap = new Map<string, GovernanceWarning[]>();
+  const addWarning = (projectId: string, warning: GovernanceWarning) => {
+    const existing = warningsMap.get(projectId) || [];
+    existing.push(warning);
+    warningsMap.set(projectId, existing);
+  };
+
+  const exclusiveGroups = new Map<
+    string,
+    { label: string; projects: Project[] }
+  >();
+
+  for (const project of projects) {
+    const { endDate, isActive } = getProjectDatesForMode(project, mode);
+    if (!isActive) continue;
+
+    if (project.hardDeadline && endDate && endDate > project.hardDeadline) {
+      const labelPart = project.deadlineLabel?.trim()
+        ? `„${project.deadlineLabel.trim()}“ `
+        : '';
+      addWarning(project.id, {
+        kind: 'deadline',
+        severity: 'error',
+        message: `Überschreitet Frist ${labelPart}(${formatDateDE(
+          project.hardDeadline
+        )})`
+      });
+    }
+
+    const groupRaw = project.exclusiveGroup?.trim();
+    if (groupRaw) {
+      const key = groupRaw.toLowerCase();
+      const entry = exclusiveGroups.get(key) || {
+        label: groupRaw,
+        projects: []
+      };
+      entry.projects.push(project);
+      exclusiveGroups.set(key, entry);
+    }
+  }
+
+  exclusiveGroups.forEach(({ label, projects: groupProjects }) => {
+    if (groupProjects.length < 2) return;
+    groupProjects.forEach((p) => {
+      const otherKeys = groupProjects
+        .filter((other) => other.id !== p.id)
+        .map((other) => other.key);
+      addWarning(p.id, {
+        kind: 'exclusive',
+        severity: 'warning',
+        relatedKeys: otherKeys,
+        message: `Alternativ-Gruppe „${label}“: parallel aktiv mit ${otherKeys.join(
+          ', '
+        )}`
+      });
+    });
+  });
+
+  return warningsMap;
+}
+
+export function calculateLayerMix(
+  projects: Project[],
+  layers: LayerConfig[],
+  mode: ScenarioView,
+  people: PersonCapacity[] = [],
+  teamFilter: string = 'ALL',
+  personFilter: string = 'ALL',
+  resourceTypeFilter: ResourceTypeFilter = 'ALL',
+  departmentFilter: string = 'ALL',
+  teamCapacities: TeamCapacity[] = []
+): LayerMixItem[] {
+  const totals = new Map<string, { effort: number; count: number }>();
+
+  for (const project of projects) {
+    if (!getProjectDatesForMode(project, mode).isActive) continue;
+    const effort = getProjectEffortForFilter(
+      project,
+      people,
+      teamFilter,
+      personFilter,
+      mode,
+      resourceTypeFilter,
+      departmentFilter,
+      teamCapacities
+    );
+    if (effort <= 0) continue;
+    const layerId = getProjectLayerForMode(project, mode);
+    const prev = totals.get(layerId) || { effort: 0, count: 0 };
+    totals.set(layerId, {
+      effort: prev.effort + effort,
+      count: prev.count + 1
+    });
+  }
+
+  let grandTotal = 0;
+  totals.forEach((v) => {
+    grandTotal += v.effort;
+  });
+
+  if (grandTotal <= 0) return [];
+
+  const result: LayerMixItem[] = [];
+  const seen = new Set<string>();
+
+  layers.forEach((layer) => {
+    seen.add(layer.id);
+    const entry = totals.get(layer.id);
+    if (entry && entry.effort > 0) {
+      result.push({
+        layer,
+        effortDays: round1(entry.effort),
+        sharePct: round1((entry.effort / grandTotal) * 100),
+        projectsCount: entry.count
+      });
+    }
+  });
+
+  totals.forEach((entry, layerId) => {
+    if (seen.has(layerId) || entry.effort <= 0) return;
+    result.push({
+      layer: resolveLayerConfig(layerId, layers),
+      effortDays: round1(entry.effort),
+      sharePct: round1((entry.effort / grandTotal) * 100),
+      projectsCount: entry.count
+    });
+  });
+
+  return result;
+}
+
 export function getProjectLeadIdForMode(
   project: Project,
   mode: ScenarioView
@@ -662,6 +860,12 @@ export function getProjectLeadIdForMode(
 }
 
 export function isProjectModified(project: Project): boolean {
+  const effortChanged =
+    project.originalEffortDays !== undefined &&
+    Math.abs(project.effortDays - project.originalEffortDays) > 0.05;
+  const teamsChanged =
+    project.originalTeams !== undefined &&
+    !areTeamsEqual(project.teams, project.originalTeams);
   return (
     project.status !== project.originalStatus ||
     project.shiftMonths !== 0 ||
@@ -669,8 +873,12 @@ export function isProjectModified(project: Project): boolean {
     project.endDate !== project.originalEndDate ||
     project.multiTeamMode === 'single' ||
     project.layer !== project.originalLayer ||
+    effortChanged ||
+    teamsChanged ||
     !areAssignmentsEqual(project.assignments, project.originalAssignments) ||
-    (project.projectLeadId ?? null) !== (project.originalProjectLeadId ?? null)
+    (project.projectLeadId ?? null) !== (project.originalProjectLeadId ?? null) ||
+    Boolean(project.cabDecisionReason?.trim()) ||
+    Boolean(project.isOverrideDecision)
   );
 }
 
@@ -953,13 +1161,18 @@ export function computeKpis(
   personFilter: string = 'ALL',
   resourceTypeFilter: ResourceTypeFilter = 'ALL',
   departmentFilter: string = 'ALL',
-  teamCapacities: TeamCapacity[] = []
+  teamCapacities: TeamCapacity[] = [],
+  governanceWarningsMap?: Map<string, GovernanceWarning[]>
 ): PortfolioKpis {
   const overloadedMonthsCount = simulatedSeries.filter((p) => p.isOverloaded).length;
   const originalOverloadedMonthsCount = originalSeries.filter(
     (p) => p.isOverloaded
   ).length;
   const maxUtilizationPct = simulatedSeries.reduce(
+    (max, p) => Math.max(max, p.utilizationPct),
+    0
+  );
+  const originalMaxUtilizationPct = originalSeries.reduce(
     (max, p) => Math.max(max, p.utilizationPct),
     0
   );
@@ -979,8 +1192,17 @@ export function computeKpis(
   });
 
   const pausedProjects = projects.filter((p) => p.status === 'paused');
+  const stoppedProjects = projects.filter((p) => p.status === 'stopped');
+  const freedProjects = projects.filter(
+    (p) =>
+      ((p.status === 'paused' || p.status === 'stopped') &&
+        p.originalStatus === 'active') ||
+      (p.status === 'active' &&
+        !p.startDate &&
+        Boolean(p.originalStartDate))
+  );
   const freedEffortPt = round1(
-    pausedProjects.reduce((sum, p) => {
+    freedProjects.reduce((sum, p) => {
       if (
         teamFilter === 'ALL' &&
         personFilter === 'ALL' &&
@@ -1010,18 +1232,27 @@ export function computeKpis(
   conflictsMap.forEach((list) => {
     totalConflictsCount += list.length;
   });
+  let governanceWarningsCount = 0;
+  if (governanceWarningsMap) {
+    governanceWarningsMap.forEach((list) => {
+      governanceWarningsCount += list.length;
+    });
+  }
 
   return {
     overloadedMonthsCount,
     originalOverloadedMonthsCount,
     maxUtilizationPct,
+    originalMaxUtilizationPct,
     freeQuarterCapacityPt: round1(freeQuarterCapacityPt),
     originalFreeQuarterCapacityPt: round1(originalFreeQuarterCapacityPt),
     quarterLabel: quarterInfo.quarterLabel,
     quarterRangeText: quarterInfo.rangeText,
     pausedProjectsCount: pausedProjects.length,
+    stoppedProjectsCount: stoppedProjects.length,
     freedEffortPt,
     modifiedProjectsCount,
-    totalConflictsCount
+    totalConflictsCount,
+    governanceWarningsCount
   };
 }

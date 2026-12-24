@@ -1,6 +1,12 @@
-import { DEFAULT_LAYERS, LayerConfig, PersistedState } from '../types/portfolio';
+import {
+  DEFAULT_LAYERS,
+  LayerConfig,
+  PersistedState,
+  isDefaultMandatoryLayerId
+} from '../types/portfolio';
 
-const STORAGE_KEY = 'portfolio_capacity_simulator_v4';
+const STORAGE_KEY = 'portfolio_capacity_simulator_v5';
+const LEGACY_STORAGE_KEY = 'portfolio_capacity_simulator_v4';
 
 function normalizeRunPct(val: unknown): number {
   return typeof val === 'number' && isFinite(val)
@@ -40,7 +46,11 @@ function normalizeLayers(raw: unknown): LayerConfig[] {
       id,
       label: label || id,
       shortLabel,
-      color
+      color,
+      isMandatory:
+        typeof rec.isMandatory === 'boolean'
+          ? rec.isMandatory
+          : isDefaultMandatoryLayerId(id || label)
     });
   });
   return result.length > 0 ? result : DEFAULT_LAYERS.map((l) => ({ ...l }));
@@ -49,7 +59,9 @@ function normalizeLayers(raw: unknown): LayerConfig[] {
 export function loadPersistedState(): PersistedState | null {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return null;
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw =
+      window.localStorage.getItem(STORAGE_KEY) ||
+      window.localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as PersistedState;
     if (
@@ -97,23 +109,56 @@ export function loadPersistedState(): PersistedState | null {
       appliedChangeIds: Array.isArray(parsed.appliedChangeIds)
         ? parsed.appliedChangeIds.filter((id) => typeof id === 'string')
         : [],
-      projects: parsed.projects.map((p) => ({
-        ...p,
-        originalLayer:
-          typeof p.originalLayer === 'string' && p.originalLayer.trim()
-            ? p.originalLayer
-            : p.layer,
-        originalAssignments: Array.isArray(p.originalAssignments)
-          ? p.originalAssignments
-          : [],
-        assignments: Array.isArray(p.assignments) ? p.assignments : [],
-        originalProjectLeadId:
-          typeof p.originalProjectLeadId === 'string'
-            ? p.originalProjectLeadId
-            : null,
-        projectLeadId:
-          typeof p.projectLeadId === 'string' ? p.projectLeadId : null
-      }))
+      projects: parsed.projects.map((p) => {
+        const teams = Array.isArray(p.teams) ? p.teams : ['Allgemein'];
+        return {
+          ...p,
+          originalLayer:
+            typeof p.originalLayer === 'string' && p.originalLayer.trim()
+              ? p.originalLayer
+              : p.layer,
+          teams,
+          originalTeams: Array.isArray(p.originalTeams)
+            ? p.originalTeams
+            : [...teams],
+          originalEffortDays:
+            typeof p.originalEffortDays === 'number' &&
+            isFinite(p.originalEffortDays)
+              ? p.originalEffortDays
+              : p.effortDays,
+          originalAssignments: Array.isArray(p.originalAssignments)
+            ? p.originalAssignments
+            : [],
+          assignments: Array.isArray(p.assignments) ? p.assignments : [],
+          originalProjectLeadId:
+            typeof p.originalProjectLeadId === 'string'
+              ? p.originalProjectLeadId
+              : null,
+          projectLeadId:
+            typeof p.projectLeadId === 'string' ? p.projectLeadId : null,
+          isMandatoryOverride:
+            p.isMandatoryOverride === true
+              ? true
+              : p.isMandatoryOverride === false
+              ? false
+              : null,
+          hardDeadline:
+            typeof p.hardDeadline === 'string' && p.hardDeadline.trim()
+              ? p.hardDeadline.trim()
+              : null,
+          deadlineLabel:
+            typeof p.deadlineLabel === 'string' ? p.deadlineLabel.trim() : '',
+          exclusiveGroup:
+            typeof p.exclusiveGroup === 'string' && p.exclusiveGroup.trim()
+              ? p.exclusiveGroup.trim()
+              : null,
+          cabDecisionReason:
+            typeof p.cabDecisionReason === 'string'
+              ? p.cabDecisionReason
+              : '',
+          isOverrideDecision: Boolean(p.isOverrideDecision)
+        };
+      })
     };
   } catch {
     return null;
@@ -133,6 +178,7 @@ export function clearPersistedState(): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
     window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
   } catch {
     // Ignore
   }
