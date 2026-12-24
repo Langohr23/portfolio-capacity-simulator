@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import { CapacityChart } from './components/CapacityChart';
-import { CapacityConfigView } from './components/CapacityConfigView';
+import { CapacityConfigView, ConfigTab } from './components/CapacityConfigView';
 import { ChangesChecklistView } from './components/ChangesChecklistView';
 import { CsvImportModal } from './components/CsvImportModal';
 import { DepartmentWorkloadOverview } from './components/DepartmentWorkloadOverview';
@@ -59,7 +59,11 @@ import {
   getCurrentMonthStart,
   parseIsoParts
 } from './utils/dateUtils';
-import { loadPersistedState, savePersistedState } from './utils/storage';
+import {
+  clearPersistedState,
+  loadPersistedState,
+  savePersistedState
+} from './utils/storage';
 
 export function App() {
   const initialPersisted = useMemo(() => loadPersistedState(), []);
@@ -110,9 +114,8 @@ export function App() {
   const [pendingCsvFile, setPendingCsvFile] = useState<File | null>(null);
   const [activeView, setActiveView] = useState<AppView>('projects');
   const [isPresentationFocus, setIsPresentationFocus] = useState(false);
-  const [capacityConfigTab, setCapacityConfigTab] = useState<
-    'departments' | 'teams' | 'people' | 'layers'
-  >('people');
+  const [capacityConfigTab, setCapacityConfigTab] =
+    useState<ConfigTab>('people');
   const [assigningProjectId, setAssigningProjectId] = useState<string | null>(
     null
   );
@@ -217,6 +220,30 @@ export function App() {
   const handleOpenCsvModal = () => {
     setPendingCsvFile(null);
     setCsvModalOpen(true);
+  };
+
+  const handleClearLocalData = () => {
+    clearPersistedState();
+    setProjects([]);
+    setLayers(DEFAULT_LAYERS.map((l) => ({ ...l })));
+    setDepartments(DEFAULT_DEPARTMENTS);
+    setTeamCapacities([]);
+    setPeople([]);
+    setDatasetName('');
+    setIsDemo(false);
+    setAppliedChangeIds([]);
+    setSelectedDepartmentId('ALL');
+    setSelectedTeam('ALL');
+    setSelectedPersonId('ALL');
+    setSelectedResourceType('ALL');
+    setSelectedLayer('ALL');
+    setScenarioView('simulated');
+    setActiveView('projects');
+    setAssigningProjectId(null);
+    setNotification({
+      type: 'success',
+      message: 'Alle lokalen Browser-Daten wurden entfernt.'
+    });
   };
 
   const handleCsvImportComplete = (res: {
@@ -1173,18 +1200,10 @@ export function App() {
               modifiedCount={modifiedProjects.length}
               openChangesCount={openChangesCount}
               onResetSimulation={handleResetSimulation}
-              onOpenCsvImport={handleOpenCsvModal}
-              onExportCsv={() =>
-                exportDecisionListCsv(
-                  projects,
-                  simulatedConflictsMap,
-                  people,
-                  layers
-                )
-              }
-              onExportScenario={handleExportScenario}
-              onImportScenarioFile={handleImportScenarioFile}
-              onLoadDemo={handleLoadDemo}
+              onOpenDataTab={() => {
+                setCapacityConfigTab('data');
+                setActiveView('capacity-config');
+              }}
             />
           )}
 
@@ -1320,6 +1339,27 @@ export function App() {
                 projectCountByLayer={projectCountByLayer}
                 assignedPersonIds={assignedPersonIds}
                 initialTab={capacityConfigTab}
+                datasetName={datasetName}
+                isDemo={isDemo}
+                projectsCount={projects.length}
+                hasChanges={hasChanges}
+                modifiedCount={modifiedProjects.length}
+                jiraBaseUrl={jiraBaseUrl}
+                onChangeJiraBaseUrl={setJiraBaseUrl}
+                onOpenCsvImport={handleOpenCsvModal}
+                onLoadDemo={handleLoadDemo}
+                onExportScenario={handleExportScenario}
+                onImportScenarioFile={handleImportScenarioFile}
+                onExportCsv={() =>
+                  exportDecisionListCsv(
+                    projects,
+                    simulatedConflictsMap,
+                    people,
+                    layers
+                  )
+                }
+                onResetSimulation={handleResetSimulation}
+                onClearLocalData={handleClearLocalData}
                 onBackToProjects={() => setActiveView('projects')}
                 onSave={handleSaveCapacities}
                 onExportCapacities={handleExportCapacities}

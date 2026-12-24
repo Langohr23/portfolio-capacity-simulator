@@ -3,14 +3,20 @@ import {
   AlertCircle,
   ArrowDown,
   ArrowLeft,
+  ArrowLeftRight,
   ArrowUp,
   Building2,
   Check,
+  Database,
   Download,
   FileJson,
+  FileSpreadsheet,
+  FolderOpen,
   Layers,
+  Link2,
   Plus,
   RotateCcw,
+  Save,
   Sliders,
   Trash2,
   Upload,
@@ -40,6 +46,10 @@ import {
   ParsedCapacitiesData,
   readCapacitiesFile
 } from '../utils/capacityIO';
+import { triggerTextDownload } from '../utils/csvExporter';
+import { generateSampleJiraCsv } from '../utils/csvImporter';
+
+export type ConfigTab = 'departments' | 'teams' | 'people' | 'layers' | 'data';
 
 interface TeamDraftItem extends TeamCapacity {
   keyId: string;
@@ -54,7 +64,21 @@ interface CapacityConfigViewProps {
   projectCountByTeam: Record<string, number>;
   projectCountByLayer: Record<string, number>;
   assignedPersonIds: string[];
-  initialTab?: 'departments' | 'teams' | 'people' | 'layers';
+  initialTab?: ConfigTab;
+  datasetName: string;
+  isDemo: boolean;
+  projectsCount: number;
+  hasChanges: boolean;
+  modifiedCount: number;
+  jiraBaseUrl: string;
+  onChangeJiraBaseUrl: (url: string) => void;
+  onOpenCsvImport: () => void;
+  onLoadDemo: () => void;
+  onExportScenario: () => void;
+  onImportScenarioFile: (file: File) => void;
+  onExportCsv: () => void;
+  onResetSimulation: () => void;
+  onClearLocalData: () => void;
   onBackToProjects: () => void;
   onSave: (
     updatedDepartments: Department[],
@@ -119,15 +143,29 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   projectCountByLayer,
   assignedPersonIds,
   initialTab = 'people',
+  datasetName,
+  isDemo,
+  projectsCount,
+  hasChanges,
+  modifiedCount,
+  jiraBaseUrl,
+  onChangeJiraBaseUrl,
+  onOpenCsvImport,
+  onLoadDemo,
+  onExportScenario,
+  onImportScenarioFile,
+  onExportCsv,
+  onResetSimulation,
+  onClearLocalData,
   onBackToProjects,
   onSave,
   onExportCapacities,
   onImportCapacities
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [activeTab, setActiveTab] = useState<
-    'departments' | 'teams' | 'people' | 'layers'
-  >(initialTab);
+  const scenarioFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [activeTab, setActiveTab] = useState<ConfigTab>(initialTab);
+  const [confirmClearLocal, setConfirmClearLocal] = useState(false);
   const [pendingImport, setPendingImport] = useState<{
     fileName: string;
     data: ParsedCapacitiesData;
@@ -707,7 +745,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-base font-bold text-slate-900">
-                Personen &amp; Team-Kapazitäten konfigurieren
+                Konfiguration
               </h2>
               <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-xs font-semibold tabular-nums">
                 Gesamt: {draftCapacitySplit.total} PT Project/Mon.
@@ -725,7 +763,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
               )}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Project-Kapazität = Brutto-PT × Project % (Aufteilung: Run % + Project % = 100 %)
+              Abteilungen, Teams, Personen, Projekt-Layer sowie Import, Export &amp; Verwaltung
             </p>
           </div>
         </div>
@@ -780,6 +818,18 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
               <Layers className="w-3.5 h-3.5" />
               Projekt-Layer ({draftLayers.length})
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('data')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition-all ${
+                activeTab === 'data'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5" />
+              Import / Export
+            </button>
           </div>
 
           <button
@@ -789,50 +839,6 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
           >
             <ArrowLeft className="w-3.5 h-3.5 text-slate-500" />
             Zur Projektansicht
-          </button>
-        </div>
-      </div>
-
-      {/* Standalone Capacity JSON Template Bar */}
-      <div className="px-6 py-3 bg-slate-50/80 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-        <div className="flex items-center gap-2 text-xs text-slate-600">
-          <FileJson className="w-4 h-4 text-blue-600 shrink-0" />
-          <span>
-            <strong className="text-slate-800">Kapazitäts-Vorlage (JSON):</strong>{' '}
-            Abteilungen, Teams, Personen, Skills, Run/Project-Aufteilung &amp; Projekt-Layer unabhängig von Projekten speichern oder wiederverwenden.
-          </span>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".json,application/json"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) {
-                handleImportFileChange(file);
-              }
-              e.target.value = '';
-            }}
-          />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold transition-colors"
-            title="Teams und Personen aus einer Kapazitäts- oder Szenario-JSON-Datei laden"
-          >
-            <Upload className="w-3.5 h-3.5 text-slate-500" />
-            Kapazitäten importieren (.json)
-          </button>
-          <button
-            type="button"
-            onClick={handleExportClick}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition-colors"
-            title="Nur Teams & Personen als wiederverwendbare JSON-Vorlage speichern"
-          >
-            <Download className="w-3.5 h-3.5 text-blue-600" />
-            Kapazitäten exportieren (.json)
           </button>
         </div>
       </div>
@@ -913,7 +919,282 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
           </div>
         )}
 
-        {activeTab === 'layers' ? (
+        {activeTab === 'data' ? (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Hidden inputs for file pickers */}
+            <input
+              ref={scenarioFileInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) {
+                  onImportScenarioFile(file);
+                }
+                e.target.value = '';
+              }}
+            />
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) {
+                  handleImportFileChange(file);
+                }
+                e.target.value = '';
+              }}
+            />
+
+            {/* Card 1: Jira CSV */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-5 flex flex-col justify-between gap-4">
+              <div className="space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                      <FileSpreadsheet className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">
+                        Jira-Structure-CSV (Projektdaten)
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        Initiativen &amp; Epics lokal einlesen (Read-Only gegenüber Jira)
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border shrink-0 ${
+                      isDemo
+                        ? 'bg-violet-50 text-violet-700 border-violet-200'
+                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    }`}
+                  >
+                    {isDemo ? 'Demo' : 'CSV'}
+                  </span>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 flex items-center justify-between gap-2">
+                  <span className="truncate font-medium">{datasetName}</span>
+                  <span className="tabular-nums text-slate-500 shrink-0">
+                    {projectsCount} Projekte
+                  </span>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onOpenCsvImport}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-sm transition-colors"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  Neue CSV importieren
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    triggerTextDownload(
+                      generateSampleJiraCsv(),
+                      'beispiel-jira-structure.csv'
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5 text-slate-500" />
+                  Beispiel-CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={onLoadDemo}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-medium transition-colors"
+                >
+                  Beispiel-Portfolio laden
+                </button>
+              </div>
+            </div>
+
+            {/* Card 2: Full Scenario JSON */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-5 flex flex-col justify-between gap-4">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
+                    <Save className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Komplettes Szenario (.json)
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Archiviert Projekte, Simulation, Abhak-Status, Kapazitäten, Layer &amp; Jira-URL
+                    </p>
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600 flex items-center justify-between gap-2">
+                  <span>Aktuelle Simulationsänderungen:</span>
+                  <span
+                    className={`font-semibold tabular-nums ${
+                      hasChanges ? 'text-amber-700' : 'text-slate-500'
+                    }`}
+                  >
+                    {modifiedCount} {modifiedCount === 1 ? 'Projekt' : 'Projekte'} geändert
+                  </span>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onExportScenario}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition-colors"
+                >
+                  <Save className="w-3.5 h-3.5 text-blue-600" />
+                  Szenario speichern (.json)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => scenarioFileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold transition-colors"
+                >
+                  <FolderOpen className="w-3.5 h-3.5 text-slate-500" />
+                  Szenario laden (.json)
+                </button>
+                <button
+                  type="button"
+                  disabled={!hasChanges}
+                  onClick={onResetSimulation}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-amber-50 hover:text-amber-800 disabled:opacity-40 disabled:cursor-not-allowed text-slate-600 text-xs font-semibold transition-colors"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Simulation zurücksetzen
+                </button>
+              </div>
+            </div>
+
+            {/* Card 3: Capacities & Layers Preset JSON */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-5 flex flex-col justify-between gap-4">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-violet-100 text-violet-700 flex items-center justify-center shrink-0">
+                    <FileJson className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Stammdaten- &amp; Kapazitäts-Vorlage (.json)
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Unabhängig von Projekten nutzbar — akzeptiert auch Szenario-JSON als Quelle
+                    </p>
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 tabular-nums">
+                  {draftDepartments.length} Abteilungen · {draftTeams.length} Teams ·{' '}
+                  {draftPeople.length} Personen · {draftLayers.length} Layer
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportClick}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5 text-blue-600" />
+                  Kapazitäten exportieren (.json)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold transition-colors"
+                >
+                  <Upload className="w-3.5 h-3.5 text-slate-500" />
+                  Kapazitäten importieren (.json)
+                </button>
+              </div>
+            </div>
+
+            {/* Card 4: Decision Export, Jira Base URL & Browser Storage */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-5 flex flex-col justify-between gap-4">
+              <div className="space-y-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-slate-200 text-slate-700 flex items-center justify-center shrink-0">
+                    <Database className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Ausgabe, Jira-Übergabe &amp; Browser-Speicher
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Entscheidungsliste für Excel/Jira, Ticket-Links &amp; lokaler Reset
+                    </p>
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="config-jira-base-url"
+                    className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 mb-1"
+                  >
+                    <Link2 className="w-3 h-3" />
+                    Jira-Basis-URL (optional, für direkte Ticket-Links im Reiter „Änderungen“)
+                  </label>
+                  <input
+                    id="config-jira-base-url"
+                    type="url"
+                    value={jiraBaseUrl}
+                    onChange={(e) => onChangeJiraBaseUrl(e.target.value)}
+                    placeholder="https://jira.beispiel.de/browse/"
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80">
+                <button
+                  type="button"
+                  onClick={onExportCsv}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-sm transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Entscheidungsliste (CSV)
+                </button>
+
+                {!confirmClearLocal ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearLocal(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 text-xs font-semibold transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Lokale Daten leeren
+                  </button>
+                ) : (
+                  <div className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1.5 text-xs">
+                    <span className="font-semibold text-rose-800">
+                      Wirklich löschen?
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmClearLocal(false);
+                        onClearLocalData();
+                      }}
+                      className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white font-semibold"
+                    >
+                      Ja, leeren
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearLocal(false)}
+                      className="px-2 py-0.5 rounded border border-slate-300 bg-white text-slate-700 font-medium"
+                    >
+                      Abbrechen
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : activeTab === 'layers' ? (
           <>
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
               <span>
@@ -1898,36 +2179,38 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
       </div>
 
       {/* Footer */}
-      <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2.5">
-        <span className="text-xs text-slate-500">
-          {isDirty
-            ? 'Änderungen wirken sich nach dem Speichern auf alle Kapazitätscharts und Engpass-Analysen aus.'
-            : 'Alle Kapazitäten sind auf dem aktuellen Stand.'}
-        </span>
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            disabled={!isDirty}
-            onClick={resetDraftFromProps}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border text-xs font-semibold transition-colors ${
-              isDirty
-                ? 'border-slate-200 bg-white hover:bg-slate-100 text-slate-700'
-                : 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
-            }`}
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Änderungen verwerfen
-          </button>
-          <button
-            type="button"
-            onClick={handleSaveAll}
-            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition-colors"
-          >
-            <Check className="w-3.5 h-3.5" />
-            Kapazitäten speichern
-          </button>
+      {(activeTab !== 'data' || isDirty) && (
+        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2.5">
+          <span className="text-xs text-slate-500">
+            {isDirty
+              ? 'Änderungen wirken sich nach dem Speichern auf alle Kapazitätscharts und Engpass-Analysen aus.'
+              : 'Alle Kapazitäten sind auf dem aktuellen Stand.'}
+          </span>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              disabled={!isDirty}
+              onClick={resetDraftFromProps}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border text-xs font-semibold transition-colors ${
+                isDirty
+                  ? 'border-slate-200 bg-white hover:bg-slate-100 text-slate-700'
+                  : 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+              }`}
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Änderungen verwerfen
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveAll}
+              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition-colors"
+            >
+              <Check className="w-3.5 h-3.5" />
+              Konfiguration speichern
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </section>
   );
 };

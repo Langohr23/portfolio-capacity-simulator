@@ -1,16 +1,13 @@
-import React, { useRef } from 'react';
+import React from 'react';
 import {
+  ArrowLeftRight,
   BarChart3,
   Building2,
-  Download,
-  FolderOpen,
   Layers,
   ListChecks,
   Presentation,
   RotateCcw,
-  Save,
   Sliders,
-  Upload,
   User,
   Users
 } from 'lucide-react';
@@ -60,11 +57,7 @@ interface TopControlBarProps {
   modifiedCount: number;
   openChangesCount: number;
   onResetSimulation: () => void;
-  onOpenCsvImport: () => void;
-  onExportCsv: () => void;
-  onExportScenario: () => void;
-  onImportScenarioFile: (file: File) => void;
-  onLoadDemo: () => void;
+  onOpenDataTab: () => void;
 }
 
 export const TopControlBar: React.FC<TopControlBarProps> = ({
@@ -94,13 +87,8 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
   modifiedCount,
   openChangesCount,
   onResetSimulation,
-  onOpenCsvImport,
-  onExportCsv,
-  onExportScenario,
-  onImportScenarioFile,
-  onLoadDemo
+  onOpenDataTab
 }) => {
-  const scenarioInputRef = useRef<HTMLInputElement | null>(null);
   const hasUnassignedDept =
     teamCapacities.some((t) => !t.departmentId) ||
     people.some((p) => !getEffectivePersonDepartmentId(p, teamCapacities));
@@ -164,62 +152,14 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {!isDemo && (
-              <button
-                type="button"
-                onClick={onLoadDemo}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium transition-colors"
-                title="Beispieldaten laden"
-              >
-                Beispiel-Portfolio
-              </button>
-            )}
             <button
               type="button"
-              onClick={onOpenCsvImport}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
+              onClick={onOpenDataTab}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
+              title="CSV-Import, Szenario- & Kapazitäts-JSON, Entscheidungsliste und Verwaltung öffnen"
             >
-              <Upload className="w-3.5 h-3.5 text-slate-500" />
-              Neue CSV importieren
-            </button>
-            <input
-              ref={scenarioInputRef}
-              type="file"
-              accept=".json,application/json"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) {
-                  onImportScenarioFile(file);
-                }
-                e.target.value = '';
-              }}
-            />
-            <button
-              type="button"
-              onClick={() => scenarioInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
-              title="Gespeichertes Szenario (.json) laden"
-            >
-              <FolderOpen className="w-3.5 h-3.5 text-slate-500" />
-              Szenario laden
-            </button>
-            <button
-              type="button"
-              onClick={onExportScenario}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition-colors"
-              title="Kompletten Stand inkl. Kapazitäten als JSON-Datei speichern"
-            >
-              <Save className="w-3.5 h-3.5 text-blue-600" />
-              Szenario speichern
-            </button>
-            <button
-              type="button"
-              onClick={onExportCsv}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-sm transition-colors"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Entscheidungsliste exportieren (CSV)
+              <ArrowLeftRight className="w-3.5 h-3.5 text-slate-500" />
+              Import / Export
             </button>
           </div>
         </div>
@@ -291,7 +231,7 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
               }`}
             >
               <Sliders className="w-3.5 h-3.5 text-indigo-600" />
-              Kapazitäten &amp; Layer
+              Konfiguration
               <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-medium tabular-nums">
                 {departments.length} Abt. · {teamCapacities.length} Teams ·{' '}
                 {people.length} Pers.
