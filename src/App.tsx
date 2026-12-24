@@ -33,6 +33,11 @@ import {
   isProjectModified
 } from './utils/capacityEngine';
 import { exportDecisionListCsv } from './utils/csvExporter';
+import {
+  CapacityImportMode,
+  exportCapacitiesJson,
+  mergeImportedCapacities
+} from './utils/capacityIO';
 import { exportScenarioJson, readScenarioFile } from './utils/scenarioIO';
 import {
   addMonthsISO,
@@ -428,6 +433,63 @@ export function App() {
     setNotification({
       type: 'success',
       message: `Kapazitäten gespeichert (${updatedPeople.length} Personen, ${updatedTeams.length} Teams).`
+    });
+  };
+
+  const handleExportCapacities = (
+    teamsToExport: TeamCapacity[],
+    peopleToExport: PersonCapacity[]
+  ) => {
+    const filename = exportCapacitiesJson(teamsToExport, peopleToExport);
+    setNotification({
+      type: 'success',
+      message: `Kapazitäten exportiert: ${filename} (${teamsToExport.length} Teams, ${peopleToExport.length} Personen)`
+    });
+  };
+
+  const handleImportCapacities = (
+    importedTeams: TeamCapacity[],
+    importedPeople: PersonCapacity[],
+    mode: CapacityImportMode,
+    fileName: string
+  ) => {
+    const referencedTeamNames = Array.from(
+      new Set(projects.flatMap((p) => p.teams))
+    );
+    const merged = mergeImportedCapacities({
+      currentTeams: teamCapacities,
+      currentPeople: people,
+      assignedPersonIds,
+      referencedTeamNames,
+      importedTeams,
+      importedPeople,
+      mode
+    });
+
+    setTeamCapacities(merged.teams);
+    setPeople(merged.people);
+
+    if (
+      selectedTeam !== 'ALL' &&
+      !merged.teams.some((t) => t.teamName === selectedTeam)
+    ) {
+      setSelectedTeam('ALL');
+    }
+    if (
+      selectedPersonId !== 'ALL' &&
+      selectedPersonId !== 'UNASSIGNED' &&
+      !merged.people.some((p) => p.id === selectedPersonId)
+    ) {
+      setSelectedPersonId('ALL');
+    }
+
+    const modeNote =
+      merged.preservedReferencedCount > 0
+        ? ` (${merged.preservedReferencedCount} referenzierte Einträge beibehalten)`
+        : '';
+    setNotification({
+      type: 'success',
+      message: `Kapazitäten aus „${fileName}“ importiert: ${merged.updatedPeopleCount} Pers. aktualisiert, ${merged.addedPeopleCount} Pers. ergänzt, ${merged.updatedTeamsCount} Teams aktualisiert, ${merged.addedTeamsCount} Teams ergänzt${modeNote}.`
     });
   };
 
@@ -833,6 +895,8 @@ export function App() {
                 initialTab={capacityConfigTab}
                 onBackToProjects={() => setActiveView('projects')}
                 onSave={handleSaveCapacities}
+                onExportCapacities={handleExportCapacities}
+                onImportCapacities={handleImportCapacities}
               />
             )}
           </main>

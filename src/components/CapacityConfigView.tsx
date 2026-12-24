@@ -1,12 +1,15 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
   Check,
+  Download,
+  FileJson,
   Plus,
   RotateCcw,
   Sliders,
   Trash2,
+  Upload,
   UserPlus,
   Users
 } from 'lucide-react';
@@ -16,6 +19,11 @@ import {
   getPersonNetCapacity,
   round1
 } from '../utils/capacityEngine';
+import {
+  CapacityImportMode,
+  ParsedCapacitiesData,
+  readCapacitiesFile
+} from '../utils/capacityIO';
 
 interface TeamDraftItem extends TeamCapacity {
   keyId: string;
@@ -33,6 +41,16 @@ interface CapacityConfigViewProps {
     updatedTeams: TeamCapacity[],
     updatedPeople: PersonCapacity[],
     teamRenames: Record<string, string>
+  ) => void;
+  onExportCapacities: (
+    teamsToExport: TeamCapacity[],
+    peopleToExport: PersonCapacity[]
+  ) => void;
+  onImportCapacities: (
+    importedTeams: TeamCapacity[],
+    importedPeople: PersonCapacity[],
+    mode: CapacityImportMode,
+    fileName: string
   ) => void;
 }
 
@@ -63,9 +81,17 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   assignedPersonIds,
   initialTab = 'people',
   onBackToProjects,
-  onSave
+  onSave,
+  onExportCapacities,
+  onImportCapacities
 }) => {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [activeTab, setActiveTab] = useState<'people' | 'teams'>(initialTab);
+  const [pendingImport, setPendingImport] = useState<{
+    fileName: string;
+    data: ParsedCapacitiesData;
+  } | null>(null);
+  const [importMode, setImportMode] = useState<CapacityImportMode>('merge');
   const [draftTeams, setDraftTeams] = useState<TeamDraftItem[]>([]);
   const [draftPeople, setDraftPeople] = useState<PersonCapacity[]>([]);
   const [skillsTextMap, setSkillsTextMap] = useState<Record<string, string>>(
@@ -269,36 +295,13 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
     setDraftPeople((prev) => prev.filter((p) => p.id !== id));
   };
 
-  const handleSaveAll = () => {
-    const seenNames = new Set<string>();
-    const teamRenames: Record<string, string> = {};
-
-    for (const t of draftTeams) {
-      const trimmed = t.teamName.trim();
-      if (!trimmed) {
-        setValidationError('Team-Namen dürfen nicht leer sein.');
-        setActiveTab('teams');
-        return;
-      }
-      const low = trimmed.toLowerCase();
-      if (seenNames.has(low)) {
-        setValidationError(`Doppelter Team-Name: „${trimmed}“`);
-        setActiveTab('teams');
-        return;
-      }
-      seenNames.add(low);
-      if (t.originalTeamName && t.originalTeamName !== trimmed) {
-        teamRenames[t.originalTeamName] = trimmed;
-      }
-    }
-
+  const buildSyncedDraft = () => {
     const syncedPeople: PersonCapacity[] = draftPeople.map((p) => ({
       ...p,
       name: p.name.trim() || 'Unbenannt',
       teamName: p.teamName.trim() || 'Allgemein'
     }));
 
-    // Sync team grossCapacityPerMonth when a team has members so stored team baselines stay accurate
     const teamNamesSet = new Set<string>();
     const syncedTeams: TeamCapacity[] = draftTeams.map((team) => {
       const trimmedName = team.teamName.trim();
@@ -323,7 +326,6 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
       };
     });
 
-    // Ensure any person's teamName exists in syncedTeams
     syncedPeople.forEach((p) => {
       if (!teamNamesSet.has(p.teamName)) {
         teamNamesSet.add(p.teamName);
@@ -336,8 +338,67 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
       }
     });
 
+    return { syncedTeams, syncedPeople };
+  };
+
+  const handleSaveAll = () => {
+    const seenNames = new Set<string>();
+    const teamRenames: Record<string, string> = {};
+
+    for (const t of draftTeams) {
+      const trimmed = t.teamName.trim();
+      if (!trimmed) {
+        setValidationError('Team-Namen dürfen nicht leer sein.');
+        setActiveTab('teams');
+        return;
+      }
+      const low = trimmed.toLowerCase();
+      if (seenNames.has(low)) {
+        setValidationError(`Doppelter Team-Name: „${trimmed}“`);
+        setActiveTab('teams');
+        return;
+      }
+      seenNames.add(low);
+      if (t.originalTeamName && t.originalTeamName !== trimmed) {
+        teamRenames[t.originalTeamName] = trimmed;
+      }
+    }
+
+    const { syncedTeams, syncedPeople } = buildSyncedDraft();
     setIsDirty(false);
     onSave(syncedTeams, syncedPeople, teamRenames);
+  };
+
+  const handleExportClick = () => {
+    const { syncedTeams, syncedPeople } = buildSyncedDraft();
+    onExportCapacities(syncedTeams, syncedPeople);
+  };
+
+  const handleImportFileChange = async (file: File) => {
+    setValidationError(null);
+    const result = await readCapacitiesFile(file);
+    if (!result.ok) {
+      setPendingImport(null);
+      setValidationError(result.error);
+      return;
+    }
+    setImportMode('merge');
+    setPendingImport({
+      fileName: file.name,
+      data: result.data
+    });
+  };
+
+  const handleConfirmImport = () => {
+    if (!pendingImport) return;
+    onImportCapacities(
+      pendingImport.data.teamCapacities,
+      pendingImport.data.people,
+      importMode,
+      pendingImport.fileName
+    );
+    setPendingImport(null);
+    setValidationError(null);
   };
 
   const assignedPersonSet = new Set(assignedPersonIds);
@@ -416,8 +477,116 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
         </div>
       </div>
 
+      {/* Standalone Capacity JSON Template Bar */}
+      <div className="px-6 py-3 bg-slate-50/80 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+        <div className="flex items-center gap-2 text-xs text-slate-600">
+          <FileJson className="w-4 h-4 text-blue-600 shrink-0" />
+          <span>
+            <strong className="text-slate-800">Kapazitäts-Vorlage (JSON):</strong>{' '}
+            Nur Teams, Personen, Skills &amp; Abzüge unabhängig von Projekten speichern oder wiederverwenden.
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) {
+                handleImportFileChange(file);
+              }
+              e.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold transition-colors"
+            title="Teams und Personen aus einer Kapazitäts- oder Szenario-JSON-Datei laden"
+          >
+            <Upload className="w-3.5 h-3.5 text-slate-500" />
+            Kapazitäten importieren (.json)
+          </button>
+          <button
+            type="button"
+            onClick={handleExportClick}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition-colors"
+            title="Nur Teams & Personen als wiederverwendbare JSON-Vorlage speichern"
+          >
+            <Download className="w-3.5 h-3.5 text-blue-600" />
+            Kapazitäten exportieren (.json)
+          </button>
+        </div>
+      </div>
+
       {/* Body */}
       <div className="p-6 space-y-4">
+        {pendingImport && (
+          <div className="p-4 rounded-xl bg-blue-50/70 border border-blue-200 space-y-3 text-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <FileJson className="w-4 h-4 text-blue-600 shrink-0" />
+                <span className="font-bold text-slate-900">
+                  Import bereit: {pendingImport.fileName}
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-white border border-blue-200 text-blue-800 font-semibold tabular-nums">
+                  {pendingImport.data.teamCapacities.length} Teams ·{' '}
+                  {pendingImport.data.people.length} Personen
+                </span>
+                {pendingImport.data.sourceKind === 'scenario' && (
+                  <span className="px-2 py-0.5 rounded-full bg-violet-100 text-violet-800 font-semibold">
+                    Aus Szenario-Datei extrahiert (Projekte bleiben unverändert)
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-800 font-medium">
+                  <input
+                    type="radio"
+                    name="capacity-import-mode"
+                    checked={importMode === 'merge'}
+                    onChange={() => setImportMode('merge')}
+                    className="text-blue-600 focus:ring-blue-500"
+                  />
+                  Zusammenführen &amp; aktualisieren (empfohlen)
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-800 font-medium">
+                  <input
+                    type="radio"
+                    name="capacity-import-mode"
+                    checked={importMode === 'replace'}
+                    onChange={() => setImportMode('replace')}
+                    className="text-blue-600 focus:ring-blue-500"
+                  />
+                  Ungenutzte ersetzen (zugewiesene bleiben erhalten)
+                </label>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setPendingImport(null)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold"
+                >
+                  Abbrechen
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmImport}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-sm"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  Import anwenden
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {validationError && (
           <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />

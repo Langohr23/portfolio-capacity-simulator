@@ -15,6 +15,9 @@ yarn-error.log*
 # Datenschutz: Verhindert versehentliches Committen echter Jira-Structure-CSV-Exporte
 *.csv
 
+# Lokale Notizen & persönliches Feature-Backlog (nicht in Git)
+*.local.md
+
 # Editor & OS files
 .vscode/*
 !.vscode/extensions.json

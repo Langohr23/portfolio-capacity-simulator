@@ -17,9 +17,10 @@ Reine Frontend-Web-Applikation für die lokale IT-Portfolio-Kapazitätsplanung a
 - **Drei spezialisierte Ansichten (Reiter)**
   - **Projekte & Kapazitäten (Gantt):** Filter nach Team/Rolle, Person und Portfolio-Layer, Szenario-Vergleich (**Original CSV-Stand** vs. **Simuliertes Szenario**), KPI-Karten, gestapeltes Balkendiagramm (Recharts) mit Netto-Kapazitätslinie und Überlastungs-Warnungen (`> 100 %`), Personen-Heatmap, Unscheduled/Backlog sowie sortierbare Steuerungstabelle mit Status-Toggle (**Aktiv/Pausiert**), monatlicher Verschiebung (`-1M` / `+1M`) und Abhängigkeitskonflikt-Warnungen.
   - **Änderungen (Jira-Checkliste):** Kompakte Vorher/Nachher-Übersicht aller simulierten Anpassungen im gesamten Portfolio (Termine, Status, Personen-Zuweisungen, Team-Fokus) inkl. Abhängigkeits-Hinweisen. Mit **Abhakliste („In Jira eingetragen“)** und Fortschrittsanzeige (im `localStorage` & Szenario-JSON gespeichert), Filtern (*Alle / Offen / Erledigt / Konflikte*), **1-Klick-Kopieren** für Ticket-Key und Jira-Kommentar, optionaler **Jira-Basis-URL** für direkte Ticket-Links sowie einzelnem Verwerfen.
-  - **Kapazitäten konfigurieren:** Zentrale Pflege aller Personen, Skills und Teams (Brutto-PT/Monat sowie Run-&-Compliance- und TechDebt-Abzüge).
+  - **Kapazitäten konfigurieren:** Zentrale Pflege aller Personen, Skills und Teams (Brutto-PT/Monat sowie Run-&-Compliance- und TechDebt-Abzüge) inkl. eigenständigem **JSON-Export & -Import** der Stammdaten.
 - **Export & Szenario-Speicherung**
   - **CSV-Export der Entscheidungsliste** zur Ablage oder Weiterbearbeitung in Excel.
+  - **Kapazitäten-Vorlage (JSON):** Exportiert/importiert ausschließlich Teams, Personen, Skills und Abzüge – unabhängig von Projekten. Beim Import lassen sich bestehende Einträge *zusammenführen & aktualisieren* (inkl. Erhalt bestehender Projekt-Zuweisungen per Namens-Abgleich) oder *ungenutzte ersetzen*; auch komplette Szenario-JSON-Dateien werden als Quelle akzeptiert.
   - Vollständiger **Szenario-Export und -Import als JSON-Datei** (inkl. aller Simulationseinstellungen, Personen-/Team-Kapazitäten, Jira-Basis-URL und Abhak-Status) zum dauerhaften Archivieren oder Teilen verschiedener Planungsstände.
 
 ## Tech-Stack
