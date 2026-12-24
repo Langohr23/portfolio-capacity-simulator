@@ -155,10 +155,18 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
             <button
               type="button"
               onClick={onOpenDataTab}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+                activeView === 'data'
+                  ? 'bg-slate-900 border-slate-900 text-white shadow-sm'
+                  : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+              }`}
               title="CSV-Import, Szenario- & Kapazitäts-JSON, Entscheidungsliste und Verwaltung öffnen"
             >
-              <ArrowLeftRight className="w-3.5 h-3.5 text-slate-500" />
+              <ArrowLeftRight
+                className={`w-3.5 h-3.5 ${
+                  activeView === 'data' ? 'text-slate-200' : 'text-slate-500'
+                }`}
+              />
               Import / Export
             </button>
           </div>
@@ -231,7 +239,7 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
               }`}
             >
               <Sliders className="w-3.5 h-3.5 text-indigo-600" />
-              Konfiguration
+              Organisation &amp; Kapazitäten
               <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-medium tabular-nums">
                 {departments.length} Abt. · {teamCapacities.length} Teams ·{' '}
                 {people.length} Pers.

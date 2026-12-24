@@ -4,6 +4,7 @@ import { CapacityChart } from './components/CapacityChart';
 import { CapacityConfigView, ConfigTab } from './components/CapacityConfigView';
 import { ChangesChecklistView } from './components/ChangesChecklistView';
 import { CsvImportModal } from './components/CsvImportModal';
+import { DataManagementView } from './components/DataManagementView';
 import { DepartmentWorkloadOverview } from './components/DepartmentWorkloadOverview';
 import { EmptyStateLanding } from './components/EmptyStateLanding';
 import { KpiCards } from './components/KpiCards';
@@ -652,21 +653,16 @@ export function App() {
     });
   };
 
-  const handleExportCapacities = (
-    departmentsToExport: Department[],
-    teamsToExport: TeamCapacity[],
-    peopleToExport: PersonCapacity[],
-    layersToExport: LayerConfig[]
-  ) => {
+  const handleExportCapacities = () => {
     const filename = exportCapacitiesJson(
-      departmentsToExport,
-      teamsToExport,
-      peopleToExport,
-      layersToExport
+      departments,
+      teamCapacities,
+      people,
+      layers
     );
     setNotification({
       type: 'success',
-      message: `Kapazitäten exportiert: ${filename} (${departmentsToExport.length} Abt., ${teamsToExport.length} Teams, ${peopleToExport.length} Personen, ${layersToExport.length} Layer)`
+      message: `Kapazitäten exportiert: ${filename} (${departments.length} Abt., ${teamCapacities.length} Teams, ${people.length} Personen, ${layers.length} Layer)`
     });
   };
 
@@ -1201,8 +1197,8 @@ export function App() {
               openChangesCount={openChangesCount}
               onResetSimulation={handleResetSimulation}
               onOpenDataTab={() => {
-                setCapacityConfigTab('data');
-                setActiveView('capacity-config');
+                setIsPresentationFocus(false);
+                setActiveView('data');
               }}
             />
           )}
@@ -1329,19 +1325,15 @@ export function App() {
                 }
                 onBackToProjects={() => setActiveView('projects')}
               />
-            ) : (
-              <CapacityConfigView
-                layers={layers}
-                departments={departments}
-                teams={teamCapacities}
-                people={people}
-                projectCountByTeam={projectCountByTeam}
-                projectCountByLayer={projectCountByLayer}
-                assignedPersonIds={assignedPersonIds}
-                initialTab={capacityConfigTab}
+            ) : activeView === 'data' ? (
+              <DataManagementView
                 datasetName={datasetName}
                 isDemo={isDemo}
                 projectsCount={projects.length}
+                departmentsCount={departments.length}
+                teamsCount={teamCapacities.length}
+                peopleCount={people.length}
+                layersCount={layers.length}
                 hasChanges={hasChanges}
                 modifiedCount={modifiedProjects.length}
                 jiraBaseUrl={jiraBaseUrl}
@@ -1350,6 +1342,8 @@ export function App() {
                 onLoadDemo={handleLoadDemo}
                 onExportScenario={handleExportScenario}
                 onImportScenarioFile={handleImportScenarioFile}
+                onExportCapacities={handleExportCapacities}
+                onImportCapacities={handleImportCapacities}
                 onExportCsv={() =>
                   exportDecisionListCsv(
                     projects,
@@ -1361,9 +1355,19 @@ export function App() {
                 onResetSimulation={handleResetSimulation}
                 onClearLocalData={handleClearLocalData}
                 onBackToProjects={() => setActiveView('projects')}
+              />
+            ) : (
+              <CapacityConfigView
+                layers={layers}
+                departments={departments}
+                teams={teamCapacities}
+                people={people}
+                projectCountByTeam={projectCountByTeam}
+                projectCountByLayer={projectCountByLayer}
+                assignedPersonIds={assignedPersonIds}
+                initialTab={capacityConfigTab}
+                onBackToProjects={() => setActiveView('projects')}
                 onSave={handleSaveCapacities}
-                onExportCapacities={handleExportCapacities}
-                onImportCapacities={handleImportCapacities}
               />
             )}
           </main>

@@ -30,7 +30,8 @@ export type AppView =
   | 'projects'
   | 'presentation'
   | 'changes'
-  | 'capacity-config';
+  | 'capacity-config'
+  | 'data';
 
 export type ProjectStatus = 'active' | 'paused' | 'completed';
 
