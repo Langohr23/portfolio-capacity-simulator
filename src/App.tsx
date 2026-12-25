@@ -291,10 +291,11 @@ export function App() {
 
   const compareScenario = useMemo(
     () =>
-      compareScenarioId && compareScenarioId !== activeScenario?.id
+      compareScenarioId &&
+      (scenarioView === 'original' || compareScenarioId !== activeScenario?.id)
         ? scenarios.find((s) => s.id === compareScenarioId) || null
         : null,
-    [scenarios, compareScenarioId, activeScenario?.id]
+    [scenarios, compareScenarioId, activeScenario?.id, scenarioView]
   );
 
   const projects = useMemo(
@@ -2024,7 +2025,7 @@ export function App() {
         description: sc.description,
         color: sc.color,
         isActive: scenarioView === 'simulated' && sc.id === activeScenario?.id,
-        isCompared: sc.id === compareScenarioId,
+        isCompared: sc.id === compareScenario?.id,
         kpis: scKpis,
         overridesCount
       };
@@ -2035,7 +2036,7 @@ export function App() {
     baseProjects,
     scenarios,
     activeScenario?.id,
-    compareScenarioId,
+    compareScenario?.id,
     scenarioView,
     originalSeries,
     months,
