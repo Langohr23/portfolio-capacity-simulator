@@ -25,10 +25,10 @@ jobs:
       - name: Node.js einrichten
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '26'
 
       - name: Abhängigkeiten installieren
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Einzel-HTML bauen (Single-File-Bundle)
         run: npm run build:singlefile

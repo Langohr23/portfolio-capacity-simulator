@@ -96,4 +96,4 @@ Der Workflow [release.yml](.github/workflows/release.yml) baut `dist/portfolio-c
 
 - **Manuell:** In GitHub unter **Actions → Release Single-File HTML → Run workflow** auslösen.
 
-> **Hinweis zur Node-Kompatibilität:** Die Dev-Dependencies (`vite@2.9.18`, `typescript@4.9.5`, `tailwindcss@3.3.3`, `@types/node@14.18.63`) sind aktuell auf Kompatibilität mit **Node `v14.15.0`** gepinnt. Bei einem Umstieg auf eine aktuelle Node-LTS-Version können diese Pakete bei Bedarf aktualisiert werden.
+> **Hinweis zur Node-Kompatibilität:** Die Dev-Dependencies (`vite@8`, `typescript@5.9`, `tailwindcss@3.4`, `@types/node@26`, `esbuild@0.28`) setzen **Node.js `22.12+` / `26 LTS`** voraus.
