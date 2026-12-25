@@ -29,6 +29,7 @@ import {
 import {
   AnonymizedExportOptions,
   AnonymizedPortfolioExport,
+  buildAnonymizedAiPrompt,
   exportAnonymizedPlanCsv,
   exportAnonymizedPlanJson
 } from '../utils/anonymizedExporter';
@@ -116,6 +117,7 @@ export const DataManagementView: React.FC<DataManagementViewProps> = ({
   const [omitProjectTitles, setOmitProjectTitles] = useState(false);
   const [showAiPreview, setShowAiPreview] = useState(false);
   const [copiedAiJson, setCopiedAiJson] = useState(false);
+  const [copiedAiPrompt, setCopiedAiPrompt] = useState(false);
   const [aiFeedback, setAiFeedback] = useState<string | null>(null);
 
   useEffect(() => {
@@ -148,11 +150,11 @@ export const DataManagementView: React.FC<DataManagementViewProps> = ({
     }, 3000);
   };
 
-  const handleCopyAnonymizedJson = async () => {
+  const copyTextToClipboard = async (text: string): Promise<boolean> => {
     let copied = false;
     try {
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        await navigator.clipboard.writeText(anonymizedJsonString);
+        await navigator.clipboard.writeText(text);
         copied = true;
       }
     } catch {
@@ -162,7 +164,7 @@ export const DataManagementView: React.FC<DataManagementViewProps> = ({
     if (!copied) {
       try {
         const textarea = document.createElement('textarea');
-        textarea.value = anonymizedJsonString;
+        textarea.value = text;
         textarea.setAttribute('readonly', 'true');
         textarea.style.position = 'fixed';
         textarea.style.left = '-9999px';
@@ -176,10 +178,29 @@ export const DataManagementView: React.FC<DataManagementViewProps> = ({
       }
     }
 
+    return copied;
+  };
+
+  const handleCopyAnonymizedJson = async () => {
+    const copied = await copyTextToClipboard(anonymizedJsonString);
     if (copied) {
       setCopiedAiJson(true);
       showAiToast('Anonymisiertes JSON wurde in die Zwischenablage kopiert.');
       window.setTimeout(() => setCopiedAiJson(false), 2500);
+    } else {
+      setErrorMsg(
+        'Kopieren in die Zwischenablage nicht möglich. Bitte nutzen Sie den JSON-Download.'
+      );
+    }
+  };
+
+  const handleCopyAnonymizedPrompt = async () => {
+    const prompt = buildAnonymizedAiPrompt(anonymizedPreview);
+    const copied = await copyTextToClipboard(prompt);
+    if (copied) {
+      setCopiedAiPrompt(true);
+      showAiToast('Analyse-Prompt inkl. anonymisiertem JSON wurde kopiert.');
+      window.setTimeout(() => setCopiedAiPrompt(false), 2500);
     } else {
       setErrorMsg(
         'Kopieren in die Zwischenablage nicht möglich. Bitte nutzen Sie den JSON-Download.'
@@ -684,7 +705,7 @@ export const DataManagementView: React.FC<DataManagementViewProps> = ({
             <div className="rounded-lg border border-amber-200/90 bg-amber-50/70 px-3.5 py-2 text-xs text-amber-900 flex items-start gap-2">
               <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
               <span>
-                Enthält keine Personennamen, Projektleiter oder Jira-URLs. Bitte prüfen Sie Projekttitel/Keys bei Bedarf manuell auf interne Namen.
+                Enthält Pflicht-Flags, harte Fristen, Entweder-oder-Gruppen und monatliche Urlaube (PT), jedoch keine Personennamen, Projektleiter, Freitextnotizen oder Jira-URLs. Bitte prüfen Sie Projekttitel/Keys bei Bedarf manuell auf interne Namen.
               </span>
             </div>
 
@@ -732,6 +753,24 @@ export const DataManagementView: React.FC<DataManagementViewProps> = ({
                     <>
                       <Copy className="w-3.5 h-3.5 text-emerald-700" />
                       In Zwischenablage kopieren
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyAnonymizedPrompt}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-semibold transition-colors"
+                  title="Kopiert einen fertigen Optimierungs-Prompt inkl. anonymisiertem JSON"
+                >
+                  {copiedAiPrompt ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-700" />
+                      Prompt kopiert!
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5 text-emerald-700" />
+                      Mit Analyse-Prompt kopieren
                     </>
                   )}
                 </button>

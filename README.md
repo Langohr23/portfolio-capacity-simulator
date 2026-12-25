@@ -52,7 +52,19 @@ Reine Frontend-Web-Applikation für die lokale IT-Portfolio-Kapazitätsplanung a
   - **CSV-Export der Entscheidungsliste** zur Ablage oder Weiterbearbeitung in Excel.
   - **Kapazitäten-Vorlage (JSON):** Exportiert/importiert ausschließlich Teams, Personen, Skills und die Run/Project-Aufteilung – unabhängig von Projekten. Beim Import lassen sich bestehende Einträge *zusammenführen & aktualisieren* (inkl. Erhalt bestehender Projekt-Zuweisungen per Namens-Abgleich) oder *ungenutzte ersetzen*; auch komplette Szenario-JSON-Dateien werden als Quelle akzeptiert.
   - Vollständiger **Szenario-Export und -Import als JSON-Datei** (inkl. aller Simulationseinstellungen, Personen-/Team-Kapazitäten, Jira-Basis-URL und Abhak-Status) zum dauerhaften Archivieren oder Teilen verschiedener Planungsstände.
-  - **KI-Export (ohne Personenbezug):** Erzeugt unter *Import / Export & Datenverwaltung* ein kompaktes, aggregiertes JSON (`portfolio-plan-anonymized-YYYY-MM-DD.json`) sowie optional eine reduzierte Projektliste (`.csv`) ohne Personennamen, Personen-IDs, Projektleiter, Dienstleisternamen, Notizen oder Jira-URLs — inkl. *In die Zwischenablage kopieren*, JSON-Vorschau, Umschalter (*Simuliert* / *Original*) und Option *Projekttitel auslassen (nur Ticket-Key verwenden)*.
+  - **KI-Export (ohne Personenbezug):** Erzeugt unter *Import / Export & Datenverwaltung* ein kompaktes, aggregiertes JSON (`portfolio-plan-anonymized-YYYY-MM-DD.json`) sowie optional eine reduzierte Projektliste (`.csv`) — inklusive **Pflicht-Flags (`isMandatory`), harter Fristen (`hardDeadline`), Entweder-oder-Gruppen (`exclusiveGroup`) und monatlicher Urlaube (`vacationPT`)**, jedoch ohne Personennamen, Personen-IDs, Projektleiter, Dienstleisternamen, Freitextnotizen oder Jira-URLs. Mit *In die Zwischenablage kopieren*, **„Mit Analyse-Prompt kopieren“** (fertiger Optimierungs-Prompt vor dem JSON), JSON-Vorschau, Umschalter (*Simuliert* / *Original*) und Option *Projekttitel auslassen (nur Ticket-Key verwenden)*.
+- **Multi-Szenario-Vergleich (What-If-Varianten)**
+  - Bis zu 5 parallele Szenario-Varianten (z. B. *Base Case*, *Constrained*, *Accelerated*) klonen, umbenennen und löschen.
+  - Vergleichs-Overlay im Kapazitäts-Chart (gestrichelte Vergleichslinie) sowie KPI-Vergleichstabelle (*Überlast/Peak*, *Freie Kapazität Q+1*, *Pausiert/Gestoppt*, *Konflikte/Governance*, *Änderungen*) im Analyse-Tab *Szenario-Vergleich*.
+  - Alle Varianten werden in `localStorage` und im Szenario-JSON persistiert.
+- **CAB-Governance & Schutzmechanismen**
+  - **Pflichtschutz (`Mandatory`):** Schützt Compliance-/Pflichtprojekte (über Layer oder Projekt-Override) vor versehentlichem Pausieren, Stoppen oder Verschieben — Änderungen erfordern eine Begründung über den Pflicht-Schutz-Guard (`CabDecisionModal`).
+  - **Harte Fristen (`hardDeadline`):** Markiert Terminüberschreitungen und warnt bei Verschiebungen über Fristen (z. B. Audit- oder Support-Ende).
+  - **Entweder-oder-Gruppen (`exclusiveGroup`):** Erkennt parallel aktive Konkurrenzprojekte derselben Gruppe und bietet das direkte Pausieren der Gegenoption an.
+  - **CAB-Protokoll (Markdown):** Exportiert im Reiter *Änderungen* eine kopierbare Zusammenfassung aller beschlossenen Änderungen inkl. Override-Begründungen, KPI-Vergleich und offener Risiken.
+- **Abhängigkeits-Kaskaden & Konfliktlösung**
+  - Automatische Erkennung von Termin- und Statuskonflikten sowie **Zyklenerkennung** im Abhängigkeitsgraphen.
+  - Vorschau-Modal (`CascadePreviewModal`) vor dem Verschieben von Blockern oder beim Auslösen von *Konflikte auflösen* — wahlweise im **Monats-** oder **Tages-Modus** inkl. Hinweis auf betroffene Pflichtprojekte und harte Fristen.
 
 ## Tech-Stack
 
@@ -73,6 +85,12 @@ Für einen Produktions-Build:
 
 ```powershell
 npm run build
+```
+
+Für automatisierte Unit-Tests (Vitest, inkl. PII-Leak-Guard für den KI-Export):
+
+```powershell
+npm test
 ```
 
 ## Einzelne Offline-HTML-Datei bauen (Single-File)

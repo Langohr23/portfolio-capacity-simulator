@@ -262,8 +262,6 @@ export function parseCapacitiesJson(rawText: string): CapacitiesParseResult {
     const runPct =
       typeof rawTeam.runPct === 'number' && isFinite(rawTeam.runPct)
         ? clampPct(rawTeam.runPct)
-        : typeof rawTeam.projectPct === 'number' && isFinite(rawTeam.projectPct)
-        ? Math.max(0, 100 - clampPct(rawTeam.projectPct))
         : 40;
     const rawDeptId = asNonEmptyString(rawTeam.departmentId);
     const departmentId = rawDeptId && deptIds.has(rawDeptId) ? rawDeptId : null;
@@ -318,9 +316,6 @@ export function parseCapacitiesJson(rawText: string): CapacitiesParseResult {
     const runPct =
       typeof rawPerson.runPct === 'number' && isFinite(rawPerson.runPct)
         ? clampPct(rawPerson.runPct)
-        : typeof rawPerson.projectPct === 'number' &&
-          isFinite(rawPerson.projectPct)
-        ? Math.max(0, 100 - clampPct(rawPerson.projectPct))
         : 40;
 
     const rawResType =

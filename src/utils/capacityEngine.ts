@@ -350,6 +350,45 @@ function matchesDepartment(
   return actualDeptId === departmentFilter;
 }
 
+export function getDepartmentBaseNetCapacityForMonth(
+  departmentId: string,
+  teamCapacities: TeamCapacity[],
+  monthBucket: MonthBucket,
+  people: PersonCapacity[],
+  resourceTypeFilter: ResourceTypeFilter = 'ALL'
+): number {
+  const matchesResource = (p: PersonCapacity) =>
+    resourceTypeFilter === 'ALL' ||
+    getPersonResourceType(p) === resourceTypeFilter;
+
+  const peopleCap = people
+    .filter(
+      (p) =>
+        matchesResource(p) &&
+        matchesDepartment(
+          getEffectivePersonDepartmentId(p, teamCapacities),
+          departmentId
+        )
+    )
+    .reduce(
+      (sum, p) => sum + getPersonBaseNetCapacityForMonth(p, monthBucket),
+      0
+    );
+
+  const emptyTeamsCap =
+    resourceTypeFilter === 'external'
+      ? 0
+      : teamCapacities
+          .filter(
+            (team) =>
+              matchesDepartment(team.departmentId ?? null, departmentId) &&
+              !people.some((p) => p.teamName === team.teamName)
+          )
+          .reduce((sum, team) => sum + getNetCapacity(team), 0);
+
+  return round1(peopleCap + emptyTeamsCap);
+}
+
 export function getDepartmentNetCapacity(
   departmentId: string,
   teamCapacities: TeamCapacity[],
@@ -1378,9 +1417,19 @@ export function calculateDepartmentLoadSummaries(
       let maxUtilizationPct = 0;
       let peakMonthLabel: string | null = null;
       let overloadedMonthsCount = 0;
+      let totalVacationPtInHorizon = 0;
 
-      const monthlyLoads: DepartmentMonthLoad[] = series.map((pt) => {
+      const monthlyLoads: DepartmentMonthLoad[] = series.map((pt, idx) => {
+        const vacPt = round1(pt.vacationPt ?? 0);
+        const baseNetCap = getDepartmentBaseNetCapacityForMonth(
+          dept.id,
+          teamCapacities,
+          months[idx],
+          people,
+          resourceTypeFilter
+        );
         if (pt.isOverloaded) overloadedMonthsCount += 1;
+        totalVacationPtInHorizon += vacPt;
         if (pt.utilizationPct > maxUtilizationPct) {
           maxUtilizationPct = pt.utilizationPct;
           peakMonthLabel = pt.label;
@@ -1390,6 +1439,8 @@ export function calculateDepartmentLoadSummaries(
           shortLabel: pt.shortLabel,
           label: pt.label,
           demand: pt.totalDemand,
+          baseNetCapacity: baseNetCap,
+          vacationPt: vacPt,
           netCapacity: pt.netCapacity,
           utilizationPct: pt.utilizationPct,
           isOverloaded: pt.isOverloaded,
@@ -1397,7 +1448,12 @@ export function calculateDepartmentLoadSummaries(
         };
       });
 
-      const netCapacity = series[0]?.netCapacity ?? 0;
+      const netCapacity = getDepartmentNetCapacity(
+        dept.id,
+        teamCapacities,
+        people,
+        resourceTypeFilter
+      );
 
       return {
         department: dept,
@@ -1407,6 +1463,7 @@ export function calculateDepartmentLoadSummaries(
         maxUtilizationPct,
         peakMonthLabel,
         overloadedMonthsCount,
+        totalVacationPtInHorizon: round1(totalVacationPtInHorizon),
         activeProjectsCount,
         monthlyLoads
       };

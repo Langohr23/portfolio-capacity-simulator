@@ -1,0 +1,199 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { DEFAULT_DEPARTMENTS, DEFAULT_LAYERS } from '../../types/portfolio';
+import { SCENARIO_FORMAT, parseScenarioJson } from '../scenarioIO';
+import {
+  STORAGE_KEY,
+  clearPersistedState,
+  loadPersistedState,
+  savePersistedState
+} from '../storage';
+
+function createMemoryStorage() {
+  const store = new Map<string, string>();
+  return {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      store.set(key, value);
+    },
+    removeItem: (key: string) => {
+      store.delete(key);
+    },
+    clear: () => {
+      store.clear();
+    }
+  };
+}
+
+describe('storage & scenarioIO', () => {
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  let storageMock: ReturnType<typeof createMemoryStorage>;
+
+  beforeEach(() => {
+    storageMock = createMemoryStorage();
+    (globalThis as { window?: unknown }).window = {
+      localStorage: storageMock
+    };
+  });
+
+  afterEach(() => {
+    if (originalWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = originalWindow;
+    }
+  });
+
+  it('saves, loads and clears persisted v6 state cleanly', () => {
+    savePersistedState({
+      version: 6,
+      datasetName: 'Aktuelles Portfolio',
+      isDemo: false,
+      horizonMonths: 12,
+      projects: [
+        {
+          id: 'p1',
+          key: 'P-1',
+          title: 'Testprojekt',
+          originalLayer: 'Grow',
+          layer: 'Grow',
+          teams: ['Team A'],
+          originalTeams: ['Team A'],
+          multiTeamMode: 'split',
+          originalAssignments: [],
+          assignments: [],
+          startDate: '2027-01-01',
+          endDate: '2027-02-28',
+          originalStartDate: '2027-01-01',
+          originalEndDate: '2027-02-28',
+          originalEffortDays: 20,
+          effortDays: 20,
+          score: 50,
+          dependencies: [],
+          originalStatus: 'active',
+          status: 'active',
+          shiftMonths: 0,
+          wasUnscheduled: false
+        }
+      ],
+      layers: DEFAULT_LAYERS,
+      departments: DEFAULT_DEPARTMENTS,
+      teamCapacities: [
+        {
+          teamName: 'Team A',
+          departmentId: 'dept-applications',
+          grossCapacityPerMonth: 20,
+          runPct: 35
+        }
+      ],
+      people: [
+        {
+          id: 'u1',
+          name: 'Max',
+          teamName: 'Team A',
+          skills: ['Cloud'],
+          grossCapacityPerMonth: 20,
+          runPct: 40,
+          vacations: { '2027-01': 2 }
+        }
+      ]
+    });
+
+    expect(storageMock.getItem(STORAGE_KEY)).not.toBeNull();
+    const loaded = loadPersistedState();
+    expect(loaded).not.toBeNull();
+    expect(loaded?.version).toBe(6);
+    expect(loaded?.datasetName).toBe('Aktuelles Portfolio');
+    expect(loaded?.teamCapacities[0].runPct).toBe(35);
+    expect(loaded?.people?.[0].vacations).toEqual({ '2027-01': 2 });
+
+    clearPersistedState();
+    expect(storageMock.getItem(STORAGE_KEY)).toBeNull();
+    expect(loadPersistedState()).toBeNull();
+  });
+
+  it('ignores malformed state without departments array', () => {
+    storageMock.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        version: 6,
+        datasetName: 'Broken',
+        projects: [],
+        teamCapacities: []
+      })
+    );
+    expect(loadPersistedState()).toBeNull();
+  });
+
+  it('returns version 6 and preserves vacations in parseScenarioJson', () => {
+    const raw = JSON.stringify({
+      format: SCENARIO_FORMAT,
+      version: 6,
+      datasetName: 'Test-Szenario',
+      horizonMonths: 12,
+      projects: [
+        {
+          id: 'p1',
+          key: 'PRJ-1',
+          title: 'Test',
+          layer: 'Grow',
+          teams: ['Team A'],
+          effortDays: 10,
+          status: 'active'
+        }
+      ],
+      teamCapacities: [
+        {
+          teamName: 'Team A',
+          grossCapacityPerMonth: 20,
+          runPct: 40
+        }
+      ],
+      people: [
+        {
+          id: 'u1',
+          name: 'Anna',
+          teamName: 'Team A',
+          skills: ['Cloud'],
+          grossCapacityPerMonth: 20,
+          runPct: 40,
+          vacations: { '2027-03': 5 }
+        }
+      ]
+    });
+
+    const result = parseScenarioJson(raw);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data.version).toBe(6);
+      expect(result.data.people?.[0].vacations).toEqual({ '2027-03': 5 });
+    }
+  });
+
+  it('rejects scenario team entries without valid runPct', () => {
+    const raw = JSON.stringify({
+      format: SCENARIO_FORMAT,
+      version: 6,
+      projects: [
+        {
+          id: 'p1',
+          key: 'PRJ-1',
+          title: 'Test',
+          layer: 'Grow',
+          teams: ['Team A'],
+          effortDays: 10,
+          status: 'active'
+        }
+      ],
+      teamCapacities: [
+        {
+          teamName: 'Team A',
+          grossCapacityPerMonth: 20,
+          projectPct: 60
+        }
+      ]
+    });
+
+    const result = parseScenarioJson(raw);
+    expect(result.ok).toBe(false);
+  });
+});

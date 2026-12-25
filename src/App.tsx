@@ -135,8 +135,7 @@ export function App() {
       initialPersisted.projects,
       initialPersisted.scenarios,
       initialPersisted.activeScenarioId,
-      initialPersisted.compareScenarioId,
-      initialPersisted.appliedChangeIds
+      initialPersisted.compareScenarioId
     );
   }, [initialPersisted]);
 
@@ -302,7 +301,6 @@ export function App() {
         teamCapacities,
         people,
         jiraBaseUrl,
-        appliedChangeIds,
         scenarios,
         activeScenarioId: activeScenario?.id ?? activeScenarioId,
         compareScenarioId
@@ -319,7 +317,6 @@ export function App() {
     isDemo,
     horizonMonths,
     jiraBaseUrl,
-    appliedChangeIds,
     scenarios,
     activeScenario?.id,
     activeScenarioId,
@@ -1399,7 +1396,6 @@ export function App() {
       selectedLayer,
       scenarioView,
       jiraBaseUrl,
-      appliedChangeIds,
       scenarios,
       activeScenarioId: activeScenario?.id ?? activeScenarioId,
       compareScenarioId
@@ -1425,8 +1421,7 @@ export function App() {
       loaded.projects,
       loaded.scenarios,
       loaded.activeScenarioId,
-      loaded.compareScenarioId,
-      loaded.appliedChangeIds
+      loaded.compareScenarioId
     );
     setBaseProjects(init.baseProjects);
     setScenarios(init.scenarios);

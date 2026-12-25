@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   HelpCircle,
+  Palmtree,
   Sliders
 } from 'lucide-react';
 import {
@@ -189,6 +190,15 @@ export const DepartmentWorkloadOverview: React.FC<
                           <span className="font-medium text-slate-700">
                             {summary.netCapacity} PT Project/Mon.
                           </span>
+                          {(summary.totalVacationPtInHorizon ?? 0) > 0 && (
+                            <>
+                              <span>·</span>
+                              <span className="inline-flex items-center gap-0.5 text-sky-700 font-semibold tabular-nums">
+                                <Palmtree className="w-3 h-3" />
+                                {summary.totalVacationPtInHorizon} PT Urlaub
+                              </span>
+                            </>
+                          )}
                         </div>
                       </td>
 
@@ -218,7 +228,15 @@ export const DepartmentWorkloadOverview: React.FC<
                       </td>
 
                       {summary.monthlyLoads.map((ml) => {
-                        let cellClass = 'bg-slate-50 text-slate-400';
+                        const monthCap = ml.netCapacity ?? summary.netCapacity;
+                        const baseCap = ml.baseNetCapacity ?? summary.netCapacity;
+                        const vacPt = ml.vacationPt ?? 0;
+                        const hasVacation = vacPt > 0;
+                        const fullMonthVacationIdle =
+                          hasVacation && monthCap <= 0 && ml.demand <= 0;
+                        let cellClass = fullMonthVacationIdle
+                          ? 'bg-sky-50 text-sky-700 border border-sky-200 font-semibold'
+                          : 'bg-slate-50 text-slate-400';
                         if (ml.demand > 0) {
                           if (ml.isOverloaded) {
                             cellClass = 'bg-red-100 text-red-800 font-bold';
@@ -229,12 +247,22 @@ export const DepartmentWorkloadOverview: React.FC<
                           }
                         }
 
-                        const text =
-                          ml.demand <= 0
-                            ? '—'
-                            : ml.utilizationPct >= 999
-                            ? '>999'
-                            : `${ml.utilizationPct}%`;
+                        const text = fullMonthVacationIdle
+                          ? 'Urlaub'
+                          : ml.demand <= 0
+                          ? '—'
+                          : ml.utilizationPct >= 999
+                          ? '>999'
+                          : `${ml.utilizationPct}%`;
+
+                        const ringClass =
+                          hasVacation && !fullMonthVacationIdle
+                            ? 'ring-1 ring-sky-300'
+                            : '';
+
+                        const vacTooltip = hasVacation
+                          ? ` · Urlaub: −${vacPt} PT (Normal: ${baseCap} PT → ${monthCap} PT frei)`
+                          : '';
 
                         return (
                           <td
@@ -242,10 +270,16 @@ export const DepartmentWorkloadOverview: React.FC<
                             className="py-2 px-0.5 text-center align-middle"
                           >
                             <div
-                              className={`mx-auto rounded px-1 py-1 text-[10px] tabular-nums leading-none ${cellClass}`}
-                              title={`${department.name} · ${ml.label}: ${ml.demand} / ${ml.netCapacity ?? summary.netCapacity} PT (${ml.utilizationPct}%)`}
+                              className={`mx-auto rounded px-1 py-1 text-[10px] tabular-nums leading-none ${cellClass} ${ringClass}`}
+                              title={`${department.name} · ${ml.label}: ${ml.demand} / ${monthCap} PT (${ml.utilizationPct}%)${vacTooltip}`}
                             >
-                              {text}
+                              <div>{text}</div>
+                              {hasVacation && (
+                                <div className="mt-0.5 text-[8px] leading-none text-sky-700 font-semibold flex items-center justify-center gap-0.5">
+                                  <Palmtree className="w-2 h-2 shrink-0" />
+                                  <span>−{vacPt}</span>
+                                </div>
+                              )}
                             </div>
                           </td>
                         );

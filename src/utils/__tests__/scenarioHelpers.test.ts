@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest';
+import { Project, ScenarioVariant } from '../../types/portfolio';
+import {
+  applyScenarioPatch,
+  extractScenarioPatch,
+  materializeProjectsForScenario,
+  remapScenarioOverridesOnConfigSave
+} from '../scenarioHelpers';
+
+function makeBase(): Project {
+  return {
+    id: 'p1',
+    key: 'PRJ-1',
+    title: 'Alpha',
+    originalLayer: 'Grow',
+    layer: 'Grow',
+    teams: ['Team Old'],
+    originalTeams: ['Team Old'],
+    multiTeamMode: 'split',
+    originalAssignments: [],
+    assignments: [],
+    originalProjectLeadId: null,
+    projectLeadId: null,
+    originalStartDate: '2027-01-01',
+    originalEndDate: '2027-02-28',
+    startDate: '2027-01-01',
+    endDate: '2027-02-28',
+    originalEffortDays: 30,
+    effortDays: 30,
+    score: 70,
+    dependencies: [],
+    originalStatus: 'active',
+    status: 'active',
+    shiftMonths: 0,
+    wasUnscheduled: false
+  };
+}
+
+describe('scenarioHelpers', () => {
+  it('extracts and applies minimal scenario patches', () => {
+    const base = makeBase();
+    expect(extractScenarioPatch(base, base)).toBeNull();
+
+    const modified: Project = {
+      ...base,
+      status: 'paused',
+      shiftMonths: 2,
+      startDate: '2027-03-01',
+      endDate: '2027-04-30'
+    };
+
+    const patch = extractScenarioPatch(modified, base);
+    expect(patch).toEqual({
+      status: 'paused',
+      shiftMonths: 2,
+      startDate: '2027-03-01',
+      endDate: '2027-04-30'
+    });
+
+    const applied = applyScenarioPatch(base, patch ?? undefined);
+    expect(applied.status).toBe('paused');
+    expect(applied.startDate).toBe('2027-03-01');
+    expect(applied.title).toBe('Alpha');
+  });
+
+  it('materializes scenario overrides and remaps renamed teams / deleted layers', () => {
+    const base = makeBase();
+    const scenarios: ScenarioVariant[] = [
+      {
+        id: 'sc-1',
+        name: 'Variante 1',
+        color: '#2563eb',
+        overrides: {
+          p1: {
+            teams: ['Team Old'],
+            pinnedTeam: 'Team Old',
+            layer: 'ObsoleteLayer'
+          }
+        },
+        appliedChangeIds: []
+      }
+    ];
+
+    const remapped = remapScenarioOverridesOnConfigSave(
+      scenarios,
+      { 'Team Old': 'Team New' },
+      new Set(['Grow', 'Run']),
+      'Grow'
+    );
+
+    const materialized = materializeProjectsForScenario([base], remapped[0]);
+    expect(materialized[0].teams).toEqual(['Team New']);
+    expect(materialized[0].pinnedTeam).toBe('Team New');
+    expect(materialized[0].layer).toBe('Grow');
+  });
+});

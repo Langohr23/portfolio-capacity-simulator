@@ -3,20 +3,44 @@
 
 ## Priorität Hoch
 
-- [ ] 
+### Phase 2: Modularisierung & Globales Undo/Redo
+
+- [ ] **Modularisierung `App.tsx` & `CapacityConfigView.tsx`:** State-/Filter-Logik in Custom Hooks (`src/hooks/usePortfolioFilters.ts`, `src/hooks/useScenarioHistory.ts`) und `CapacityConfigView` in Tab-Komponenten (`src/components/capacity-config/`) auslagern; optional `capacityEngine.ts` in Teilmodule mit Re-Export aufteilen
+- [ ] **Globales Undo / Redo (`Strg+Z` / `Strg+Y`):** Szenario-Verlaufsstack (ca. 30 Schritte, deaktiviert in Formularfeldern) inkl. dezenter `Rückgängig`-/ `Wiederholen`-Buttons in `TopControlBar.tsx` mit Tooltip der letzten Aktion
 
 ## Ideen / Mittelfristig
 
-- [ ] 
+### Phase 3: PMO- & CAB-Alltags-Workflows
 
+- [ ] **Jira-CSV Delta-Re-Import (`src/utils/csvMerger.ts`, `CsvImportModal.tsx`):** Update-/Merge-Modus per Ticket-Key (`Neu`, `Geändert in Jira`, `Unverändert`, `Nicht mehr im Export`) mit Diff-Vorschau unter Erhalt von CAB-Feldern, Personenzuweisungen und What-If-Szenarien
+- [ ] **Ad-hoc „What-If“-Projekte anlegen & duplizieren (`CreateProjectModal.tsx`):** Optionale Flags `isWhatIf` bzw. `addedProjects` pro Szenario-Variante, Einstieg in Projekttabelle & Backlog sowie „Duplizieren“/„Löschen“ im `⋯`-Menü (inkl. Badge in Tabelle, Gantt, Änderungsliste & CSV-Export)
+- [ ] **Team-Heatmap & klickbarer Engpass-Drill-Down (`TeamWorkloadOverview.tsx`, `MonthBottleneckModal.tsx`):** Eigener Analyse-Tab *Teams* sowie Klick auf Monatszellen (Abteilungen, Teams, Personen, Chart) mit Projektliste nach PT-Anteil und Direktaktionen (`-1M`, `+1M`, `Pausieren`, `Details`)
 
+### Phase 4: Präzisere Planungs- & Kapazitätsmodelle (`v7`)
+
+- [ ] **Wählbarer Planungs-Startmonat & Quartalsansicht:** Optionales `horizonStartMonth` (`YYYY-MM`) mit Schnell-Reset „Ab heute“ in `TopControlBar.tsx` sowie Umschalter `Monate / Quartale` in Heatmaps und `PresentationView.tsx`
+- [ ] **Werktags-Verteilung & Aufwandsprofile:** Optionale globale Verteilungsbasis `workdays` (inkl. optionaler Feiertagsliste) sowie Aufwandsprofile pro Projekt (`linear`, `frontloaded`, `backloaded`, `bell`) im `ProjectDetailDrawer.tsx`
+- [ ] **Zeitlich begrenzte Kapazitäten (Eintrittsdatum & Monats-Overrides):** Optionales `startDate` und `capacityOverrides` (`gross`, `runPct`) pro Person in `getPersonBaseNetCapacityForMonth` sowie Pflege in `CapacityConfigView`
+- [ ] **Skill-Bedarf & Skill-Gap-Analyse:** Optionale `requiredSkills` pro Projekt, `Skill-Match`-Hervorhebung im `ProjectDetailDrawer.tsx` und Warnung bei „Single Point of Failure“-Skills (Headcount = 1) / Skill-Pool-Engpässen
+- [ ] **Optionale externe Kosten / Budget-Sicht:** Optionales `dayRate` für externe Ressourcen (strikt ausgeschlossen im KI-Export!) mit Kosten-/Delta-Spalte im `ScenarioComparisonPanel.tsx` und KPI-Info bei Filter *Extern*
 
 ## Später / Nice-to-have
 
-- [ ] Automatischer CI-Build-Check bei jedem Push auf `main` (`.github/workflows/ci.yml`)
+### Phase 5: Auto-Entzerrung, KI-Round-Trip & Interaktives Gantt
+
+- [ ] **Regelbasierter Engpass-Assistent (`src/utils/levelingEngine.ts`, `AutoLevelPreviewModal.tsx`):** Deterministische Entlastungsvorschläge unter Wahrung von `isMandatory`, `hardDeadline` und `dependencies` (nach niedrigstem `score`), einzeln an-/abwählbar mit KPI-Vorschau und Übernahme ins Szenario oder als neue Variante
+- [ ] **KI-Round-Trip / Patch-Import (`src/utils/aiPatchImporter.ts`, `DataManagementView.tsx`):** Import und Validierung anonymisierter JSON-Vorschläge (`key`, `startDate`, `endDate`, `status`, `reason`) inkl. Diff-/KPI-Vorschau und Übernahme als neue What-If-Szenario-Variante
+- [ ] **Interaktives Gantt (`PresentationView.tsx`):** Horizontales Verschieben per Drag & Drop (mit CAB-Guard & Kaskaden-Vorschau), vertikale „Heute“-Linie sowie optional einblendbare SVG-Abhängigkeitspfeile
 
 ## Erledigt
 
+- [x] **Abwärtskompatibilität bereinigt (`storage.ts`, `scenarioIO.ts`, `capacityIO.ts`, `scenarioHelpers.ts`, `portfolio.ts`, `App.tsx`):** Legacy-Fallbacks (`v4`/`v5`-Migration, `projectPct`-Import-Fallback, top-level `appliedChangeIds` und Pre-Multi-Szenario-Synthese) entfernt
+- [x] **Versionsnummer korrigiert (`src/utils/scenarioIO.ts`):** Rückgabe in `parseScenarioJson` von `version: 5` auf `version: 6` angeglichen
+- [x] **Urlaube in der Abteilungs-Heatmap (`capacityEngine.ts`, `DepartmentWorkloadOverview.tsx`):** `baseNetCapacity`, `vacationPt` und `totalVacationPtInHorizon` werden berechnet und in Tooltip sowie Monatszellen/Unterzeile angezeigt
+- [x] **Dokumentation aktualisiert (`README.md`):** Multi-Szenario-Vergleich, CAB-Governance, Abhängigkeits-Kaskaden, erweiterter KI-Export und `npm test` ergänzt
+- [x] **KI-Export angereichert (`anonymizedExporter.ts`, `DataManagementView.tsx`):** `isMandatory`, `hardDeadline`, `exclusiveGroup` (ohne Freitextnotizen) und monatliche `vacationPT` in JSON/CSV ergänzt sowie Button „Mit Analyse-Prompt kopieren“ hinzugefügt
+- [x] **Vitest-Test-Suite (`src/utils/__tests__/`):** Kern-Unit-Tests für `capacityEngine`, `dependencyEngine`, `csvImporter`, `scenarioHelpers`, `storage`/`scenarioIO` sowie PII-Leak-Guard für `anonymizedExporter` angelegt
+- [x] **Automatischer CI-Build-Check (`.github/workflows/ci.yml`):** Bei Push/PR auf `main` automatisch `npm ci`, `npm test`, `npm run build` und `npm run build:singlefile` ausführen
 - [x] **Abwesenheiten / Urlaubszeiten pro Person monatsgenau pflegen:** `vacations: Record<string, number>` im Datenmodell (`v6`), automatische Werktags-Verteilung (`Mo–Fr`) über Zeitraum-Assistent, Matrix-Tab **Urlaube** unter *Organisation & Kapazitäten*, Schnellzugriff-Dialog direkt an der Personen-Heatmap, transparente Heatmap-/Chart-Markierung, Kapazitäts-Begrenzung auf min. `0 PT` sowie Persistenz in `localStorage`, Kapazitäten-JSON und Szenario-JSON
 
 - [x] **KI-Export (ohne Personenbezug):** Aggregierter Export (`src/utils/anonymizedExporter.ts`) ohne Personennamen, Personen-IDs, Projektleiter, Dienstleister, Notizen oder Jira-URLs — mit Team-/Abteilungs-/Skill-Pools, Intern/Extern-Aufteilung, JSON-Download, Zwischenablage-Kopie, reduzierter CSV-Projektliste, Option „Projekttitel auslassen“ und Vorschau in *Import / Export & Datenverwaltung*

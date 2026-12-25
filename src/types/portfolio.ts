@@ -130,6 +130,7 @@ export interface DepartmentLoadSummary {
   maxUtilizationPct: number;
   peakMonthLabel: string | null;
   overloadedMonthsCount: number;
+  totalVacationPtInHorizon?: number;
   activeProjectsCount: number;
   monthlyLoads: DepartmentMonthLoad[];
 }
@@ -306,7 +307,6 @@ export interface PersistedState {
   teamCapacities: TeamCapacity[];
   people?: PersonCapacity[];
   jiraBaseUrl?: string;
-  appliedChangeIds?: string[];
   scenarios?: ScenarioVariant[];
   activeScenarioId?: string;
   compareScenarioId?: string | null;

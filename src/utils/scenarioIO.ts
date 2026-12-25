@@ -53,7 +53,6 @@ export function exportScenarioJson(params: {
   selectedLayer: PortfolioLayer | 'ALL';
   scenarioView: ScenarioView;
   jiraBaseUrl?: string;
-  appliedChangeIds?: string[];
   scenarios?: ScenarioVariant[];
   activeScenarioId?: string;
   compareScenarioId?: string | null;
@@ -72,7 +71,6 @@ export function exportScenarioJson(params: {
     selectedLayer: params.selectedLayer,
     scenarioView: params.scenarioView,
     jiraBaseUrl: params.jiraBaseUrl ?? '',
-    appliedChangeIds: params.appliedChangeIds ?? [],
     scenarios: params.scenarios,
     activeScenarioId: params.activeScenarioId,
     compareScenarioId: params.compareScenarioId ?? null,
@@ -516,12 +514,9 @@ export function parseScenarioJson(
     const teamName = asOptionalNonEmptyString(rawTeam.teamName);
     const gross = rawTeam.grossCapacityPerMonth;
     const rawRunPct = rawTeam.runPct;
-    const rawProjectPct = rawTeam.projectPct;
     const resolvedRunPct =
       typeof rawRunPct === 'number' && isFinite(rawRunPct) && rawRunPct >= 0
         ? clampPct(rawRunPct)
-        : typeof rawProjectPct === 'number' && isFinite(rawProjectPct)
-        ? Math.max(0, 100 - clampPct(rawProjectPct))
         : null;
 
     if (
@@ -640,11 +635,6 @@ export function parseScenarioJson(
     typeof parsed.jiraBaseUrl === 'string' ? parsed.jiraBaseUrl.trim() : '';
 
   const validProjectIds = new Set(normalizedProjects.map((p) => p.id));
-  const appliedChangeIds = Array.isArray(parsed.appliedChangeIds)
-    ? parsed.appliedChangeIds.filter(
-        (id): id is string => typeof id === 'string' && validProjectIds.has(id)
-      )
-    : [];
 
   let normalizedScenarios: ScenarioVariant[] | undefined;
   if (Array.isArray(parsed.scenarios) && parsed.scenarios.length > 0) {
@@ -686,7 +676,7 @@ export function parseScenarioJson(
     ok: true,
     data: {
       format: SCENARIO_FORMAT,
-      version: 5,
+      version: 6,
       exportedAt,
       datasetName,
       isDemo,
@@ -698,7 +688,6 @@ export function parseScenarioJson(
       selectedLayer,
       scenarioView,
       jiraBaseUrl,
-      appliedChangeIds,
       scenarios: normalizedScenarios,
       activeScenarioId,
       compareScenarioId,

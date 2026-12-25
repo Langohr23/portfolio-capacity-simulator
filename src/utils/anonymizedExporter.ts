@@ -25,6 +25,7 @@ import {
   getProjectLayerForMode,
   getProjectStatusForMode,
   getTeamDepartmentId,
+  isProjectMandatory,
   round1
 } from './capacityEngine';
 import { triggerTextDownload } from './csvExporter';
@@ -66,6 +67,7 @@ export interface AnonymizedMonthUtilization {
   label: string;
   plannedPT: number;
   netCapacityPT: number;
+  vacationPT: number;
   utilizationPct: number;
   isOverloaded: boolean;
 }
@@ -121,6 +123,9 @@ export interface AnonymizedProjectEntry {
   effortPT: number;
   effortByResourceType: AnonymizedResourceSplitPt;
   score: number | null;
+  isMandatory: boolean;
+  hardDeadline: string | null;
+  exclusiveGroup: string | null;
   dependencies: string[];
   hasDependencyConflict: boolean;
   effortByTeam: AnonymizedProjectTeamEffort[];
@@ -165,6 +170,7 @@ function mapMonthlyPoints(
     label: p.label,
     plannedPT: round1(p.totalDemand),
     netCapacityPT: round1(p.netCapacity),
+    vacationPT: round1(p.vacationPt ?? 0),
     utilizationPct: p.utilizationPct,
     isOverloaded: p.isOverloaded
   }));
@@ -689,6 +695,9 @@ export function buildAnonymizedPlanExport(
       getProjectLayerForMode(project, mode),
       layers
     ).label;
+    const isMandatory = isProjectMandatory(project, layers, mode);
+    const hardDeadline = project.hardDeadline?.trim() || null;
+    const exclusiveGroup = project.exclusiveGroup?.trim() || null;
     const hasDependencyConflict = (conflictsMap.get(project.id)?.length ?? 0) > 0;
 
     return {
@@ -706,6 +715,9 @@ export function buildAnonymizedPlanExport(
         external: round1(externalEffortPT)
       },
       score: project.score,
+      isMandatory,
+      hardDeadline,
+      exclusiveGroup,
       dependencies: Array.isArray(project.dependencies)
         ? project.dependencies.slice()
         : [],
@@ -770,6 +782,9 @@ export function generateAnonymizedPlanCsv(
     'Ende',
     'Aufwand (PT)',
     'Score',
+    'Pflicht (Mandatory)',
+    'Harte Frist',
+    'Entweder-oder-Gruppe',
     'Abhängigkeiten',
     'Abhängigkeitskonflikt',
     'Team-Aufwände (PT)'
@@ -791,6 +806,9 @@ export function generateAnonymizedPlanCsv(
       p.endDate ?? '',
       formatNumberDe(p.effortPT),
       p.score ?? '',
+      p.isMandatory ? 'Ja' : 'Nein',
+      p.hardDeadline ?? '',
+      p.exclusiveGroup ?? '',
       p.dependencies.join(', '),
       p.hasDependencyConflict ? 'Ja' : 'Nein',
       teamEffortsText
@@ -799,6 +817,42 @@ export function generateAnonymizedPlanCsv(
   });
 
   return '\uFEFF' + [headers.map(escapeCsvCell).join(';'), ...rows].join('\r\n');
+}
+
+export function buildAnonymizedAiPrompt(
+  exported: AnonymizedPortfolioExport
+): string {
+  const json = JSON.stringify(exported, null, 2);
+  const scenarioLabel =
+    exported.meta.scenarioView === 'original'
+      ? 'Original (CSV-Stand)'
+      : 'Simuliertes Szenario';
+
+  return [
+    'Du bist ein erfahrener IT-Portfolio-Manager und Kapazitätsplaner.',
+    'Analysiere den folgenden anonymisierten Portfolio- und Kapazitätsplan (ohne Personenbezug) und schlage konkrete, umsetzbare Optimierungen zur Entlastung von Engpässen vor.',
+    '',
+    'Rahmenbedingungen & Feld-Erklärung:',
+    `- Planungsstand: ${scenarioLabel} | Horizont: ${exported.meta.horizonMonths} Monate`,
+    '- `capacities.overallMonthlyUtilization`, `departments`, `teams`: geplante PT (`plannedPT`), verfügbare Project-Kapazität nach Urlaubsabzug (`netCapacityPT`), geplante Abwesenheiten (`vacationPT`) und Auslastung (`utilizationPct`).',
+    '- `skillPools`: verfügbare Kapazität je Skill auf Team-/Abteilungsebene (Intern/Extern aufgeteilt).',
+    '- `isMandatory: true`: Pflichtprojekt — darf weder pausiert noch leichtfertig verschoben werden.',
+    '- `hardDeadline`: harte Frist (YYYY-MM-DD) — das Projektende (`endDate`) darf diese Frist nicht überschreiten.',
+    '- `exclusiveGroup`: Entweder-oder-Gruppe — Projekte mit derselben Gruppe sollten nicht parallel aktiv sein.',
+    '- `dependencies`: Vorgänger-Ticket-Keys — ein Projekt sollte nicht vor Ende seiner Blocker starten.',
+    '- `score`: Priorität (höher = wichtiger). Bei Engpässen bevorzugt Projekte mit niedrigem `score` und ohne `isMandatory` verschieben oder pausieren.',
+    '',
+    'Gewünschtes Ergebnis:',
+    '1. Kurzdiagnose der größten Engpassmonate (Gesamt, Abteilungen, Teams, Urlaubseffekte).',
+    '2. Konkrete Maßnahmenliste (Projekt-Key, Aktion: verschieben/pausieren/rebalancen, neuer Zeitraum, Begründung, betroffenes Team).',
+    '3. Offene Risiken (Verletzung von `hardDeadline`, `dependencies`, `exclusiveGroup`, `skillPools`).',
+    '4. Optional am Ende einen kompakten JSON-Vorschlag im Format `[{ "key": "...", "startDate": "YYYY-MM-DD", "endDate": "YYYY-MM-DD", "status": "active|paused", "reason": "..." }]`.',
+    '',
+    'Datenbasis (JSON):',
+    '```json',
+    json,
+    '```'
+  ].join('\n');
 }
 
 export function exportAnonymizedPlanJson(

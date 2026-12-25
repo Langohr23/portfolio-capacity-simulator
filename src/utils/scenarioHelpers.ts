@@ -203,8 +203,7 @@ export function buildInitialScenarioState(
   loadedProjects: Project[],
   loadedScenarios?: ScenarioVariant[],
   loadedActiveId?: string,
-  loadedCompareId?: string | null,
-  loadedAppliedIds?: string[]
+  loadedCompareId?: string | null
 ): {
   baseProjects: Project[];
   scenarios: ScenarioVariant[];
@@ -257,16 +256,12 @@ export function buildInitialScenarioState(
     };
   }
 
-  // Backward compatibility: synthesize "Base Case" from loaded projects' diff
-  const overrides = computeOverridesFromProjects(baseProjects, loadedProjects);
   const baseScenario: ScenarioVariant = {
     id: DEFAULT_SCENARIO_ID,
     name: 'Base Case',
     color: SCENARIO_COLORS[0],
-    overrides,
-    appliedChangeIds: Array.isArray(loadedAppliedIds)
-      ? loadedAppliedIds.filter((id) => validProjectIds.has(id))
-      : []
+    overrides: {},
+    appliedChangeIds: []
   };
 
   return {

@@ -7,7 +7,7 @@ import {
 } from '../types/portfolio';
 import { normalizeVacationsMap } from './capacityEngine';
 
-const STORAGE_KEY = 'portfolio_capacity_simulator_v6';
+export const STORAGE_KEY = 'portfolio_capacity_simulator_v6';
 
 function normalizeRunPct(val: unknown): number {
   return typeof val === 'number' && isFinite(val)
@@ -72,8 +72,10 @@ export function loadPersistedState(): PersistedState | null {
     ) {
       return null;
     }
+
     return {
       ...parsed,
+      version: 6,
       layers: normalizeLayers(parsed.layers),
       departments: parsed.departments,
       teamCapacities: parsed.teamCapacities.map((t) => ({
@@ -106,9 +108,6 @@ export function loadPersistedState(): PersistedState | null {
         : [],
       jiraBaseUrl:
         typeof parsed.jiraBaseUrl === 'string' ? parsed.jiraBaseUrl : '',
-      appliedChangeIds: Array.isArray(parsed.appliedChangeIds)
-        ? parsed.appliedChangeIds.filter((id) => typeof id === 'string')
-        : [],
       scenarios: Array.isArray(parsed.scenarios)
         ? (parsed.scenarios as ScenarioVariant[]).filter(
             (s) =>
