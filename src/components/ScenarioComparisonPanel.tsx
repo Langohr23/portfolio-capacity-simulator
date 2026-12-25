@@ -1,13 +1,11 @@
 import React, { useState } from 'react';
 import {
-  Check,
   ChevronDown,
   ChevronUp,
   Copy,
   GitCompare,
   Pencil,
-  Trash2,
-  X
+  Trash2
 } from 'lucide-react';
 import { PortfolioKpis, ScenarioVariant } from '../types/portfolio';
 import { MAX_SCENARIOS } from '../utils/scenarioHelpers';
@@ -15,6 +13,7 @@ import { MAX_SCENARIOS } from '../utils/scenarioHelpers';
 export interface ScenarioComparisonRow {
   id: string;
   name: string;
+  description?: string;
   color: string;
   isOriginal?: boolean;
   isActive: boolean;
@@ -30,7 +29,7 @@ interface ScenarioComparisonPanelProps {
   onSelectOriginal: () => void;
   onToggleCompare: (scenarioId: string) => void;
   onCloneScenario: (sourceScenarioId: string) => void;
-  onRenameScenario: (scenarioId: string, newName: string) => void;
+  onEditScenario: (scenarioId: string) => void;
   onDeleteScenario: (scenarioId: string) => void;
   embedded?: boolean;
 }
@@ -42,29 +41,14 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
   onSelectOriginal,
   onToggleCompare,
   onCloneScenario,
-  onRenameScenario,
+  onEditScenario,
   onDeleteScenario,
   embedded = false
 }) => {
   const [expanded, setExpanded] = useState(scenarios.length > 1);
   const isExpanded = embedded || expanded;
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [draftName, setDraftName] = useState('');
 
   const canClone = scenarios.length < MAX_SCENARIOS;
-
-  const startRename = (row: ScenarioComparisonRow) => {
-    setEditingId(row.id);
-    setDraftName(row.name);
-  };
-
-  const commitRename = (id: string) => {
-    const trimmed = draftName.trim();
-    if (trimmed) {
-      onRenameScenario(id, trimmed);
-    }
-    setEditingId(null);
-  };
 
   return (
     <section
@@ -140,7 +124,6 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
             </thead>
             <tbody className="divide-y divide-slate-100">
               {rows.map((row) => {
-                const isEditing = editingId === row.id;
                 const overloaded = row.isOriginal
                   ? row.kpis.originalOverloadedMonthsCount
                   : row.kpis.overloadedMonthsCount;
@@ -163,35 +146,7 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
                     }`}
                   >
                     <td className="py-2.5 px-4">
-                      {isEditing ? (
-                        <div className="flex items-center gap-1">
-                          <input
-                            type="text"
-                            autoFocus
-                            value={draftName}
-                            onChange={(e) => setDraftName(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') commitRename(row.id);
-                              if (e.key === 'Escape') setEditingId(null);
-                            }}
-                            className="px-2 py-1 rounded border border-blue-400 bg-white text-xs font-semibold text-slate-900 w-40 focus:outline-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => commitRename(row.id)}
-                            className="p-1 rounded bg-blue-600 text-white"
-                          >
-                            <Check className="w-3 h-3" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingId(null)}
-                            className="p-1 rounded border border-slate-200 bg-white text-slate-500"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                        </div>
-                      ) : (
+                      <div>
                         <div className="flex items-center gap-2 flex-wrap">
                           <span
                             className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -211,7 +166,12 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
                             </span>
                           )}
                         </div>
-                      )}
+                        {row.description && (
+                          <p className="text-[11px] text-slate-500 mt-0.5 leading-snug max-w-[320px] pl-[18px]">
+                            {row.description}
+                          </p>
+                        )}
+                      </div>
                     </td>
 
                     <td className="py-2.5 px-3 text-right tabular-nums">
@@ -310,9 +270,10 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
                           <>
                             <button
                               type="button"
-                              onClick={() => startRename(row)}
+                              onClick={() => onEditScenario(row.id)}
                               className="p-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-500"
-                              title="Umbenennen"
+                              title="Name & Beschreibung bearbeiten"
+                              aria-label="Name & Beschreibung bearbeiten"
                             >
                               <Pencil className="w-3 h-3" />
                             </button>

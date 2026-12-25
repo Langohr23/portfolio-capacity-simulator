@@ -225,9 +225,14 @@ export function buildInitialScenarioState(
             }
           });
         }
+        const description =
+          typeof s.description === 'string' && s.description.trim()
+            ? s.description.trim()
+            : undefined;
         return {
           id: s.id || `scenario-${idx + 1}`,
           name: s.name?.trim() || `Szenario ${idx + 1}`,
+          ...(description ? { description } : {}),
           color: s.color || SCENARIO_COLORS[idx % SCENARIO_COLORS.length],
           overrides: cleanOverrides,
           appliedChangeIds: Array.isArray(s.appliedChangeIds)

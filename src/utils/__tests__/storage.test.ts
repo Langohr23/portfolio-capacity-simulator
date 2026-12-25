@@ -95,7 +95,18 @@ describe('storage & scenarioIO', () => {
           runPct: 40,
           vacations: { '2027-01': 2 }
         }
-      ]
+      ],
+      scenarios: [
+        {
+          id: 'base-case',
+          name: 'Base Case',
+          description: '  Fokus Compliance ohne neue Externe  ',
+          color: '#2563eb',
+          overrides: {},
+          appliedChangeIds: []
+        }
+      ],
+      activeScenarioId: 'base-case'
     });
 
     expect(storageMock.getItem(STORAGE_KEY)).not.toBeNull();
@@ -105,6 +116,9 @@ describe('storage & scenarioIO', () => {
     expect(loaded?.datasetName).toBe('Aktuelles Portfolio');
     expect(loaded?.teamCapacities[0].runPct).toBe(35);
     expect(loaded?.people?.[0].vacations).toEqual({ '2027-01': 2 });
+    expect(loaded?.scenarios?.[0].description).toBe(
+      'Fokus Compliance ohne neue Externe'
+    );
 
     clearPersistedState();
     expect(storageMock.getItem(STORAGE_KEY)).toBeNull();
@@ -158,6 +172,16 @@ describe('storage & scenarioIO', () => {
           runPct: 40,
           vacations: { '2027-03': 5 }
         }
+      ],
+      scenarios: [
+        {
+          id: 'sc-opt',
+          name: 'Constrained',
+          description: ' Ohne Überlast in Q2 ',
+          color: '#7c3aed',
+          overrides: {},
+          appliedChangeIds: []
+        }
       ]
     });
 
@@ -166,6 +190,9 @@ describe('storage & scenarioIO', () => {
     if (result.ok) {
       expect(result.data.version).toBe(6);
       expect(result.data.people?.[0].vacations).toEqual({ '2027-03': 5 });
+      expect(result.data.scenarios?.[0].description).toBe(
+        'Ohne Überlast in Q2'
+      );
     }
   });
 

@@ -291,6 +291,7 @@ export interface ProjectScenarioPatch {
 export interface ScenarioVariant {
   id: string;
   name: string;
+  description?: string;
   color: string;
   overrides: Record<string, ProjectScenarioPatch>;
   appliedChangeIds: string[];

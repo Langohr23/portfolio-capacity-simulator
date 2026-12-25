@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Project, ScenarioVariant } from '../../types/portfolio';
 import {
   applyScenarioPatch,
+  buildInitialScenarioState,
   extractScenarioPatch,
   materializeProjectsForScenario,
   remapScenarioOverridesOnConfigSave
@@ -92,5 +93,30 @@ describe('scenarioHelpers', () => {
     expect(materialized[0].teams).toEqual(['Team New']);
     expect(materialized[0].pinnedTeam).toBe('Team New');
     expect(materialized[0].layer).toBe('Grow');
+  });
+
+  it('trims scenario description and omits empty description strings in buildInitialScenarioState', () => {
+    const base = makeBase();
+    const state = buildInitialScenarioState([base], [
+      {
+        id: 'sc-1',
+        name: 'Fokus Q2',
+        description: '  Compliance priorisieren  ',
+        color: '#2563eb',
+        overrides: {},
+        appliedChangeIds: []
+      },
+      {
+        id: 'sc-2',
+        name: 'Leer',
+        description: '   ',
+        color: '#7c3aed',
+        overrides: {},
+        appliedChangeIds: []
+      }
+    ]);
+
+    expect(state.scenarios[0].description).toBe('Compliance priorisieren');
+    expect(state.scenarios[1].description).toBeUndefined();
   });
 });

@@ -32,6 +32,7 @@ import {
   ScenarioComparisonPanel,
   ScenarioComparisonRow
 } from './components/ScenarioComparisonPanel';
+import { ScenarioMetaModal } from './components/ScenarioMetaModal';
 import { TopControlBar } from './components/TopControlBar';
 import { UnscheduledBacklog } from './components/UnscheduledBacklog';
 import { createDemoPortfolio } from './data/demoPortfolio';
@@ -217,6 +218,11 @@ export function App() {
     targetProjectId?: string;
   } | null>(null);
   const [cascadeMode, setCascadeMode] = useState<CascadeShiftMode>('months');
+  const [scenarioModal, setScenarioModal] = useState<
+    | { mode: 'create'; sourceScenarioId: string }
+    | { mode: 'edit'; scenarioId: string }
+    | null
+  >(null);
   const [notification, setNotification] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -231,7 +237,8 @@ export function App() {
     !csvModalOpen &&
     !pendingCabGuard &&
     !pendingCascade &&
-    !vacationModalPersonId;
+    !vacationModalPersonId &&
+    !scenarioModal;
 
   const {
     scenarios,
@@ -502,46 +509,79 @@ export function App() {
     setScenarioView('simulated');
   };
 
-  const handleCloneScenario = (sourceScenarioId: string) => {
+  const handleOpenCreateScenarioModal = (sourceScenarioId: string) => {
+    if (scenarios.length >= MAX_SCENARIOS) return;
+    const fallbackSource = scenarios.some((s) => s.id === sourceScenarioId)
+      ? sourceScenarioId
+      : activeScenario?.id || scenarios[0]?.id;
+    if (!fallbackSource) return;
+    setScenarioModal({ mode: 'create', sourceScenarioId: fallbackSource });
+  };
+
+  const handleCreateScenarioVariant = (
+    sourceScenarioId: string,
+    rawName: string,
+    rawDescription: string
+  ) => {
     if (scenarios.length >= MAX_SCENARIOS) return;
     const source =
       scenarios.find((s) => s.id === sourceScenarioId) || activeScenario;
-    if (!source) return;
-    const presetNames = ['Constrained', 'Accelerated', 'Option B', 'Option C'];
-    const defaultName =
-      presetNames.find(
-        (n) => !scenarios.some((s) => s.name.toLowerCase() === n.toLowerCase())
-      ) || `Variante ${scenarios.length + 1}`;
-    const id = createScenarioId(defaultName, scenarios);
+    const trimmedName = rawName.trim();
+    if (!source || !trimmedName) return;
+    const trimmedDescription = rawDescription.trim();
+    const id = createScenarioId(trimmedName, scenarios);
     const color = SCENARIO_COLORS[scenarios.length % SCENARIO_COLORS.length];
     const cloned: ScenarioVariant = {
       id,
-      name: defaultName,
+      name: trimmedName,
+      ...(trimmedDescription ? { description: trimmedDescription } : {}),
       color,
       overrides: JSON.parse(JSON.stringify(source.overrides)),
       appliedChangeIds: []
     };
-    commitHistory(`Variante „${defaultName}“ geklont`, (prev) => ({
+    commitHistory(`Variante „${trimmedName}“ angelegt`, (prev) => ({
       scenarios: [...prev.scenarios, cloned],
       activeScenarioId: id,
       compareScenarioId: source.id
     }));
+    setScenarioModal(null);
     setScenarioView('simulated');
     setNotification({
       type: 'success',
-      message: `Neue Variante „${defaultName}“ aus „${source.name}“ geklont.`
+      message: `Neue Variante „${trimmedName}“ aus „${source.name}“ angelegt.`
     });
   };
 
-  const handleRenameScenario = (scenarioId: string, newName: string) => {
-    const trimmed = newName.trim();
-    if (!trimmed) return;
-    commitHistory('Variante umbenannt', (prev) => ({
+  const handleOpenEditScenarioModal = (scenarioId: string) => {
+    if (!scenarios.some((s) => s.id === scenarioId)) return;
+    setScenarioModal({ mode: 'edit', scenarioId });
+  };
+
+  const handleUpdateScenarioMeta = (
+    scenarioId: string,
+    rawName: string,
+    rawDescription: string
+  ) => {
+    const trimmedName = rawName.trim();
+    if (!trimmedName) return;
+    const trimmedDescription = rawDescription.trim();
+    commitHistory(`Variante „${trimmedName}“ bearbeitet`, (prev) => ({
       ...prev,
       scenarios: prev.scenarios.map((s) =>
-        s.id === scenarioId ? { ...s, name: trimmed } : s
+        s.id === scenarioId
+          ? {
+              ...s,
+              name: trimmedName,
+              description: trimmedDescription || undefined
+            }
+          : s
       )
     }));
+    setScenarioModal(null);
+    setNotification({
+      type: 'success',
+      message: `Variante „${trimmedName}“ wurde aktualisiert.`
+    });
   };
 
   const handleDeleteScenario = (scenarioId: string) => {
@@ -1809,6 +1849,7 @@ export function App() {
     const originalRow: ScenarioComparisonRow = {
       id: '__ORIGINAL__',
       name: 'Original (CSV-Stand)',
+      description: 'Unveränderter Ausgangsstand aus CSV/Demo',
       color: '#64748b',
       isOriginal: true,
       isActive: scenarioView === 'original',
@@ -1867,6 +1908,7 @@ export function App() {
       return {
         id: sc.id,
         name: sc.name,
+        description: sc.description,
         color: sc.color,
         isActive: scenarioView === 'simulated' && sc.id === activeScenario?.id,
         isCompared: sc.id === compareScenarioId,
@@ -2146,7 +2188,8 @@ export function App() {
               scenarios={scenarios}
               activeScenarioId={activeScenario?.id}
               onSelectScenario={handleSelectScenario}
-              onCloneScenario={handleCloneScenario}
+              onCloneScenario={handleOpenCreateScenarioModal}
+              onEditScenario={handleOpenEditScenarioModal}
               compareScenarioId={compareScenarioId}
               onSelectCompareScenario={handleSelectCompareScenario}
               hasChanges={hasChanges}
@@ -2350,8 +2393,8 @@ export function App() {
                           compareScenarioId === id ? null : id
                         )
                       }
-                      onCloneScenario={handleCloneScenario}
-                      onRenameScenario={handleRenameScenario}
+                      onCloneScenario={handleOpenCreateScenarioModal}
+                      onEditScenario={handleOpenEditScenarioModal}
                       onDeleteScenario={handleDeleteScenario}
                       embedded
                     />
@@ -2693,6 +2736,25 @@ export function App() {
           });
         }}
         onCancel={() => setPendingCascade(null)}
+      />
+
+      <ScenarioMetaModal
+        isOpen={Boolean(scenarioModal)}
+        mode={scenarioModal?.mode || 'create'}
+        scenarios={scenarios}
+        initialSourceScenarioId={
+          scenarioModal?.mode === 'create'
+            ? scenarioModal.sourceScenarioId
+            : undefined
+        }
+        editingScenario={
+          scenarioModal?.mode === 'edit'
+            ? scenarios.find((s) => s.id === scenarioModal.scenarioId) || null
+            : null
+        }
+        onClose={() => setScenarioModal(null)}
+        onSubmitCreate={handleCreateScenarioVariant}
+        onSubmitEdit={handleUpdateScenarioMeta}
       />
 
       {notification && (

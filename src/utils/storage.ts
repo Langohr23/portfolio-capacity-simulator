@@ -109,15 +109,26 @@ export function loadPersistedState(): PersistedState | null {
       jiraBaseUrl:
         typeof parsed.jiraBaseUrl === 'string' ? parsed.jiraBaseUrl : '',
       scenarios: Array.isArray(parsed.scenarios)
-        ? (parsed.scenarios as ScenarioVariant[]).filter(
-            (s) =>
-              s &&
-              typeof s === 'object' &&
-              typeof s.id === 'string' &&
-              typeof s.name === 'string' &&
-              s.overrides &&
-              typeof s.overrides === 'object'
-          )
+        ? (parsed.scenarios as ScenarioVariant[])
+            .filter(
+              (s) =>
+                s &&
+                typeof s === 'object' &&
+                typeof s.id === 'string' &&
+                typeof s.name === 'string' &&
+                s.overrides &&
+                typeof s.overrides === 'object'
+            )
+            .map((s) => {
+              const description =
+                typeof s.description === 'string' && s.description.trim()
+                  ? s.description.trim()
+                  : undefined;
+              return {
+                ...s,
+                ...(description ? { description } : { description: undefined })
+              };
+            })
         : undefined,
       activeScenarioId:
         typeof parsed.activeScenarioId === 'string' &&

@@ -644,6 +644,7 @@ export function parseScenarioJson(
       if (!isRecord(rawS)) continue;
       const id = asOptionalNonEmptyString(rawS.id) ?? `scenario-${i + 1}`;
       const name = asOptionalNonEmptyString(rawS.name) ?? `Szenario ${i + 1}`;
+      const description = asOptionalNonEmptyString(rawS.description);
       const color =
         asOptionalNonEmptyString(rawS.color) ??
         SCENARIO_COLORS[list.length % SCENARIO_COLORS.length];
@@ -662,7 +663,14 @@ export function parseScenarioJson(
               typeof idItem === 'string' && validProjectIds.has(idItem)
           )
         : [];
-      list.push({ id, name, color, overrides, appliedChangeIds: scApplied });
+      list.push({
+        id,
+        name,
+        ...(description ? { description } : {}),
+        color,
+        overrides,
+        appliedChangeIds: scApplied
+      });
     }
     if (list.length > 0) {
       normalizedScenarios = list;

@@ -29,6 +29,7 @@
 
 ## Erledigt
 
+- [x] **Varianten-Dialog mit Name & Kurzbeschreibung (`ScenarioMetaModal.tsx`, `ScenarioComparisonPanel.tsx`, `TopControlBar.tsx`):** Beim Anlegen (Klonen) und Bearbeiten von Szenario-Varianten lassen sich Name und Kurzbeschreibung (`description?`) pflegen, validieren, in der Vergleichstabelle sowie als Header-Tooltip anzeigen und in `localStorage`/Szenario-JSON persistieren
 - [x] **Modularisierung `App.tsx` & `CapacityConfigView.tsx`:** Gekoppelte Filter-Logik in `src/hooks/usePortfolioFilters.ts`, Szenario-Verlaufsstack in `src/hooks/useScenarioHistory.ts` und alle 5 Stammdaten-Tabs (`LayersTab`, `DepartmentsTab`, `VacationsTab`, `PeopleTab`, `TeamsTab`) nach `src/components/capacity-config/` ausgelagert
 - [x] **Globales Undo / Redo (`Strg+Z` / `Strg+Y`):** Atomarer Szenario-Verlaufsstack (max. 30 Schritte, deaktiviert in Eingabefeldern & Modalen) inkl. `Rückgängig`-/`Wiederholen`-Buttons mit Aktions-Tooltip in `TopControlBar.tsx`, einheitlichen `commitProjectChange`-Aktionen und Hook-Unit-Tests
 - [x] **Abwärtskompatibilität bereinigt (`storage.ts`, `scenarioIO.ts`, `capacityIO.ts`, `scenarioHelpers.ts`, `portfolio.ts`, `App.tsx`):** Legacy-Fallbacks (`v4`/`v5`-Migration, `projectPct`-Import-Fallback, top-level `appliedChangeIds` und Pre-Multi-Szenario-Synthese) entfernt

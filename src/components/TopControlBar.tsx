@@ -7,6 +7,7 @@ import {
   Copy,
   Layers,
   ListChecks,
+  Pencil,
   Presentation,
   Redo2,
   RotateCcw,
@@ -65,6 +66,7 @@ interface TopControlBarProps {
   activeScenarioId?: string;
   onSelectScenario?: (scenarioId: string) => void;
   onCloneScenario?: (sourceScenarioId: string) => void;
+  onEditScenario?: (scenarioId: string) => void;
   compareScenarioId?: string | null;
   onSelectCompareScenario?: (scenarioId: string | null) => void;
   hasChanges: boolean;
@@ -108,6 +110,7 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
   activeScenarioId,
   onSelectScenario,
   onCloneScenario,
+  onEditScenario,
   compareScenarioId,
   onSelectCompareScenario,
   hasChanges,
@@ -642,6 +645,10 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
                   <select
                     aria-label="Aktives Szenario wählen"
                     value={activeScenarioId || scenarios[0].id}
+                    title={
+                      scenarios.find((s) => s.id === activeScenarioId)
+                        ?.description || undefined
+                    }
                     onChange={(e) => {
                       onSelectScenario(e.target.value);
                       onChangeScenarioView('simulated');
@@ -665,6 +672,7 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
                 ) : (
                   <button
                     type="button"
+                    title={scenarios[0]?.description || undefined}
                     onClick={() => onChangeScenarioView('simulated')}
                     className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all ${
                       scenarioView === 'simulated'
@@ -676,6 +684,29 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
                   </button>
                 )}
               </div>
+
+              {onEditScenario &&
+                scenarioView === 'simulated' &&
+                scenarios.length > 0 && (() => {
+                  const currentSc =
+                    scenarios.find((s) => s.id === activeScenarioId) ||
+                    scenarios[0];
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => onEditScenario(currentSc.id)}
+                      className="inline-flex items-center justify-center p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 hover:text-slate-900 transition-colors"
+                      aria-label="Variante bearbeiten"
+                      title={
+                        currentSc.description
+                          ? `${currentSc.name}: ${currentSc.description} — Klicken zum Bearbeiten`
+                          : 'Name & Beschreibung der aktiven Variante bearbeiten'
+                      }
+                    >
+                      <Pencil className="w-3 h-3" />
+                    </button>
+                  );
+                })()}
 
               {onCloneScenario && scenarios.length > 0 && (
                 <button
