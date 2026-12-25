@@ -8,9 +8,11 @@ import {
   Layers,
   ListChecks,
   Presentation,
+  Redo2,
   RotateCcw,
   Sliders,
   SlidersHorizontal,
+  Undo2,
   User,
   Users,
   X
@@ -68,6 +70,12 @@ interface TopControlBarProps {
   hasChanges: boolean;
   modifiedCount: number;
   openChangesCount: number;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  undoLabel?: string | null;
+  redoLabel?: string | null;
+  onUndo?: () => void;
+  onRedo?: () => void;
   onResetSimulation: () => void;
   onOpenDataTab: () => void;
   onClearAllFilters?: () => void;
@@ -105,6 +113,12 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
   hasChanges,
   modifiedCount,
   openChangesCount,
+  canUndo = false,
+  canRedo = false,
+  undoLabel = null,
+  redoLabel = null,
+  onUndo,
+  onRedo,
   onResetSimulation,
   onOpenDataTab,
   onClearAllFilters
@@ -697,6 +711,47 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
                       </option>
                     ))}
                 </select>
+              )}
+
+              {(onUndo || onRedo) && (
+                <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden">
+                  <button
+                    type="button"
+                    disabled={!canUndo}
+                    onClick={onUndo}
+                    className={`inline-flex items-center justify-center p-1.5 transition-colors border-r border-slate-200 ${
+                      canUndo
+                        ? 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                        : 'text-slate-300 cursor-not-allowed'
+                    }`}
+                    aria-label="Rückgängig"
+                    title={
+                      canUndo && undoLabel
+                        ? `Rückgängig: ${undoLabel} (Strg+Z)`
+                        : 'Rückgängig (Strg+Z)'
+                    }
+                  >
+                    <Undo2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canRedo}
+                    onClick={onRedo}
+                    className={`inline-flex items-center justify-center p-1.5 transition-colors ${
+                      canRedo
+                        ? 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                        : 'text-slate-300 cursor-not-allowed'
+                    }`}
+                    aria-label="Wiederholen"
+                    title={
+                      canRedo && redoLabel
+                        ? `Wiederholen: ${redoLabel} (Strg+Y)`
+                        : 'Wiederholen (Strg+Y)'
+                    }
+                  >
+                    <Redo2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               )}
 
               <button

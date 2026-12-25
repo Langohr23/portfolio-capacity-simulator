@@ -35,6 +35,8 @@ import {
 import { TopControlBar } from './components/TopControlBar';
 import { UnscheduledBacklog } from './components/UnscheduledBacklog';
 import { createDemoPortfolio } from './data/demoPortfolio';
+import { usePortfolioFilters } from './hooks/usePortfolioFilters';
+import { useScenarioHistory } from './hooks/useScenarioHistory';
 import {
   AppView,
   DEFAULT_DEPARTMENTS,
@@ -46,13 +48,11 @@ import {
   Project,
   ProjectAssignment,
   ProjectStatus,
-  ResourceTypeFilter,
   SCENARIO_COLORS,
   ScenarioVariant,
   ScenarioView,
   TeamCapacity,
-  UNASSIGNED_DEPARTMENT_ID,
-  getPersonResourceType
+  UNASSIGNED_DEPARTMENT_ID
 } from './types/portfolio';
 import {
   calculateDepartmentLoadSummaries,
@@ -62,7 +62,6 @@ import {
   computeKpis,
   detectDependencyConflicts,
   detectGovernanceWarnings,
-  getEffectivePersonDepartmentId,
   getEffectiveTeams,
   getProjectAssignmentsForMode,
   getProjectEffortForFilter,
@@ -142,66 +141,6 @@ export function App() {
   const [baseProjects, setBaseProjects] = useState<Project[]>(
     () => initialScenarioState.baseProjects
   );
-  const [scenarios, setScenarios] = useState<ScenarioVariant[]>(
-    () => initialScenarioState.scenarios
-  );
-  const [activeScenarioId, setActiveScenarioId] = useState<string>(
-    () => initialScenarioState.activeScenarioId
-  );
-  const [compareScenarioId, setCompareScenarioId] = useState<string | null>(
-    () => initialScenarioState.compareScenarioId
-  );
-
-  const activeScenario = useMemo(
-    () => scenarios.find((s) => s.id === activeScenarioId) || scenarios[0],
-    [scenarios, activeScenarioId]
-  );
-
-  const compareScenario = useMemo(
-    () =>
-      compareScenarioId && compareScenarioId !== activeScenario?.id
-        ? scenarios.find((s) => s.id === compareScenarioId) || null
-        : null,
-    [scenarios, compareScenarioId, activeScenario?.id]
-  );
-
-  const projects = useMemo(
-    () => materializeProjectsForScenario(baseProjects, activeScenario),
-    [baseProjects, activeScenario]
-  );
-
-  const appliedChangeIds = activeScenario?.appliedChangeIds ?? [];
-
-  const setProjects = (updater: Project[] | ((prev: Project[]) => Project[])) => {
-    setScenarios((prevScenarios) =>
-      prevScenarios.map((sc) => {
-        if (sc.id !== (activeScenario?.id ?? activeScenarioId)) return sc;
-        const curr = materializeProjectsForScenario(baseProjects, sc);
-        const next = typeof updater === 'function' ? updater(curr) : updater;
-        return {
-          ...sc,
-          overrides: computeOverridesFromProjects(baseProjects, next)
-        };
-      })
-    );
-  };
-
-  const setAppliedChangeIds = (
-    updater: string[] | ((prev: string[]) => string[])
-  ) => {
-    setScenarios((prevScenarios) =>
-      prevScenarios.map((sc) => {
-        if (sc.id !== (activeScenario?.id ?? activeScenarioId)) return sc;
-        const next =
-          typeof updater === 'function' ? updater(sc.appliedChangeIds) : updater;
-        return {
-          ...sc,
-          appliedChangeIds: next
-        };
-      })
-    );
-  };
-
   const [layers, setLayers] = useState<LayerConfig[]>(
     () => initialPersisted?.layers ?? DEFAULT_LAYERS.map((l) => ({ ...l }))
   );
@@ -227,15 +166,21 @@ export function App() {
     () => initialPersisted?.jiraBaseUrl ?? ''
   );
 
-  const [selectedDepartmentId, setSelectedDepartmentId] =
-    useState<string>('ALL');
-  const [selectedTeam, setSelectedTeam] = useState<string>('ALL');
-  const [selectedPersonId, setSelectedPersonId] = useState<string>('ALL');
-  const [selectedResourceType, setSelectedResourceType] =
-    useState<ResourceTypeFilter>('ALL');
-  const [selectedLayer, setSelectedLayer] = useState<PortfolioLayer | 'ALL'>(
-    'ALL'
-  );
+  const {
+    selectedDepartmentId,
+    selectedTeam,
+    selectedPersonId,
+    selectedResourceType,
+    selectedLayer,
+    handleSelectDepartment,
+    handleSelectTeam,
+    handleSelectPerson,
+    handleSelectResourceType,
+    setSelectedLayer,
+    resetAllFilters,
+    applyFilterState
+  } = usePortfolioFilters(teamCapacities, people);
+
   const [scenarioView, setScenarioView] = useState<ScenarioView>('simulated');
 
   const [csvModalOpen, setCsvModalOpen] = useState(false);
@@ -277,6 +222,114 @@ export function App() {
     message: string;
     undoAction?: () => void;
   } | null>(null);
+
+  const historyKeyboardEnabled =
+    baseProjects.length > 0 &&
+    (activeView === 'projects' ||
+      activeView === 'presentation' ||
+      activeView === 'changes') &&
+    !csvModalOpen &&
+    !pendingCabGuard &&
+    !pendingCascade &&
+    !vacationModalPersonId;
+
+  const {
+    scenarios,
+    activeScenarioId,
+    compareScenarioId,
+    canUndo,
+    canRedo,
+    undoLabel,
+    redoLabel,
+    commit: commitHistory,
+    replacePresent: replaceHistoryPresent,
+    resetHistory,
+    undo,
+    redo
+  } = useScenarioHistory(
+    {
+      scenarios: initialScenarioState.scenarios,
+      activeScenarioId: initialScenarioState.activeScenarioId,
+      compareScenarioId: initialScenarioState.compareScenarioId
+    },
+    {
+      keyboardEnabled: historyKeyboardEnabled,
+      onUndoOrRedo: () => setScenarioView('simulated')
+    }
+  );
+
+  const activeScenario = useMemo(
+    () => scenarios.find((s) => s.id === activeScenarioId) || scenarios[0],
+    [scenarios, activeScenarioId]
+  );
+
+  const compareScenario = useMemo(
+    () =>
+      compareScenarioId && compareScenarioId !== activeScenario?.id
+        ? scenarios.find((s) => s.id === compareScenarioId) || null
+        : null,
+    [scenarios, compareScenarioId, activeScenario?.id]
+  );
+
+  const projects = useMemo(
+    () => materializeProjectsForScenario(baseProjects, activeScenario),
+    [baseProjects, activeScenario]
+  );
+
+  const appliedChangeIds = activeScenario?.appliedChangeIds ?? [];
+
+  const handleSelectCompareScenario = (scenarioId: string | null) => {
+    replaceHistoryPresent((prev) => ({
+      ...prev,
+      compareScenarioId: scenarioId
+    }));
+  };
+
+  const commitProjectChange = (
+    label: string,
+    updater: (prev: Project[]) => Project[],
+    unmarkIds?: string[] | 'ALL'
+  ) => {
+    const targetId = activeScenario?.id ?? activeScenarioId;
+    commitHistory(label, (prev) => ({
+      ...prev,
+      scenarios: prev.scenarios.map((sc) => {
+        if (sc.id !== targetId) return sc;
+        const curr = materializeProjectsForScenario(baseProjects, sc);
+        const next = updater(curr);
+        let nextApplied = sc.appliedChangeIds;
+        if (unmarkIds === 'ALL') {
+          nextApplied = [];
+        } else if (Array.isArray(unmarkIds) && unmarkIds.length > 0) {
+          const removeSet = new Set(unmarkIds);
+          nextApplied = sc.appliedChangeIds.filter((id) => !removeSet.has(id));
+        }
+        return {
+          ...sc,
+          overrides: computeOverridesFromProjects(baseProjects, next),
+          appliedChangeIds: nextApplied
+        };
+      })
+    }));
+  };
+
+  const setAppliedChangeIds = (
+    updater: string[] | ((prev: string[]) => string[])
+  ) => {
+    const targetId = activeScenario?.id ?? activeScenarioId;
+    replaceHistoryPresent((prev) => ({
+      ...prev,
+      scenarios: prev.scenarios.map((sc) => {
+        if (sc.id !== targetId) return sc;
+        const next =
+          typeof updater === 'function' ? updater(sc.appliedChangeIds) : updater;
+        return {
+          ...sc,
+          appliedChangeIds: next
+        };
+      })
+    }));
+  };
 
   useEffect(() => {
     if (!notification || notification.type !== 'success') return;
@@ -323,12 +376,6 @@ export function App() {
     compareScenarioId
   ]);
 
-  const unmarkApplied = (projectId: string) => {
-    setAppliedChangeIds((prev) =>
-      prev.includes(projectId) ? prev.filter((id) => id !== projectId) : prev
-    );
-  };
-
   const handleToggleApplied = (projectId: string) => {
     setAppliedChangeIds((prev) =>
       prev.includes(projectId)
@@ -359,20 +406,18 @@ export function App() {
     const demo = createDemoPortfolio();
     const init = buildInitialScenarioState(demo.projects);
     setBaseProjects(init.baseProjects);
-    setScenarios(init.scenarios);
-    setActiveScenarioId(init.activeScenarioId);
-    setCompareScenarioId(null);
+    resetHistory({
+      scenarios: init.scenarios,
+      activeScenarioId: init.activeScenarioId,
+      compareScenarioId: null
+    });
     setLayers(demo.layers);
     setDepartments(demo.departments);
     setTeamCapacities(demo.teams);
     setPeople(demo.people);
     setDatasetName('Beispiel-Portfolio (15 IT- & Security-Projekte)');
     setIsDemo(true);
-    setSelectedDepartmentId('ALL');
-    setSelectedTeam('ALL');
-    setSelectedPersonId('ALL');
-    setSelectedResourceType('ALL');
-    setSelectedLayer('ALL');
+    resetAllFilters();
     setScenarioView('simulated');
   };
 
@@ -389,28 +434,26 @@ export function App() {
   const handleClearLocalData = () => {
     clearPersistedState();
     setBaseProjects([]);
-    setScenarios([
-      {
-        id: DEFAULT_SCENARIO_ID,
-        name: 'Base Case',
-        color: SCENARIO_COLORS[0],
-        overrides: {},
-        appliedChangeIds: []
-      }
-    ]);
-    setActiveScenarioId(DEFAULT_SCENARIO_ID);
-    setCompareScenarioId(null);
+    resetHistory({
+      scenarios: [
+        {
+          id: DEFAULT_SCENARIO_ID,
+          name: 'Base Case',
+          color: SCENARIO_COLORS[0],
+          overrides: {},
+          appliedChangeIds: []
+        }
+      ],
+      activeScenarioId: DEFAULT_SCENARIO_ID,
+      compareScenarioId: null
+    });
     setLayers(DEFAULT_LAYERS.map((l) => ({ ...l })));
     setDepartments(DEFAULT_DEPARTMENTS);
     setTeamCapacities([]);
     setPeople([]);
     setDatasetName('');
     setIsDemo(false);
-    setSelectedDepartmentId('ALL');
-    setSelectedTeam('ALL');
-    setSelectedPersonId('ALL');
-    setSelectedResourceType('ALL');
-    setSelectedLayer('ALL');
+    resetAllFilters();
     setScenarioView('simulated');
     setActiveView('projects');
     setProjectDrawer(null);
@@ -430,20 +473,18 @@ export function App() {
   }) => {
     const init = buildInitialScenarioState(res.projects);
     setBaseProjects(init.baseProjects);
-    setScenarios(init.scenarios);
-    setActiveScenarioId(init.activeScenarioId);
-    setCompareScenarioId(null);
+    resetHistory({
+      scenarios: init.scenarios,
+      activeScenarioId: init.activeScenarioId,
+      compareScenarioId: null
+    });
     setLayers(res.layers);
     setDepartments(res.departments);
     setTeamCapacities(res.teams);
     setPeople(res.people);
     setDatasetName(res.fileName);
     setIsDemo(false);
-    setSelectedDepartmentId('ALL');
-    setSelectedTeam('ALL');
-    setSelectedPersonId('ALL');
-    setSelectedResourceType('ALL');
-    setSelectedLayer('ALL');
+    resetAllFilters();
     setScenarioView('simulated');
     setCsvModalOpen(false);
     setPendingCsvFile(null);
@@ -452,10 +493,12 @@ export function App() {
   // Multi-Scenario actions
   const handleSelectScenario = (scenarioId: string) => {
     if (!scenarios.some((s) => s.id === scenarioId)) return;
-    setActiveScenarioId(scenarioId);
-    if (compareScenarioId === scenarioId) {
-      setCompareScenarioId(null);
-    }
+    replaceHistoryPresent((prev) => ({
+      ...prev,
+      activeScenarioId: scenarioId,
+      compareScenarioId:
+        prev.compareScenarioId === scenarioId ? null : prev.compareScenarioId
+    }));
     setScenarioView('simulated');
   };
 
@@ -478,9 +521,11 @@ export function App() {
       overrides: JSON.parse(JSON.stringify(source.overrides)),
       appliedChangeIds: []
     };
-    setScenarios((prev) => [...prev, cloned]);
-    setCompareScenarioId(source.id);
-    setActiveScenarioId(id);
+    commitHistory(`Variante „${defaultName}“ geklont`, (prev) => ({
+      scenarios: [...prev.scenarios, cloned],
+      activeScenarioId: id,
+      compareScenarioId: source.id
+    }));
     setScenarioView('simulated');
     setNotification({
       type: 'success',
@@ -491,87 +536,29 @@ export function App() {
   const handleRenameScenario = (scenarioId: string, newName: string) => {
     const trimmed = newName.trim();
     if (!trimmed) return;
-    setScenarios((prev) =>
-      prev.map((s) => (s.id === scenarioId ? { ...s, name: trimmed } : s))
-    );
+    commitHistory('Variante umbenannt', (prev) => ({
+      ...prev,
+      scenarios: prev.scenarios.map((s) =>
+        s.id === scenarioId ? { ...s, name: trimmed } : s
+      )
+    }));
   };
 
   const handleDeleteScenario = (scenarioId: string) => {
     if (scenarios.length <= 1) return;
-    const next = scenarios.filter((s) => s.id !== scenarioId);
-    setScenarios(next);
-    if (activeScenarioId === scenarioId) {
-      setActiveScenarioId(next[0].id);
-    }
-    if (compareScenarioId === scenarioId) {
-      setCompareScenarioId(null);
-    }
-  };
-
-  const handleSelectDepartment = (deptId: string) => {
-    setSelectedDepartmentId(deptId);
-    if (deptId !== 'ALL') {
-      if (selectedTeam !== 'ALL') {
-        const team = teamCapacities.find((t) => t.teamName === selectedTeam);
-        const matches =
-          deptId === UNASSIGNED_DEPARTMENT_ID
-            ? !team?.departmentId
-            : team?.departmentId === deptId;
-        if (!matches) setSelectedTeam('ALL');
-      }
-      if (selectedPersonId !== 'ALL' && selectedPersonId !== 'UNASSIGNED') {
-        const person = people.find((p) => p.id === selectedPersonId);
-        const effDept = person
-          ? getEffectivePersonDepartmentId(person, teamCapacities)
-          : null;
-        const matches =
-          deptId === UNASSIGNED_DEPARTMENT_ID
-            ? effDept === null
-            : effDept === deptId;
-        if (!matches) setSelectedPersonId('ALL');
-      }
-    }
-  };
-
-  const handleSelectTeam = (team: string) => {
-    setSelectedTeam(team);
-    if (
-      team !== 'ALL' &&
-      selectedPersonId !== 'ALL' &&
-      selectedPersonId !== 'UNASSIGNED'
-    ) {
-      const p = people.find((item) => item.id === selectedPersonId);
-      if (p && p.teamName !== team) {
-        setSelectedPersonId('ALL');
-      }
-    }
-  };
-
-  const handleSelectPerson = (personId: string) => {
-    setSelectedPersonId(personId);
-    if (personId !== 'ALL' && personId !== 'UNASSIGNED' && selectedTeam !== 'ALL') {
-      const p = people.find((item) => item.id === personId);
-      if (p && p.teamName !== selectedTeam) {
-        setSelectedTeam('ALL');
-      }
-    }
-  };
-
-  const handleSelectResourceType = (nextType: ResourceTypeFilter) => {
-    setSelectedResourceType(nextType);
-    if (
-      nextType !== 'ALL' &&
-      selectedPersonId !== 'ALL' &&
-      selectedPersonId !== 'UNASSIGNED'
-    ) {
-      const p = people.find((item) => item.id === selectedPersonId);
-      if (p && getPersonResourceType(p) !== nextType) {
-        setSelectedPersonId('ALL');
-      }
-    }
-    if (nextType === 'external' && selectedPersonId === 'UNASSIGNED') {
-      setSelectedPersonId('ALL');
-    }
+    commitHistory('Variante gelöscht', (prev) => {
+      const next = prev.scenarios.filter((s) => s.id !== scenarioId);
+      if (next.length === 0) return prev;
+      return {
+        scenarios: next,
+        activeScenarioId:
+          prev.activeScenarioId === scenarioId
+            ? next[0].id
+            : prev.activeScenarioId,
+        compareScenarioId:
+          prev.compareScenarioId === scenarioId ? null : prev.compareScenarioId
+      };
+    });
   };
 
   const runWithCabGuard = (
@@ -667,18 +654,20 @@ export function App() {
       nextStatus === 'active' ? project.endDate : null,
       isRestrictive,
       (overrideReason) => {
-        setProjects((prev) =>
-          prev.map((p) =>
-            p.id === projectId
-              ? {
-                  ...p,
-                  status: nextStatus,
-                  ...applyCabReasonPatch(p, overrideReason)
-                }
-              : p
-          )
+        commitProjectChange(
+          `${project.key} Status: ${label}`,
+          (prev) =>
+            prev.map((p) =>
+              p.id === projectId
+                ? {
+                    ...p,
+                    status: nextStatus,
+                    ...applyCabReasonPatch(p, overrideReason)
+                  }
+                : p
+            ),
+          [projectId]
         );
-        unmarkApplied(projectId);
       }
     );
   };
@@ -700,21 +689,23 @@ export function App() {
       null,
       true,
       (overrideReason) => {
-        setProjects((prev) =>
-          prev.map((p) =>
-            p.id === projectId
-              ? {
-                  ...p,
-                  startDate: null,
-                  endDate: null,
-                  shiftMonths: 0,
-                  status: 'active',
-                  ...applyCabReasonPatch(p, overrideReason)
-                }
-              : p
-          )
+        commitProjectChange(
+          `${project.key} ins Backlog`,
+          (prev) =>
+            prev.map((p) =>
+              p.id === projectId
+                ? {
+                    ...p,
+                    startDate: null,
+                    endDate: null,
+                    shiftMonths: 0,
+                    status: 'active',
+                    ...applyCabReasonPatch(p, overrideReason)
+                  }
+                : p
+            ),
+          [projectId]
         );
-        unmarkApplied(projectId);
       }
     );
   };
@@ -740,29 +731,33 @@ export function App() {
         requireReason: true,
         onApply: (reason: string) => {
           const peerIds = new Set(peers.map((p) => p.id));
-          setProjects((prev) =>
-            prev.map((p) =>
-              peerIds.has(p.id)
-                ? {
-                    ...p,
-                    status: 'paused',
-                    cabDecisionReason: reason,
-                    isOverrideDecision:
-                      p.id === mandatoryPeer.id ? true : p.isOverrideDecision
-                  }
-                : p
-            )
+          commitProjectChange(
+            `Entweder-oder-Gruppe „${project.exclusiveGroup}“ bereinigt`,
+            (prev) =>
+              prev.map((p) =>
+                peerIds.has(p.id)
+                  ? {
+                      ...p,
+                      status: 'paused',
+                      cabDecisionReason: reason,
+                      isOverrideDecision:
+                        p.id === mandatoryPeer.id ? true : p.isOverrideDecision
+                    }
+                  : p
+              ),
+            peers.map((p) => p.id)
           );
-          peers.forEach((p) => unmarkApplied(p.id));
         }
       });
       return;
     }
     const peerIds = new Set(peers.map((p) => p.id));
-    setProjects((prev) =>
-      prev.map((p) => (peerIds.has(p.id) ? { ...p, status: 'paused' } : p))
+    commitProjectChange(
+      `Entweder-oder-Gruppe „${project.exclusiveGroup}“ bereinigt`,
+      (prev) =>
+        prev.map((p) => (peerIds.has(p.id) ? { ...p, status: 'paused' } : p)),
+      peers.map((p) => p.id)
     );
-    peers.forEach((p) => unmarkApplied(p.id));
     setNotification({
       type: 'success',
       message: `${peers.map((p) => p.key).join(', ')} pausiert (Entweder-oder-Gruppe „${
@@ -909,20 +904,22 @@ export function App() {
       nextEnd,
       delta > 0,
       (overrideReason) => {
-        setProjects((prev) =>
-          prev.map((p) =>
-            p.id === projectId
-              ? {
-                  ...p,
-                  startDate: nextStart,
-                  endDate: nextEnd,
-                  shiftMonths: nextShift,
-                  ...applyCabReasonPatch(p, overrideReason)
-                }
-              : p
-          )
+        commitProjectChange(
+          `${project.key} ${delta > 0 ? `+${delta}` : delta} Mon.`,
+          (prev) =>
+            prev.map((p) =>
+              p.id === projectId
+                ? {
+                    ...p,
+                    startDate: nextStart,
+                    endDate: nextEnd,
+                    shiftMonths: nextShift,
+                    ...applyCabReasonPatch(p, overrideReason)
+                  }
+                : p
+            ),
+          [projectId]
         );
-        unmarkApplied(projectId);
       }
     );
   };
@@ -979,19 +976,21 @@ export function App() {
       endIso,
       isDelayed,
       (overrideReason) => {
-        setProjects((prev) =>
-          prev.map((p) => {
-            if (p.id !== projectId || p.status === 'completed') return p;
-            return {
-              ...p,
-              startDate: startIso,
-              endDate: endIso,
-              shiftMonths: exactShift,
-              ...applyCabReasonPatch(p, overrideReason)
-            };
-          })
+        commitProjectChange(
+          `${project.key} Zeitraum geändert`,
+          (prev) =>
+            prev.map((p) => {
+              if (p.id !== projectId || p.status === 'completed') return p;
+              return {
+                ...p,
+                startDate: startIso,
+                endDate: endIso,
+                shiftMonths: exactShift,
+                ...applyCabReasonPatch(p, overrideReason)
+              };
+            }),
+          [projectId]
         );
-        unmarkApplied(projectId);
       }
     );
   };
@@ -1001,92 +1000,105 @@ export function App() {
     startIso: string,
     endIso: string
   ) => {
-    setProjects((prev) =>
-      prev.map((p) =>
-        p.id === projectId
-          ? {
-              ...p,
-              startDate: startIso,
-              endDate: endIso,
-              status: 'active',
-              shiftMonths: 0
-            }
-          : p
-      )
+    const target = projects.find((p) => p.id === projectId);
+    commitProjectChange(
+      `${target?.key || 'Projekt'} eingeplant`,
+      (prev) =>
+        prev.map((p) =>
+          p.id === projectId
+            ? {
+                ...p,
+                startDate: startIso,
+                endDate: endIso,
+                status: 'active',
+                shiftMonths: 0
+              }
+            : p
+        ),
+      [projectId]
     );
-    unmarkApplied(projectId);
   };
 
   const handleRevertProject = (projectId: string) => {
-    setProjects((prev) =>
-      prev.map((p) =>
-        p.id === projectId
-          ? {
-              ...p,
-              startDate: p.originalStartDate,
-              endDate: p.originalEndDate,
-              status: p.originalStatus,
-              layer: p.originalLayer,
-              teams: p.originalTeams ? [...p.originalTeams] : p.teams,
-              effortDays:
-                p.originalEffortDays !== undefined
-                  ? p.originalEffortDays
-                  : p.effortDays,
-              shiftMonths: 0,
-              multiTeamMode: 'split',
-              pinnedTeam: undefined,
-              assignments: (p.originalAssignments || []).map((a) => ({ ...a })),
-              projectLeadId: p.originalProjectLeadId ?? null,
-              cabDecisionReason: '',
-              isOverrideDecision: false
-            }
-          : p
-      )
+    const target = projects.find((p) => p.id === projectId);
+    commitProjectChange(
+      `${target?.key || 'Projekt'} zurückgesetzt`,
+      (prev) =>
+        prev.map((p) =>
+          p.id === projectId
+            ? {
+                ...p,
+                startDate: p.originalStartDate,
+                endDate: p.originalEndDate,
+                status: p.originalStatus,
+                layer: p.originalLayer,
+                teams: p.originalTeams ? [...p.originalTeams] : p.teams,
+                effortDays:
+                  p.originalEffortDays !== undefined
+                    ? p.originalEffortDays
+                    : p.effortDays,
+                shiftMonths: 0,
+                multiTeamMode: 'split',
+                pinnedTeam: undefined,
+                assignments: (p.originalAssignments || []).map((a) => ({ ...a })),
+                projectLeadId: p.originalProjectLeadId ?? null,
+                cabDecisionReason: '',
+                isOverrideDecision: false
+              }
+            : p
+        ),
+      [projectId]
     );
-    unmarkApplied(projectId);
   };
 
   const handleSetMultiTeamPin = (
     projectId: string,
     pinnedTeam: string | null
   ) => {
-    setProjects((prev) =>
-      prev.map((p) =>
-        p.id === projectId
-          ? {
-              ...p,
-              multiTeamMode: pinnedTeam ? 'single' : 'split',
-              pinnedTeam: pinnedTeam || undefined
-            }
-          : p
-      )
+    const target = projects.find((p) => p.id === projectId);
+    commitProjectChange(
+      pinnedTeam
+        ? `${target?.key || 'Projekt'} Fokus: ${pinnedTeam}`
+        : `${target?.key || 'Projekt'} Team-Aufteilung`,
+      (prev) =>
+        prev.map((p) =>
+          p.id === projectId
+            ? {
+                ...p,
+                multiTeamMode: pinnedTeam ? 'single' : 'split',
+                pinnedTeam: pinnedTeam || undefined
+              }
+            : p
+        ),
+      [projectId]
     );
-    unmarkApplied(projectId);
   };
 
   const handleResetSimulation = () => {
-    setProjects((prev) =>
-      prev.map((p) => ({
-        ...p,
-        startDate: p.originalStartDate,
-        endDate: p.originalEndDate,
-        status: p.originalStatus,
-        layer: p.originalLayer,
-        teams: p.originalTeams ? [...p.originalTeams] : p.teams,
-        effortDays:
-          p.originalEffortDays !== undefined
-            ? p.originalEffortDays
-            : p.effortDays,
-        shiftMonths: 0,
-        multiTeamMode: 'split',
-        pinnedTeam: undefined,
-        assignments: (p.originalAssignments || []).map((a) => ({ ...a })),
-        projectLeadId: p.originalProjectLeadId ?? null,
-        cabDecisionReason: '',
-        isOverrideDecision: false
-      }))
+    commitProjectChange(
+      'Simulation zurückgesetzt',
+      (prev) =>
+        prev.map((p) => ({
+          ...p,
+          startDate: p.originalStartDate,
+          endDate: p.originalEndDate,
+          status: p.originalStatus,
+          layer: p.originalLayer,
+          teams: p.originalTeams ? [...p.originalTeams] : p.teams,
+          effortDays:
+            p.originalEffortDays !== undefined
+              ? p.originalEffortDays
+              : p.effortDays,
+          shiftMonths: 0,
+          multiTeamMode: 'split',
+          pinnedTeam: undefined,
+          assignments: (p.originalAssignments || []).map((a) => ({ ...a })),
+          projectLeadId: p.originalProjectLeadId ?? null,
+          cabDecisionReason: '',
+          isOverrideDecision: false
+        })),
+      'ALL'
     );
-    setAppliedChangeIds([]);
     setScenarioView('simulated');
   };
 
@@ -1094,50 +1106,56 @@ export function App() {
     projectId: string,
     payload: ProjectDrawerSavePayload
   ) => {
-    setProjects((prev) =>
-      prev.map((p) => {
-        if (p.id !== projectId) return p;
-        const nextTeams =
-          payload.updatedTeams.length > 0 ? payload.updatedTeams : p.teams;
-        const keepPin =
-          p.pinnedTeam && nextTeams.includes(p.pinnedTeam)
-            ? p.pinnedTeam
-            : undefined;
-        return {
-          ...p,
-          teams: nextTeams,
-          multiTeamMode: keepPin ? p.multiTeamMode : 'split',
-          pinnedTeam: keepPin,
-          assignments: payload.assignments.map((a) => ({ ...a })),
-          projectLeadId: payload.updatedProjectLeadId,
-          effortDays:
-            payload.updatedEffortDays !== undefined
-              ? payload.updatedEffortDays
-              : p.effortDays,
-          layer: payload.layer,
-          isMandatoryOverride: payload.isMandatoryOverride,
-          hardDeadline: payload.hardDeadline,
-          deadlineLabel: payload.deadlineLabel,
-          exclusiveGroup: payload.exclusiveGroup,
-          cabDecisionReason: payload.cabDecisionReason
-        };
-      })
+    const target = projects.find((p) => p.id === projectId);
+    commitProjectChange(
+      `${target?.key || 'Projekt'} Details gespeichert`,
+      (prev) =>
+        prev.map((p) => {
+          if (p.id !== projectId) return p;
+          const nextTeams =
+            payload.updatedTeams.length > 0 ? payload.updatedTeams : p.teams;
+          const keepPin =
+            p.pinnedTeam && nextTeams.includes(p.pinnedTeam)
+              ? p.pinnedTeam
+              : undefined;
+          return {
+            ...p,
+            teams: nextTeams,
+            multiTeamMode: keepPin ? p.multiTeamMode : 'split',
+            pinnedTeam: keepPin,
+            assignments: payload.assignments.map((a) => ({ ...a })),
+            projectLeadId: payload.updatedProjectLeadId,
+            effortDays:
+              payload.updatedEffortDays !== undefined
+                ? payload.updatedEffortDays
+                : p.effortDays,
+            layer: payload.layer,
+            isMandatoryOverride: payload.isMandatoryOverride,
+            hardDeadline: payload.hardDeadline,
+            deadlineLabel: payload.deadlineLabel,
+            exclusiveGroup: payload.exclusiveGroup,
+            cabDecisionReason: payload.cabDecisionReason
+          };
+        }),
+      [projectId]
     );
-    unmarkApplied(projectId);
   };
 
   const handleChangeProjectLayer = (
     projectId: string,
     nextLayer: PortfolioLayer
   ) => {
-    setProjects((prev) =>
-      prev.map((p) =>
-        p.id === projectId && p.layer !== nextLayer
-          ? { ...p, layer: nextLayer }
-          : p
-      )
+    const target = projects.find((p) => p.id === projectId);
+    commitProjectChange(
+      `${target?.key || 'Projekt'} Layer geändert`,
+      (prev) =>
+        prev.map((p) =>
+          p.id === projectId && p.layer !== nextLayer
+            ? { ...p, layer: nextLayer }
+            : p
+        ),
+      [projectId]
     );
-    unmarkApplied(projectId);
   };
 
   const handleQuickAddPerson = (newPerson: PersonCapacity) => {
@@ -1212,7 +1230,7 @@ export function App() {
       selectedDepartmentId !== UNASSIGNED_DEPARTMENT_ID &&
       !updatedDepartments.some((d) => d.id === selectedDepartmentId)
     ) {
-      setSelectedDepartmentId('ALL');
+      handleSelectDepartment('ALL');
     }
 
     const hasTeamRenames = Object.keys(teamRenames).length > 0;
@@ -1259,23 +1277,24 @@ export function App() {
     };
 
     setBaseProjects((prev) => prev.map(remapProject));
-    setScenarios((prev) =>
-      remapScenarioOverridesOnConfigSave(
-        prev,
+    replaceHistoryPresent((prev) => ({
+      ...prev,
+      scenarios: remapScenarioOverridesOnConfigSave(
+        prev.scenarios,
         teamRenames,
         validLayerIds,
         fallbackLayerId
       )
-    );
+    }));
 
     if (selectedTeam !== 'ALL') {
       const renamedSelected = teamRenames[selectedTeam] ?? selectedTeam;
       if (updatedTeams.some((t) => t.teamName === renamedSelected)) {
         if (renamedSelected !== selectedTeam) {
-          setSelectedTeam(renamedSelected);
+          handleSelectTeam(renamedSelected);
         }
       } else {
-        setSelectedTeam('ALL');
+        handleSelectTeam('ALL');
       }
     }
 
@@ -1284,7 +1303,7 @@ export function App() {
       selectedPersonId !== 'UNASSIGNED' &&
       !updatedPeople.some((p) => p.id === selectedPersonId)
     ) {
-      setSelectedPersonId('ALL');
+      handleSelectPerson('ALL');
     }
 
     setNotification({
@@ -1352,21 +1371,21 @@ export function App() {
       selectedDepartmentId !== UNASSIGNED_DEPARTMENT_ID &&
       !merged.departments.some((d) => d.id === selectedDepartmentId)
     ) {
-      setSelectedDepartmentId('ALL');
+      handleSelectDepartment('ALL');
     }
 
     if (
       selectedTeam !== 'ALL' &&
       !merged.teams.some((t) => t.teamName === selectedTeam)
     ) {
-      setSelectedTeam('ALL');
+      handleSelectTeam('ALL');
     }
     if (
       selectedPersonId !== 'ALL' &&
       selectedPersonId !== 'UNASSIGNED' &&
       !merged.people.some((p) => p.id === selectedPersonId)
     ) {
-      setSelectedPersonId('ALL');
+      handleSelectPerson('ALL');
     }
 
     const modeNote =
@@ -1424,9 +1443,11 @@ export function App() {
       loaded.compareScenarioId
     );
     setBaseProjects(init.baseProjects);
-    setScenarios(init.scenarios);
-    setActiveScenarioId(init.activeScenarioId);
-    setCompareScenarioId(init.compareScenarioId);
+    resetHistory({
+      scenarios: init.scenarios,
+      activeScenarioId: init.activeScenarioId,
+      compareScenarioId: init.compareScenarioId
+    });
     setLayers(loaded.layers ?? DEFAULT_LAYERS.map((l) => ({ ...l })));
     setDepartments(loaded.departments ?? DEFAULT_DEPARTMENTS);
     setTeamCapacities(loaded.teamCapacities);
@@ -1434,11 +1455,13 @@ export function App() {
     setDatasetName(loaded.datasetName);
     setIsDemo(loaded.isDemo);
     setHorizonMonths(loaded.horizonMonths);
-    setSelectedDepartmentId(loaded.selectedDepartmentId ?? 'ALL');
-    setSelectedTeam(loaded.selectedTeam ?? 'ALL');
-    setSelectedPersonId(loaded.selectedPersonId ?? 'ALL');
-    setSelectedResourceType(loaded.selectedResourceType ?? 'ALL');
-    setSelectedLayer(loaded.selectedLayer ?? 'ALL');
+    applyFilterState({
+      selectedDepartmentId: loaded.selectedDepartmentId ?? 'ALL',
+      selectedTeam: loaded.selectedTeam ?? 'ALL',
+      selectedPersonId: loaded.selectedPersonId ?? 'ALL',
+      selectedResourceType: loaded.selectedResourceType ?? 'ALL',
+      selectedLayer: loaded.selectedLayer ?? 'ALL'
+    });
     setScenarioView(loaded.scenarioView ?? 'simulated');
     if (loaded.jiraBaseUrl) {
       setJiraBaseUrl(loaded.jiraBaseUrl);
@@ -2069,13 +2092,7 @@ export function App() {
     people
   ]);
 
-  const handleClearAllFilters = () => {
-    setSelectedDepartmentId('ALL');
-    setSelectedTeam('ALL');
-    setSelectedPersonId('ALL');
-    setSelectedResourceType('ALL');
-    setSelectedLayer('ALL');
-  };
+  const handleClearAllFilters = resetAllFilters;
 
   const overloadedDeptsCount = useMemo(
     () => departmentSummaries.filter((d) => d.overloadedMonthsCount > 0).length,
@@ -2131,10 +2148,16 @@ export function App() {
               onSelectScenario={handleSelectScenario}
               onCloneScenario={handleCloneScenario}
               compareScenarioId={compareScenarioId}
-              onSelectCompareScenario={setCompareScenarioId}
+              onSelectCompareScenario={handleSelectCompareScenario}
               hasChanges={hasChanges}
               modifiedCount={modifiedProjects.length}
               openChangesCount={openChangesCount}
+              canUndo={canUndo}
+              canRedo={canRedo}
+              undoLabel={undoLabel}
+              redoLabel={redoLabel}
+              onUndo={undo}
+              onRedo={redo}
               onResetSimulation={handleResetSimulation}
               onClearAllFilters={handleClearAllFilters}
               onOpenDataTab={() => {
@@ -2323,7 +2346,9 @@ export function App() {
                       onSelectScenario={handleSelectScenario}
                       onSelectOriginal={() => setScenarioView('original')}
                       onToggleCompare={(id) =>
-                        setCompareScenarioId((prev) => (prev === id ? null : id))
+                        handleSelectCompareScenario(
+                          compareScenarioId === id ? null : id
+                        )
                       }
                       onCloneScenario={handleCloneScenario}
                       onRenameScenario={handleRenameScenario}
@@ -2573,25 +2598,28 @@ export function App() {
                 const rStart = pendingCascade.nextRootStart;
                 const rEnd = pendingCascade.nextRootEnd;
                 const rShift = pendingCascade.nextRootShift ?? 0;
-                setProjects((prev) =>
-                  prev.map((p) =>
-                    p.id === rId
-                      ? {
-                          ...p,
-                          startDate: rStart,
-                          endDate: rEnd,
-                          shiftMonths: rShift,
-                          ...(overrideReason !== undefined
-                            ? {
-                                cabDecisionReason: overrideReason,
-                                isOverrideDecision: true
-                              }
-                            : {})
-                        }
-                      : p
-                  )
+                const rProject = projects.find((p) => p.id === rId);
+                commitProjectChange(
+                  `${rProject?.key || 'Projekt'} Zeitraum geändert`,
+                  (prev) =>
+                    prev.map((p) =>
+                      p.id === rId
+                        ? {
+                            ...p,
+                            startDate: rStart,
+                            endDate: rEnd,
+                            shiftMonths: rShift,
+                            ...(overrideReason !== undefined
+                              ? {
+                                  cabDecisionReason: overrideReason,
+                                  isOverrideDecision: true
+                                }
+                              : {})
+                          }
+                        : p
+                    ),
+                  [rId]
                 );
-                unmarkApplied(rId);
                 setPendingCascade(null);
               }
             : undefined
@@ -2601,11 +2629,6 @@ export function App() {
             setPendingCascade(null);
             return;
           }
-          const targetScenarioId = activeScenario?.id ?? activeScenarioId;
-          const prevOverridesSnapshot = JSON.parse(
-            JSON.stringify(activeScenario?.overrides || {})
-          );
-          const prevAppliedSnapshot = [...(activeScenario?.appliedChangeIds || [])];
           const changesById = new Map(
             activeCascadePreview.changes.map((c) => [c.projectId, c])
           );
@@ -2614,50 +2637,49 @@ export function App() {
             touchedIds.add(pendingCascade.rootProjectId);
           }
 
-          setProjects((prev) =>
-            prev.map((p) => {
-              if (
-                pendingCascade.rootProjectId &&
-                p.id === pendingCascade.rootProjectId &&
-                pendingCascade.nextRootStart &&
-                pendingCascade.nextRootEnd
-              ) {
+          const count = activeCascadePreview.changes.length;
+          commitProjectChange(
+            `Kaskade (${count} Projekt${count === 1 ? '' : 'e'})`,
+            (prev) =>
+              prev.map((p) => {
+                if (
+                  pendingCascade.rootProjectId &&
+                  p.id === pendingCascade.rootProjectId &&
+                  pendingCascade.nextRootStart &&
+                  pendingCascade.nextRootEnd
+                ) {
+                  return {
+                    ...p,
+                    startDate: pendingCascade.nextRootStart,
+                    endDate: pendingCascade.nextRootEnd,
+                    shiftMonths: pendingCascade.nextRootShift ?? 0,
+                    ...(overrideReason !== undefined
+                      ? {
+                          cabDecisionReason: overrideReason,
+                          isOverrideDecision: true
+                        }
+                      : {})
+                  };
+                }
+                const ch = changesById.get(p.id);
+                if (!ch) return p;
                 return {
                   ...p,
-                  startDate: pendingCascade.nextRootStart,
-                  endDate: pendingCascade.nextRootEnd,
-                  shiftMonths: pendingCascade.nextRootShift ?? 0,
-                  ...(overrideReason !== undefined
+                  startDate: ch.newStartDate,
+                  endDate: ch.newEndDate,
+                  shiftMonths: ch.shiftMonths,
+                  ...(overrideReason !== undefined &&
+                  (ch.isMandatory || ch.exceedsHardDeadline)
                     ? {
                         cabDecisionReason: overrideReason,
                         isOverrideDecision: true
                       }
                     : {})
                 };
-              }
-              const ch = changesById.get(p.id);
-              if (!ch) return p;
-              return {
-                ...p,
-                startDate: ch.newStartDate,
-                endDate: ch.newEndDate,
-                shiftMonths: ch.shiftMonths,
-                ...(overrideReason !== undefined &&
-                (ch.isMandatory || ch.exceedsHardDeadline)
-                  ? {
-                      cabDecisionReason: overrideReason,
-                      isOverrideDecision: true
-                    }
-                  : {})
-              };
-            })
+              }),
+            Array.from(touchedIds)
           );
 
-          setAppliedChangeIds((prev) =>
-            prev.filter((id) => !touchedIds.has(id))
-          );
-
-          const count = activeCascadePreview.changes.length;
           setPendingCascade(null);
           setNotification({
             type: 'success',
@@ -2665,17 +2687,7 @@ export function App() {
               count === 1 ? 's Projekt' : ' Projekte'
             } automatisch nachgezogen.`,
             undoAction: () => {
-              setScenarios((prevSc) =>
-                prevSc.map((sc) =>
-                  sc.id === targetScenarioId
-                    ? {
-                        ...sc,
-                        overrides: prevOverridesSnapshot,
-                        appliedChangeIds: prevAppliedSnapshot
-                      }
-                    : sc
-                )
-              );
+              undo();
               setNotification(null);
             }
           });

@@ -1,19 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
-  ArrowDown,
   ArrowLeft,
-  ArrowUp,
   Building2,
-  CalendarDays,
   Check,
   Layers,
   Palmtree,
-  Plus,
   RotateCcw,
   Sliders,
-  Trash2,
-  UserPlus,
   Users
 } from 'lucide-react';
 import {
@@ -25,32 +19,28 @@ import {
   PersonCapacity,
   ResourceType,
   TeamCapacity,
-  getLayerBadgeStyle,
   getPersonResourceType
 } from '../types/portfolio';
 import {
-  getDepartmentNetCapacity,
-  getEffectivePersonDepartmentId,
   getNetCapacity,
-  getPersonBaseNetCapacityForMonth,
   getPersonNetCapacity,
-  getPersonNetCapacityForMonth,
   normalizeVacationsMap,
   round1
 } from '../utils/capacityEngine';
 import { distributeVacationRangeByMonth } from '../utils/dateUtils';
+import { DepartmentsTab } from './capacity-config/DepartmentsTab';
+import { LayersTab } from './capacity-config/LayersTab';
+import { PeopleTab } from './capacity-config/PeopleTab';
+import { TeamsTab } from './capacity-config/TeamsTab';
+import { VacationsTab } from './capacity-config/VacationsTab';
+import {
+  ConfigTab,
+  DEPT_COLORS,
+  TeamDraftItem,
+  makeUniquePersonId
+} from './capacity-config/types';
 
-export type ConfigTab =
-  | 'departments'
-  | 'teams'
-  | 'people'
-  | 'vacations'
-  | 'layers';
-
-interface TeamDraftItem extends TeamCapacity {
-  keyId: string;
-  originalTeamName: string | null;
-}
+export type { ConfigTab };
 
 interface CapacityConfigViewProps {
   layers: LayerConfig[];
@@ -70,37 +60,6 @@ interface CapacityConfigViewProps {
     teamRenames: Record<string, string>,
     updatedLayers: LayerConfig[]
   ) => void;
-}
-
-const DEPT_COLORS = [
-  '#7c3aed',
-  '#2563eb',
-  '#0d9488',
-  '#d97706',
-  '#e11d48',
-  '#4f46e5',
-  '#0891b2',
-  '#475569'
-];
-
-function makeUniquePersonId(name: string, existing: PersonCapacity[]): string {
-  const base = name
-    .toLowerCase()
-    .replace(/ä/g, 'ae')
-    .replace(/ö/g, 'oe')
-    .replace(/ü/g, 'ue')
-    .replace(/ß/g, 'ss')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 24);
-  const prefix = base ? `person-${base}` : 'person';
-  const used = new Set(existing.map((p) => p.id));
-  if (!used.has(prefix)) return prefix;
-  let idx = 2;
-  while (used.has(`${prefix}-${idx}`)) {
-    idx += 1;
-  }
-  return `${prefix}-${idx}`;
 }
 
 export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
@@ -866,1293 +825,98 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
         )}
 
         {activeTab === 'layers' ? (
-          <>
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
-              <span>
-                Die Reihenfolge steuert die <strong className="text-slate-800">Stapelreihenfolge im Kapazitäts-Chart</strong>, die Filter-Auswahl und die Gruppierung in der Präsentations-Gantt-Ansicht.
-              </span>
-              <button
-                type="button"
-                onClick={handleRestoreDefaultLayers}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-semibold shrink-0 transition-colors"
-                title="Setzt Mandatory / Compliance, TechDebt, Grow, Transform und Run als Standard-Layer"
-              >
-                <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
-                Standard-Layer wiederherstellen
-              </button>
-            </div>
-
-            <div className="overflow-x-auto border border-slate-200 rounded-xl">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                    <th className="py-2.5 px-3 w-20">Reihenf.</th>
-                    <th className="py-2.5 px-3 min-w-[200px]">Layer-Name</th>
-                    <th className="py-2.5 px-3 min-w-[140px]">Kurzname</th>
-                    <th className="py-2.5 px-3 min-w-[175px]">Farbe</th>
-                    <th className="py-2.5 px-3 min-w-[140px]">Vorschau</th>
-                    <th className="py-2.5 px-3 w-28 text-center">Pflicht / Schutz</th>
-                    <th className="py-2.5 px-3 w-24 text-right">Projekte</th>
-                    <th className="py-2.5 px-3 w-12"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {draftLayers.map((layer, idx) => {
-                    const count = projectCountByLayer[layer.id] || 0;
-                    const disableDelete = draftLayers.length <= 1;
-                    return (
-                      <tr key={layer.id} className="hover:bg-slate-50/60">
-                        <td className="py-2.5 px-3">
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              disabled={idx === 0}
-                              onClick={() => handleMoveLayer(idx, -1)}
-                              className="p-1 rounded border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30 text-slate-600"
-                              title="Nach oben verschieben"
-                            >
-                              <ArrowUp className="w-3 h-3" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={idx === draftLayers.length - 1}
-                              onClick={() => handleMoveLayer(idx, 1)}
-                              className="p-1 rounded border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30 text-slate-600"
-                              title="Nach unten verschieben"
-                            >
-                              <ArrowDown className="w-3 h-3" />
-                            </button>
-                          </div>
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <input
-                            type="text"
-                            value={layer.label}
-                            onChange={(e) =>
-                              handleUpdateLayer(layer.id, {
-                                label: e.target.value
-                              })
-                            }
-                            className="w-full max-w-[240px] px-2.5 py-1 rounded-lg border border-slate-300 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-500"
-                          />
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <input
-                            type="text"
-                            value={layer.shortLabel}
-                            onChange={(e) =>
-                              handleUpdateLayer(layer.id, {
-                                shortLabel: e.target.value
-                              })
-                            }
-                            placeholder={layer.label}
-                            className="w-full max-w-[160px] px-2.5 py-1 rounded-lg border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
-                          />
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="color"
-                              value={layer.color}
-                              onChange={(e) =>
-                                handleUpdateLayer(layer.id, {
-                                  color: e.target.value
-                                })
-                              }
-                              className="w-8 h-7 rounded border border-slate-300 cursor-pointer bg-white p-0.5 shrink-0"
-                              title="Layer-Farbe wählen"
-                            />
-                            <div className="flex flex-wrap gap-1">
-                              {LAYER_COLORS.slice(0, 6).map((hex) => (
-                                <button
-                                  key={hex}
-                                  type="button"
-                                  onClick={() =>
-                                    handleUpdateLayer(layer.id, { color: hex })
-                                  }
-                                  className={`w-4 h-4 rounded-full border transition-transform ${
-                                    layer.color.toLowerCase() ===
-                                    hex.toLowerCase()
-                                      ? 'border-slate-900 scale-110'
-                                      : 'border-white shadow-xs'
-                                  }`}
-                                  style={{ backgroundColor: hex }}
-                                  title={hex}
-                                />
-                              ))}
-                            </div>
-                          </div>
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <span
-                            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold border"
-                            style={getLayerBadgeStyle(layer.color)}
-                          >
-                            <span
-                              className="w-2 h-2 rounded-full"
-                              style={{ backgroundColor: layer.color }}
-                            />
-                            {layer.shortLabel || layer.label || 'Layer'}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 text-center">
-                          <label
-                            className="inline-flex items-center gap-1.5 cursor-pointer select-none"
-                            title="Schützt Projekte dieses Layers vor versehentlichem Pausieren, Stoppen oder Verschieben (CAB-Override-Begründung erforderlich)"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={Boolean(layer.isMandatory)}
-                              onChange={(e) =>
-                                handleUpdateLayer(layer.id, {
-                                  isMandatory: e.target.checked
-                                })
-                              }
-                              className="rounded border-slate-300 text-slate-900 focus:ring-slate-500"
-                            />
-                            <span
-                              className={`text-[10px] font-semibold ${
-                                layer.isMandatory
-                                  ? 'text-slate-900'
-                                  : 'text-slate-400'
-                              }`}
-                            >
-                              {layer.isMandatory ? 'Pflicht' : 'Frei'}
-                            </span>
-                          </label>
-                        </td>
-                        <td className="py-2.5 px-3 text-right tabular-nums font-medium text-slate-700">
-                          {count}
-                        </td>
-                        <td className="py-2.5 px-3 text-right">
-                          <button
-                            type="button"
-                            disabled={disableDelete}
-                            onClick={() => handleDeleteLayer(layer.id)}
-                            className={`p-1.5 rounded-lg ${
-                              disableDelete
-                                ? 'text-slate-300 cursor-not-allowed'
-                                : 'text-slate-400 hover:text-red-600 hover:bg-red-50'
-                            }`}
-                            title={
-                              disableDelete
-                                ? 'Mindestens ein Projekt-Layer muss erhalten bleiben'
-                                : count > 0
-                                ? `Layer entfernen (${count} Projekt(e) werden beim Speichern dem ersten verbleibenden Layer zugeordnet)`
-                                : 'Layer entfernen'
-                            }
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Add Custom Layer */}
-            <div className="flex flex-wrap items-center gap-2 pt-2">
-              <input
-                type="text"
-                value={newLayerLabel}
-                onChange={(e) => setNewLayerLabel(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleAddLayer();
-                }}
-                placeholder="Neuen Projekt-Layer hinzufügen (z.B. Innovation)..."
-                className="flex-1 min-w-[220px] px-3 py-2 rounded-lg border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
-              />
-              <input
-                type="text"
-                value={newLayerShortLabel}
-                onChange={(e) => setNewLayerShortLabel(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleAddLayer();
-                }}
-                placeholder="Kurzname (optional)"
-                className="w-40 px-3 py-2 rounded-lg border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
-              />
-              <input
-                type="color"
-                value={newLayerColor}
-                onChange={(e) => setNewLayerColor(e.target.value)}
-                className="w-9 h-9 rounded-lg border border-slate-300 cursor-pointer bg-white p-0.5"
-                title="Farbe wählen"
-              />
-              <button
-                type="button"
-                onClick={handleAddLayer}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Layer ergänzen
-              </button>
-            </div>
-          </>
+          <LayersTab
+            draftLayers={draftLayers}
+            projectCountByLayer={projectCountByLayer}
+            newLayerLabel={newLayerLabel}
+            newLayerShortLabel={newLayerShortLabel}
+            newLayerColor={newLayerColor}
+            onChangeNewLayerLabel={setNewLayerLabel}
+            onChangeNewLayerShortLabel={setNewLayerShortLabel}
+            onChangeNewLayerColor={setNewLayerColor}
+            onMoveLayer={handleMoveLayer}
+            onUpdateLayer={handleUpdateLayer}
+            onDeleteLayer={handleDeleteLayer}
+            onAddLayer={handleAddLayer}
+            onRestoreDefaultLayers={handleRestoreDefaultLayers}
+          />
         ) : activeTab === 'departments' ? (
-          <>
-            <div className="overflow-x-auto border border-slate-200 rounded-xl">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                    <th className="py-2.5 px-4 min-w-[240px]">Abteilung</th>
-                    <th className="py-2.5 px-3 w-28">Farbe</th>
-                    <th className="py-2.5 px-3 w-28 text-right">Teams</th>
-                    <th className="py-2.5 px-3 w-28 text-right">Personen</th>
-                    <th className="py-2.5 px-4 w-40 text-right">
-                      Project (PT/Mon.)
-                    </th>
-                    <th className="py-2.5 px-3 w-12"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {draftDepartments.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={6}
-                        className="py-8 text-center text-slate-500 text-xs"
-                      >
-                        Noch keine Abteilungen angelegt. Ergänzen Sie unten eine Abteilung.
-                      </td>
-                    </tr>
-                  ) : (
-                    draftDepartments.map((dept) => {
-                      const teamsInDept = draftTeams.filter(
-                        (t) => t.departmentId === dept.id
-                      ).length;
-                      const peopleInDept = draftPeople.filter(
-                        (p) =>
-                          getEffectivePersonDepartmentId(p, draftTeams) ===
-                          dept.id
-                      ).length;
-                      const netPt = getDepartmentNetCapacity(
-                        dept.id,
-                        draftTeams,
-                        draftPeople
-                      );
-                      const isLocked = teamsInDept > 0 || peopleInDept > 0;
-                      return (
-                        <tr key={dept.id} className="hover:bg-slate-50/60">
-                          <td className="py-3 px-4">
-                            <input
-                              type="text"
-                              value={dept.name}
-                              onChange={(e) =>
-                                handleUpdateDepartment(dept.id, {
-                                  name: e.target.value
-                                })
-                              }
-                              className="w-full max-w-[260px] px-2.5 py-1 rounded-lg border border-slate-300 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-500"
-                            />
-                          </td>
-                          <td className="py-3 px-3">
-                            <input
-                              type="color"
-                              value={dept.color}
-                              onChange={(e) =>
-                                handleUpdateDepartment(dept.id, {
-                                  color: e.target.value
-                                })
-                              }
-                              className="w-9 h-7 rounded border border-slate-300 cursor-pointer bg-white p-0.5"
-                              title="Abteilungsfarbe wählen"
-                            />
-                          </td>
-                          <td className="py-3 px-3 text-right tabular-nums text-slate-700 font-medium">
-                            {teamsInDept}
-                          </td>
-                          <td className="py-3 px-3 text-right tabular-nums text-slate-700 font-medium">
-                            {peopleInDept}
-                          </td>
-                          <td className="py-3 px-4 text-right tabular-nums">
-                            <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-violet-50 text-violet-700 font-bold text-xs">
-                              {netPt} PT
-                            </span>
-                          </td>
-                          <td className="py-3 px-3 text-right">
-                            <button
-                              type="button"
-                              disabled={isLocked}
-                              onClick={() => handleDeleteDepartment(dept.id)}
-                              className={`p-1.5 rounded-lg ${
-                                isLocked
-                                  ? 'text-slate-300 cursor-not-allowed'
-                                  : 'text-slate-400 hover:text-red-600 hover:bg-red-50'
-                              }`}
-                              title={
-                                isLocked
-                                  ? 'Abteilung enthält noch Teams oder Personen'
-                                  : 'Abteilung entfernen'
-                              }
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 pt-2">
-              <input
-                type="color"
-                value={newDeptColor}
-                onChange={(e) => setNewDeptColor(e.target.value)}
-                className="w-9 h-8 rounded-lg border border-slate-300 cursor-pointer bg-white p-0.5"
-                title="Farbe für neue Abteilung"
-              />
-              <input
-                type="text"
-                value={newDeptName}
-                onChange={(e) => setNewDeptName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleAddDepartment();
-                }}
-                placeholder="Neue Abteilung hinzufügen (z.B. Security & Risk)..."
-                className="flex-1 min-w-[240px] px-3 py-2 rounded-lg border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
-              />
-              <button
-                type="button"
-                onClick={handleAddDepartment}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Abteilung ergänzen
-              </button>
-            </div>
-          </>
+          <DepartmentsTab
+            draftDepartments={draftDepartments}
+            draftTeams={draftTeams}
+            draftPeople={draftPeople}
+            newDeptName={newDeptName}
+            newDeptColor={newDeptColor}
+            onChangeNewDeptName={setNewDeptName}
+            onChangeNewDeptColor={setNewDeptColor}
+            onUpdateDepartment={handleUpdateDepartment}
+            onDeleteDepartment={handleDeleteDepartment}
+            onAddDepartment={handleAddDepartment}
+          />
         ) : activeTab === 'vacations' ? (
-          <>
-            {/* Date-range assistant */}
-            <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-4 space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-bold text-sky-900">
-                  <CalendarDays className="w-4 h-4 text-sky-600" />
-                  Urlaubszeitraum eintragen (Mo–Fr automatisch auf Monate verteilt)
-                </div>
-                <span className="text-[11px] text-sky-800/80">
-                  Reduziert die verfügbare Project-Kapazität pro Monat (Minimum 0 PT)
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-end gap-2.5 text-xs">
-                <div className="min-w-[180px]">
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    Person
-                  </label>
-                  <select
-                    value={vacPersonId || draftPeople[0]?.id || ''}
-                    onChange={(e) => setVacPersonId(e.target.value)}
-                    disabled={draftPeople.length === 0}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
-                  >
-                    {draftPeople.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} ({p.teamName})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    Startdatum
-                  </label>
-                  <input
-                    type="date"
-                    value={vacRangeStart}
-                    onChange={(e) => setVacRangeStart(e.target.value)}
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    Enddatum
-                  </label>
-                  <input
-                    type="date"
-                    value={vacRangeEnd}
-                    onChange={(e) => setVacRangeEnd(e.target.value)}
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
-                  />
-                </div>
-                <button
-                  type="button"
-                  disabled={
-                    draftPeople.length === 0 || vacRangeEntries.length === 0
-                  }
-                  onClick={() => handleApplyVacRange('add')}
-                  className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold"
-                >
-                  Addieren
-                </button>
-                <button
-                  type="button"
-                  disabled={
-                    draftPeople.length === 0 || vacRangeEntries.length === 0
-                  }
-                  onClick={() => handleApplyVacRange('set')}
-                  className="px-3 py-1.5 rounded-lg border border-sky-300 bg-white hover:bg-sky-100 disabled:opacity-40 disabled:cursor-not-allowed text-sky-800 font-semibold"
-                >
-                  Setzen
-                </button>
-              </div>
-
-              {vacRangeEntries.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-sky-900">
-                  <span className="font-semibold">
-                    Vorschau ({vacRangeTotalPt} PT):
-                  </span>
-                  {vacRangeEntries.map(([mk, pt]) => (
-                    <span
-                      key={mk}
-                      className="inline-flex items-center px-2 py-0.5 rounded-full bg-white border border-sky-200 text-sky-800 font-semibold tabular-nums"
-                    >
-                      {monthLabelByKey.get(mk) || mk}: {pt} PT
-                    </span>
-                  ))}
-                </div>
-              )}
-              {vacRangeStart && vacRangeEnd && vacRangeEnd < vacRangeStart && (
-                <p className="text-[11px] text-rose-700 font-medium">
-                  Das Enddatum muss nach oder am Startdatum liegen.
-                </p>
-              )}
-            </div>
-
-            {/* Person x Month Matrix */}
-            <div className="overflow-x-auto border border-slate-200 rounded-xl">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                    <th className="py-2.5 px-3 min-w-[210px] sticky left-0 bg-slate-50 z-10 border-r border-slate-200">
-                      Person &amp; reguläre Kapazität
-                    </th>
-                    {months.map((m) => (
-                      <th
-                        key={m.key}
-                        className="py-2.5 px-1.5 text-center min-w-[68px]"
-                        title={m.label}
-                      >
-                        {m.label}
-                      </th>
-                    ))}
-                    <th className="py-2.5 px-3 text-right min-w-[78px] border-l border-slate-200">
-                      Summe
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {draftPeople.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={months.length + 2}
-                        className="py-8 text-center text-slate-500 text-xs"
-                      >
-                        Noch keine Personen vorhanden. Legen Sie zunächst im Tab „Personen“ Mitarbeitende an.
-                      </td>
-                    </tr>
-                  ) : (
-                    draftPeople.map((person) => {
-                      const regNet = getPersonNetCapacity(person);
-                      const personSum = round1(
-                        months.reduce(
-                          (s, m) => s + (person.vacations?.[m.key] ?? 0),
-                          0
-                        )
-                      );
-                      return (
-                        <tr key={person.id} className="hover:bg-slate-50/60">
-                          <td className="py-2 px-3 sticky left-0 bg-white z-10 border-r border-slate-100">
-                            <div className="font-semibold text-slate-900">
-                              {person.name}
-                            </div>
-                            <div className="text-[10px] text-slate-500 tabular-nums">
-                              {person.teamName} · {regNet} PT Project/Mon.
-                            </div>
-                          </td>
-                          {months.map((m) => {
-                            const vacPt = person.vacations?.[m.key] ?? 0;
-                            const baseNet = getPersonBaseNetCapacityForMonth(
-                              person,
-                              m
-                            );
-                            const availNet = getPersonNetCapacityForMonth(
-                              person,
-                              m
-                            );
-                            const contractEnded = baseNet <= 0;
-                            return (
-                              <td
-                                key={m.key}
-                                className="py-1.5 px-1 text-center align-middle"
-                              >
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={31}
-                                  step={0.5}
-                                  disabled={contractEnded}
-                                  value={vacPt > 0 ? vacPt : ''}
-                                  placeholder="0"
-                                  onChange={(e) =>
-                                    handleSetPersonMonthVacation(
-                                      person.id,
-                                      m.key,
-                                      e.target.value
-                                    )
-                                  }
-                                  className={`w-14 px-1.5 py-1 rounded border text-[11px] font-semibold tabular-nums text-center focus:outline-none focus:ring-1 focus:ring-sky-500 ${
-                                    vacPt > 0
-                                      ? 'border-sky-300 bg-sky-50 text-sky-900'
-                                      : 'border-slate-200 bg-white text-slate-600'
-                                  } disabled:bg-slate-100 disabled:text-slate-400`}
-                                  title={`${person.name} · ${m.label}: ${vacPt} PT Urlaub → ${availNet} PT verfügbar`}
-                                />
-                                <div
-                                  className={`text-[9px] tabular-nums mt-0.5 ${
-                                    contractEnded
-                                      ? 'text-slate-400'
-                                      : vacPt > 0
-                                      ? 'text-sky-700 font-semibold'
-                                      : 'text-slate-400'
-                                  }`}
-                                >
-                                  {contractEnded ? '—' : `→ ${availNet} PT`}
-                                </div>
-                              </td>
-                            );
-                          })}
-                          <td className="py-2 px-3 text-right tabular-nums border-l border-slate-100">
-                            {personSum > 0 ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[11px] font-bold">
-                                <Palmtree className="w-3 h-3" />
-                                {personSum} PT
-                              </span>
-                            ) : (
-                              <span className="text-slate-300 text-[11px]">
-                                0 PT
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-                {draftPeople.length > 0 && (
-                  <tfoot>
-                    <tr className="bg-slate-50 border-t border-slate-200 text-[11px] font-bold text-slate-700 tabular-nums">
-                      <td className="py-2 px-3 sticky left-0 bg-slate-50 z-10 border-r border-slate-200">
-                        Summe Urlaubs-PT / Monat
-                      </td>
-                      {months.map((m) => {
-                        const monthTotal = round1(
-                          draftPeople.reduce(
-                            (s, p) => s + (p.vacations?.[m.key] ?? 0),
-                            0
-                          )
-                        );
-                        return (
-                          <td
-                            key={m.key}
-                            className={`py-2 px-1 text-center ${
-                              monthTotal > 0 ? 'text-sky-800' : 'text-slate-400'
-                            }`}
-                          >
-                            {monthTotal > 0 ? `${monthTotal} PT` : '—'}
-                          </td>
-                        );
-                      })}
-                      <td className="py-2 px-3 text-right text-sky-900 border-l border-slate-200">
-                        {totalDraftVacationPt} PT
-                      </td>
-                    </tr>
-                  </tfoot>
-                )}
-              </table>
-            </div>
-          </>
+          <VacationsTab
+            draftPeople={draftPeople}
+            months={months}
+            vacPersonId={vacPersonId}
+            vacRangeStart={vacRangeStart}
+            vacRangeEnd={vacRangeEnd}
+            vacRangeEntries={vacRangeEntries}
+            vacRangeTotalPt={vacRangeTotalPt}
+            monthLabelByKey={monthLabelByKey}
+            totalDraftVacationPt={totalDraftVacationPt}
+            onChangeVacPersonId={setVacPersonId}
+            onChangeVacRangeStart={setVacRangeStart}
+            onChangeVacRangeEnd={setVacRangeEnd}
+            onApplyVacRange={handleApplyVacRange}
+            onSetPersonMonthVacation={handleSetPersonMonthVacation}
+          />
         ) : activeTab === 'people' ? (
-          <>
-            <div className="overflow-x-auto border border-slate-200 rounded-xl">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                    <th className="py-2.5 px-3 min-w-[160px]">Name</th>
-                    <th className="py-2.5 px-2 min-w-[165px]">
-                      Typ / Dienstleister
-                    </th>
-                    <th className="py-2.5 px-3 min-w-[155px]">Team</th>
-                    <th className="py-2.5 px-3 min-w-[180px]">
-                      Spezialthemen / Skills
-                    </th>
-                    <th className="py-2.5 px-2 w-24">Brutto PT</th>
-                    <th className="py-2.5 px-2 w-24">Run %</th>
-                    <th className="py-2.5 px-2 w-24">Project %</th>
-                    <th className="py-2.5 px-3 w-28 text-right">
-                      Project / Mon.
-                    </th>
-                    <th className="py-2.5 px-2 w-10"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {draftPeople.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={9}
-                        className="py-8 text-center text-slate-500 text-xs"
-                      >
-                        Noch keine Einzelpersonen angelegt. Fügen Sie unten eine Person hinzu (z.B. 20 Brutto-PT für Vollzeit).
-                      </td>
-                    </tr>
-                  ) : (
-                    draftPeople.map((person) => {
-                      const net = getPersonNetCapacity(person);
-                      const effectiveRunPct = Math.min(
-                        100,
-                        Math.max(0, person.runPct)
-                      );
-                      const projectPct = Math.max(0, 100 - effectiveRunPct);
-                      const isAssigned = assignedPersonSet.has(person.id);
-
-                      return (
-                        <tr key={person.id} className="hover:bg-slate-50/60">
-                          <td className="py-2.5 px-3">
-                            <input
-                              type="text"
-                              value={person.name}
-                              onChange={(e) =>
-                                updatePerson(person.id, {
-                                  name: e.target.value
-                                })
-                              }
-                              className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-900"
-                            />
-                          </td>
-                          <td className="py-2.5 px-2 align-top">
-                            {(() => {
-                              const isExt =
-                                getPersonResourceType(person) === 'external';
-                              return (
-                                <div className="space-y-1.5">
-                                  <select
-                                    value={isExt ? 'external' : 'internal'}
-                                    onChange={(e) => {
-                                      const nextType = e.target
-                                        .value as ResourceType;
-                                      updatePerson(person.id, {
-                                        resourceType: nextType,
-                                        ...(nextType === 'internal'
-                                          ? { vendor: '', contractEndDate: null }
-                                          : {})
-                                      });
-                                    }}
-                                    className={`w-full px-2 py-1 rounded-lg border text-[11px] font-semibold ${
-                                      isExt
-                                        ? 'border-amber-300 bg-amber-50 text-amber-900'
-                                        : 'border-slate-300 bg-white text-slate-700'
-                                    }`}
-                                  >
-                                    <option value="internal">Intern</option>
-                                    <option value="external">Extern</option>
-                                  </select>
-                                  {isExt && (
-                                    <div className="space-y-1">
-                                      <input
-                                        type="text"
-                                        value={person.vendor || ''}
-                                        onChange={(e) =>
-                                          updatePerson(person.id, {
-                                            vendor: e.target.value
-                                          })
-                                        }
-                                        placeholder="Dienstleister (opt.)"
-                                        className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-[11px] text-slate-800"
-                                      />
-                                      <input
-                                        type="date"
-                                        value={person.contractEndDate || ''}
-                                        onChange={(e) =>
-                                          updatePerson(person.id, {
-                                            contractEndDate:
-                                              e.target.value || null
-                                          })
-                                        }
-                                        title="Vertragsende (optional)"
-                                        className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-[11px] text-slate-800"
-                                      />
-                                    </div>
-                                  )}
-                                </div>
-                              );
-                            })()}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <div className="space-y-1">
-                              <select
-                                value={person.teamName}
-                                onChange={(e) =>
-                                  updatePerson(person.id, {
-                                    teamName: e.target.value
-                                  })
-                                }
-                                className="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
-                              >
-                                {availableTeamNames.map((tName) => (
-                                  <option key={tName} value={tName}>
-                                    {tName}
-                                  </option>
-                                ))}
-                              </select>
-                              <select
-                                value={person.departmentId || ''}
-                                onChange={(e) =>
-                                  updatePerson(person.id, {
-                                    departmentId: e.target.value || null
-                                  })
-                                }
-                                className="w-full px-2 py-1 rounded border border-slate-200 bg-slate-50 text-[10px] text-slate-600"
-                                title="Optionale direkte Abteilungszuordnung (überschreibt die Abteilung des Teams)"
-                              >
-                                <option value="">
-                                  Abt.: wie Team (
-                                  {draftDepartments.find(
-                                    (d) =>
-                                      d.id ===
-                                      draftTeams.find(
-                                        (t) => t.teamName === person.teamName
-                                      )?.departmentId
-                                  )?.name || 'keine'}
-                                  )
-                                </option>
-                                {draftDepartments.map((d) => (
-                                  <option key={d.id} value={d.id}>
-                                    Abt.-Override: {d.name}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <input
-                              type="text"
-                              value={
-                                skillsTextMap[person.id] ??
-                                person.skills.join(', ')
-                              }
-                              onChange={(e) =>
-                                handleSkillsChange(person.id, e.target.value)
-                              }
-                              placeholder="z.B. Thema X, NIS2"
-                              className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs text-slate-700"
-                            />
-                          </td>
-                          <td className="py-2.5 px-2">
-                            <input
-                              type="number"
-                              min={0}
-                              max={40}
-                              step={1}
-                              value={person.grossCapacityPerMonth}
-                              onChange={(e) =>
-                                updatePerson(person.id, {
-                                  grossCapacityPerMonth: Math.max(
-                                    0,
-                                    Number(e.target.value) || 0
-                                  )
-                                })
-                              }
-                              className="w-20 px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-900 tabular-nums"
-                            />
-                          </td>
-                          <td className="py-2.5 px-2">
-                            <input
-                              type="number"
-                              min={0}
-                              max={100}
-                              step={5}
-                              value={effectiveRunPct}
-                              onChange={(e) => {
-                                const runPct = Math.min(
-                                  100,
-                                  Math.max(0, Number(e.target.value) || 0)
-                                );
-                                updatePerson(person.id, {
-                                  runPct
-                                });
-                              }}
-                              className="w-18 px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-900 tabular-nums"
-                              title="Run-Anteil in % (ergänzt sich mit Project % auf 100 %)"
-                            />
-                          </td>
-                          <td className="py-2.5 px-2">
-                            <input
-                              type="number"
-                              min={0}
-                              max={100}
-                              step={5}
-                              value={projectPct}
-                              onChange={(e) => {
-                                const nextProjectPct = Math.min(
-                                  100,
-                                  Math.max(0, Number(e.target.value) || 0)
-                                );
-                                updatePerson(person.id, {
-                                  runPct: Math.max(0, 100 - nextProjectPct)
-                                });
-                              }}
-                              className="w-18 px-2 py-1.5 rounded-lg border border-blue-300 bg-blue-50/40 text-xs font-semibold text-blue-900 tabular-nums"
-                              title="Project-Anteil in % (ergänzt sich mit Run % auf 100 %)"
-                            />
-                          </td>
-                          <td className="py-2.5 px-3 text-right tabular-nums">
-                            <div className="flex flex-col items-end gap-1">
-                              <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 font-bold text-xs">
-                                {net} PT
-                              </span>
-                              {(() => {
-                                const pVacSum = round1(
-                                  months.reduce(
-                                    (s, m) =>
-                                      s + (person.vacations?.[m.key] ?? 0),
-                                    0
-                                  )
-                                );
-                                return (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setVacPersonId(person.id);
-                                      setActiveTab('vacations');
-                                    }}
-                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold transition-colors ${
-                                      pVacSum > 0
-                                        ? 'bg-sky-100 text-sky-800 hover:bg-sky-200'
-                                        : 'bg-slate-100 text-slate-500 hover:bg-sky-50 hover:text-sky-700'
-                                    }`}
-                                    title="Urlaube / Abwesenheiten im Tab „Urlaube“ pflegen"
-                                  >
-                                    <Palmtree className="w-2.5 h-2.5" />
-                                    {pVacSum > 0 ? `${pVacSum} PT` : 'Urlaub'}
-                                  </button>
-                                );
-                              })()}
-                            </div>
-                          </td>
-                          <td className="py-2.5 px-2 text-right">
-                            <button
-                              type="button"
-                              disabled={isAssigned}
-                              onClick={() => handleDeletePerson(person.id)}
-                              className={`p-1.5 rounded-lg ${
-                                isAssigned
-                                  ? 'text-slate-300 cursor-not-allowed'
-                                  : 'text-slate-400 hover:text-red-600 hover:bg-red-50'
-                              }`}
-                              title={
-                                isAssigned
-                                  ? 'Person ist noch Projekten zugewiesen'
-                                  : 'Person entfernen'
-                              }
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Add Person Form */}
-            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 flex flex-wrap items-end gap-2.5 text-xs">
-              <div className="flex-1 min-w-[150px]">
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Neue Person (Name)
-                </label>
-                <input
-                  type="text"
-                  value={newPersonName}
-                  onChange={(e) => setNewPersonName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleAddPerson();
-                  }}
-                  placeholder="z.B. Max Mustermann"
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-blue-500"
-                />
-              </div>
-              <div className="w-28">
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Typ
-                </label>
-                <select
-                  value={newPersonType}
-                  onChange={(e) =>
-                    setNewPersonType(e.target.value as ResourceType)
-                  }
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800"
-                >
-                  <option value="internal">Intern</option>
-                  <option value="external">Extern</option>
-                </select>
-              </div>
-              {newPersonType === 'external' && (
-                <>
-                  <div className="min-w-[140px]">
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                      Dienstleister (opt.)
-                    </label>
-                    <input
-                      type="text"
-                      value={newPersonVendor}
-                      onChange={(e) => setNewPersonVendor(e.target.value)}
-                      placeholder="z.B. SecConsult GmbH"
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
-                    />
-                  </div>
-                  <div className="w-36">
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                      Vertragsende (opt.)
-                    </label>
-                    <input
-                      type="date"
-                      value={newPersonContractEnd}
-                      onChange={(e) => setNewPersonContractEnd(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
-                    />
-                  </div>
-                </>
-              )}
-              <div className="min-w-[160px]">
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Team
-                </label>
-                <select
-                  value={newPersonTeam}
-                  onChange={(e) => setNewPersonTeam(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
-                >
-                  {availableTeamNames.map((tName) => (
-                    <option key={tName} value={tName}>
-                      {tName}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex-1 min-w-[180px]">
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Spezialthemen (kommagetrennt)
-                </label>
-                <input
-                  type="text"
-                  value={newPersonSkills}
-                  onChange={(e) => setNewPersonSkills(e.target.value)}
-                  placeholder="z.B. Thema X, SAP, IAM"
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-blue-500"
-                />
-              </div>
-              <div className="w-24">
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Brutto (PT)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={40}
-                  step={1}
-                  value={newPersonGross}
-                  onChange={(e) =>
-                    setNewPersonGross(Math.max(0, Number(e.target.value) || 0))
-                  }
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold tabular-nums"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={handleAddPerson}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                Person ergänzen
-              </button>
-            </div>
-          </>
+          <PeopleTab
+            draftPeople={draftPeople}
+            draftDepartments={draftDepartments}
+            draftTeams={draftTeams}
+            availableTeamNames={availableTeamNames}
+            months={months}
+            skillsTextMap={skillsTextMap}
+            assignedPersonSet={assignedPersonSet}
+            newPersonName={newPersonName}
+            newPersonType={newPersonType}
+            newPersonVendor={newPersonVendor}
+            newPersonContractEnd={newPersonContractEnd}
+            newPersonTeam={newPersonTeam}
+            newPersonSkills={newPersonSkills}
+            newPersonGross={newPersonGross}
+            onChangeNewPersonName={setNewPersonName}
+            onChangeNewPersonType={setNewPersonType}
+            onChangeNewPersonVendor={setNewPersonVendor}
+            onChangeNewPersonContractEnd={setNewPersonContractEnd}
+            onChangeNewPersonTeam={setNewPersonTeam}
+            onChangeNewPersonSkills={setNewPersonSkills}
+            onChangeNewPersonGross={setNewPersonGross}
+            onUpdatePerson={updatePerson}
+            onSkillsChange={handleSkillsChange}
+            onDeletePerson={handleDeletePerson}
+            onAddPerson={handleAddPerson}
+            onOpenPersonVacations={(personId) => {
+              setVacPersonId(personId);
+              setActiveTab('vacations');
+            }}
+          />
         ) : (
-          <>
-            <div className="overflow-x-auto border border-slate-200 rounded-xl">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                    <th className="py-2.5 px-4 min-w-[210px]">
-                      Team / Engpass-Rolle
-                    </th>
-                    <th className="py-2.5 px-3 min-w-[165px]">Abteilung</th>
-                    <th className="py-2.5 px-3 w-32">Brutto (PT/Mon.)</th>
-                    <th className="py-2.5 px-3 w-28">Run %</th>
-                    <th className="py-2.5 px-3 w-28">Project %</th>
-                    <th className="py-2.5 px-4 w-36 text-right">
-                      Project (PT/Mon.)
-                    </th>
-                    <th className="py-2.5 px-3 w-12"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {draftTeams.map((team) => {
-                    const members = draftPeople.filter(
-                      (p) => p.teamName === team.teamName
-                    );
-                    const hasMembers = members.length > 0;
-                    const projectCount = team.originalTeamName
-                      ? projectCountByTeam[team.originalTeamName] || 0
-                      : 0;
-                    const derivedGross = round1(
-                      members.reduce((s, p) => s + p.grossCapacityPerMonth, 0)
-                    );
-                    const derivedNet = round1(
-                      members.reduce((s, p) => s + getPersonNetCapacity(p), 0)
-                    );
-                    const net = hasMembers ? derivedNet : getNetCapacity(team);
-                    const displayGross = hasMembers
-                      ? derivedGross
-                      : team.grossCapacityPerMonth;
-                    const totalDedPct = hasMembers
-                      ? displayGross > 0
-                        ? Math.min(100, Math.max(0, Math.round((1 - net / displayGross) * 100)))
-                        : 0
-                      : Math.min(100, Math.max(0, team.runPct));
-                    const projectPct = Math.max(0, 100 - totalDedPct);
-                    const isLocked = hasMembers || projectCount > 0;
-
-                    const deleteTitle =
-                      hasMembers && projectCount > 0
-                        ? 'Team hat noch zugeordnete Personen und Projekte'
-                        : hasMembers
-                        ? 'Team hat noch zugeordnete Personen (erst im Tab „Personen“ umhängen oder entfernen)'
-                        : projectCount > 0
-                        ? 'Team wird noch von Projekten verwendet (Projekte erst umhängen oder Team umbenennen)'
-                        : 'Team entfernen';
-
-                    return (
-                      <tr
-                        key={team.keyId}
-                        className="hover:bg-slate-50/60"
-                      >
-                        <td className="py-3 px-4">
-                          <input
-                            type="text"
-                            value={team.teamName}
-                            onChange={(e) =>
-                              handleRenameTeam(
-                                team.keyId,
-                                team.teamName,
-                                e.target.value
-                              )
-                            }
-                            className="w-full max-w-[260px] px-2.5 py-1 rounded-lg border border-slate-300 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-500"
-                            title="Team-Namen bearbeiten (aktualisiert zugeordnete Projekte & Personen beim Speichern)"
-                          />
-                          <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
-                            {projectCount > 0 && (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-medium">
-                                {projectCount}{' '}
-                                {projectCount === 1 ? 'Projekt' : 'Projekte'}
-                              </span>
-                            )}
-                            {hasMembers && (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-semibold">
-                                Aus {members.length}{' '}
-                                {members.length === 1 ? 'Person' : 'Personen'}{' '}
-                                berechnet
-                              </span>
-                            )}
-                          </div>
-                          <div className="mt-1.5 h-1.5 w-44 rounded-full bg-slate-100 overflow-hidden flex">
-                            <div
-                              className="bg-blue-600"
-                              style={{
-                                width: `${projectPct}%`
-                              }}
-                              title={`Project: ${projectPct} %`}
-                            />
-                            <div
-                              className="bg-slate-400"
-                              style={{ width: `${totalDedPct}%` }}
-                              title={`Run: ${totalDedPct} %`}
-                            />
-                          </div>
-                        </td>
-                        <td className="py-3 px-3">
-                          <select
-                            value={team.departmentId || ''}
-                            onChange={(e) =>
-                              updateTeam(team.keyId, {
-                                departmentId: e.target.value || null
-                              })
-                            }
-                            className="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
-                          >
-                            <option value="">— Ohne Abteilung —</option>
-                            {draftDepartments.map((d) => (
-                              <option key={d.id} value={d.id}>
-                                {d.name}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="py-3 px-3">
-                          <input
-                            type="number"
-                            min={0}
-                            max={2000}
-                            step={5}
-                            disabled={hasMembers}
-                            value={displayGross}
-                            onChange={(e) =>
-                              updateTeam(team.keyId, {
-                                grossCapacityPerMonth: Math.max(
-                                  0,
-                                  Number(e.target.value) || 0
-                                )
-                              })
-                            }
-                            title={
-                              hasMembers
-                                ? 'Wird automatisch aus den zugeordneten Personen summiert'
-                                : undefined
-                            }
-                            className={`w-24 px-2.5 py-1.5 rounded-lg border text-xs font-semibold tabular-nums ${
-                              hasMembers
-                                ? 'border-slate-200 bg-slate-100 text-slate-500 cursor-not-allowed'
-                                : 'border-slate-300 text-slate-900'
-                            }`}
-                          />
-                        </td>
-                        <td className="py-3 px-3">
-                          {hasMembers ? (
-                            <span className="text-xs font-semibold text-slate-600 tabular-nums">
-                              {totalDedPct}%{' '}
-                              <span className="text-[10px] font-normal text-slate-400">
-                                (je Pers.)
-                              </span>
-                            </span>
-                          ) : (
-                            <input
-                              type="number"
-                              min={0}
-                              max={100}
-                              step={5}
-                              value={totalDedPct}
-                              onChange={(e) => {
-                                const runPct = Math.min(
-                                  100,
-                                  Math.max(0, Number(e.target.value) || 0)
-                                );
-                                updateTeam(team.keyId, {
-                                  runPct
-                                });
-                              }}
-                              className="w-20 px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-900 tabular-nums"
-                              title="Run-Anteil in % (ergänzt sich mit Project % auf 100 %)"
-                            />
-                          )}
-                        </td>
-                        <td className="py-3 px-3">
-                          {hasMembers ? (
-                            <span className="text-xs font-semibold text-blue-700 tabular-nums">
-                              {projectPct}%{' '}
-                              <span className="text-[10px] font-normal text-slate-400">
-                                (je Pers.)
-                              </span>
-                            </span>
-                          ) : (
-                            <input
-                              type="number"
-                              min={0}
-                              max={100}
-                              step={5}
-                              value={projectPct}
-                              onChange={(e) => {
-                                const nextProjectPct = Math.min(
-                                  100,
-                                  Math.max(0, Number(e.target.value) || 0)
-                                );
-                                updateTeam(team.keyId, {
-                                  runPct: Math.max(0, 100 - nextProjectPct)
-                                });
-                              }}
-                              className="w-20 px-2.5 py-1.5 rounded-lg border border-blue-300 bg-blue-50/40 text-xs font-semibold text-blue-900 tabular-nums"
-                              title="Project-Anteil in % (ergänzt sich mit Run % auf 100 %)"
-                            />
-                          )}
-                        </td>
-                        <td className="py-3 px-4 text-right tabular-nums">
-                          <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 font-bold text-xs">
-                            {net} PT
-                          </span>
-                        </td>
-                        <td className="py-3 px-3 text-right">
-                          <button
-                            type="button"
-                            disabled={isLocked}
-                            onClick={() => handleDeleteTeam(team.keyId)}
-                            className={`p-1.5 rounded-lg ${
-                              isLocked
-                                ? 'text-slate-300 cursor-not-allowed'
-                                : 'text-slate-400 hover:text-red-600 hover:bg-red-50'
-                            }`}
-                            title={deleteTitle}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Add Custom Team */}
-            <div className="flex flex-wrap items-center gap-2 pt-2">
-              <input
-                type="text"
-                value={newTeamName}
-                onChange={(e) => setNewTeamName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleAddTeam();
-                }}
-                placeholder="Neues Team oder Engpass-Rolle hinzufügen (z.B. Mobile Apps)..."
-                className="flex-1 min-w-[220px] px-3 py-2 rounded-lg border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
-              />
-              <select
-                value={newTeamDepartmentId}
-                onChange={(e) => setNewTeamDepartmentId(e.target.value)}
-                className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
-              >
-                <option value="">Ohne Abteilung</option>
-                {draftDepartments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={handleAddTeam}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Team ergänzen
-              </button>
-            </div>
-          </>
+          <TeamsTab
+            draftTeams={draftTeams}
+            draftDepartments={draftDepartments}
+            draftPeople={draftPeople}
+            projectCountByTeam={projectCountByTeam}
+            newTeamName={newTeamName}
+            newTeamDepartmentId={newTeamDepartmentId}
+            onChangeNewTeamName={setNewTeamName}
+            onChangeNewTeamDepartmentId={setNewTeamDepartmentId}
+            onUpdateTeam={updateTeam}
+            onRenameTeam={handleRenameTeam}
+            onDeleteTeam={handleDeleteTeam}
+            onAddTeam={handleAddTeam}
+          />
         )}
       </div>
 

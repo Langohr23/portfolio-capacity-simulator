@@ -3,18 +3,13 @@
 
 ## Priorität Hoch
 
-### Phase 2: Modularisierung & Globales Undo/Redo
-
-- [ ] **Modularisierung `App.tsx` & `CapacityConfigView.tsx`:** State-/Filter-Logik in Custom Hooks (`src/hooks/usePortfolioFilters.ts`, `src/hooks/useScenarioHistory.ts`) und `CapacityConfigView` in Tab-Komponenten (`src/components/capacity-config/`) auslagern; optional `capacityEngine.ts` in Teilmodule mit Re-Export aufteilen
-- [ ] **Globales Undo / Redo (`Strg+Z` / `Strg+Y`):** Szenario-Verlaufsstack (ca. 30 Schritte, deaktiviert in Formularfeldern) inkl. dezenter `Rückgängig`-/ `Wiederholen`-Buttons in `TopControlBar.tsx` mit Tooltip der letzten Aktion
-
-## Ideen / Mittelfristig
-
 ### Phase 3: PMO- & CAB-Alltags-Workflows
 
 - [ ] **Jira-CSV Delta-Re-Import (`src/utils/csvMerger.ts`, `CsvImportModal.tsx`):** Update-/Merge-Modus per Ticket-Key (`Neu`, `Geändert in Jira`, `Unverändert`, `Nicht mehr im Export`) mit Diff-Vorschau unter Erhalt von CAB-Feldern, Personenzuweisungen und What-If-Szenarien
 - [ ] **Ad-hoc „What-If“-Projekte anlegen & duplizieren (`CreateProjectModal.tsx`):** Optionale Flags `isWhatIf` bzw. `addedProjects` pro Szenario-Variante, Einstieg in Projekttabelle & Backlog sowie „Duplizieren“/„Löschen“ im `⋯`-Menü (inkl. Badge in Tabelle, Gantt, Änderungsliste & CSV-Export)
 - [ ] **Team-Heatmap & klickbarer Engpass-Drill-Down (`TeamWorkloadOverview.tsx`, `MonthBottleneckModal.tsx`):** Eigener Analyse-Tab *Teams* sowie Klick auf Monatszellen (Abteilungen, Teams, Personen, Chart) mit Projektliste nach PT-Anteil und Direktaktionen (`-1M`, `+1M`, `Pausieren`, `Details`)
+
+## Ideen / Mittelfristig
 
 ### Phase 4: Präzisere Planungs- & Kapazitätsmodelle (`v7`)
 
@@ -34,6 +29,8 @@
 
 ## Erledigt
 
+- [x] **Modularisierung `App.tsx` & `CapacityConfigView.tsx`:** Gekoppelte Filter-Logik in `src/hooks/usePortfolioFilters.ts`, Szenario-Verlaufsstack in `src/hooks/useScenarioHistory.ts` und alle 5 Stammdaten-Tabs (`LayersTab`, `DepartmentsTab`, `VacationsTab`, `PeopleTab`, `TeamsTab`) nach `src/components/capacity-config/` ausgelagert
+- [x] **Globales Undo / Redo (`Strg+Z` / `Strg+Y`):** Atomarer Szenario-Verlaufsstack (max. 30 Schritte, deaktiviert in Eingabefeldern & Modalen) inkl. `Rückgängig`-/`Wiederholen`-Buttons mit Aktions-Tooltip in `TopControlBar.tsx`, einheitlichen `commitProjectChange`-Aktionen und Hook-Unit-Tests
 - [x] **Abwärtskompatibilität bereinigt (`storage.ts`, `scenarioIO.ts`, `capacityIO.ts`, `scenarioHelpers.ts`, `portfolio.ts`, `App.tsx`):** Legacy-Fallbacks (`v4`/`v5`-Migration, `projectPct`-Import-Fallback, top-level `appliedChangeIds` und Pre-Multi-Szenario-Synthese) entfernt
 - [x] **Versionsnummer korrigiert (`src/utils/scenarioIO.ts`):** Rückgabe in `parseScenarioJson` von `version: 5` auf `version: 6` angeglichen
 - [x] **Urlaube in der Abteilungs-Heatmap (`capacityEngine.ts`, `DepartmentWorkloadOverview.tsx`):** `baseNetCapacity`, `vacationPt` und `totalVacationPtInHorizon` werden berechnet und in Tooltip sowie Monatszellen/Unterzeile angezeigt
