@@ -114,6 +114,11 @@ const TARGET_FIELDS: Array<{
     hint: 'Verantwortliche Person (ohne Doppelzählung PT)'
   },
   {
+    key: 'requiredSkills',
+    label: 'Skills (optional)',
+    hint: 'Kommagetrennte Kompetenzen für Matching'
+  },
+  {
     key: 'startDate',
     label: 'StartDate',
     hint: 'DD.MM.YYYY oder YYYY-MM-DD'
@@ -218,6 +223,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     team: null,
     assignee: null,
     projectLead: null,
+    requiredSkills: null,
     startDate: null,
     endDate: null,
     hardDeadline: null,

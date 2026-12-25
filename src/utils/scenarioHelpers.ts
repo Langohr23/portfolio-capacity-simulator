@@ -110,6 +110,21 @@ export function extractScenarioPatch(
     patch.isOverrideDecision = Boolean(project.isOverrideDecision);
     hasDiff = true;
   }
+  if ((project.effortProfile ?? 'linear') !== (base.effortProfile ?? 'linear')) {
+    patch.effortProfile = project.effortProfile ?? 'linear';
+    hasDiff = true;
+  }
+  const normSkills = (list?: string[]) =>
+    Array.from(
+      new Set((list || []).map((s) => s.trim()).filter(Boolean))
+    ).sort();
+  if (
+    JSON.stringify(normSkills(project.requiredSkills)) !==
+    JSON.stringify(normSkills(base.requiredSkills))
+  ) {
+    patch.requiredSkills = normSkills(project.requiredSkills);
+    hasDiff = true;
+  }
 
   return hasDiff ? patch : null;
 }
@@ -166,7 +181,15 @@ export function applyScenarioPatch(
     isOverrideDecision:
       patch.isOverrideDecision !== undefined
         ? patch.isOverrideDecision
-        : base.isOverrideDecision
+        : base.isOverrideDecision,
+    effortProfile:
+      patch.effortProfile !== undefined
+        ? patch.effortProfile
+        : base.effortProfile,
+    requiredSkills:
+      patch.requiredSkills !== undefined
+        ? [...patch.requiredSkills]
+        : base.requiredSkills
   };
 }
 

@@ -8,9 +8,12 @@ import {
   TeamCapacity
 } from '../../types/portfolio';
 import {
+  aggregateMonthlyLoadsByQuarter,
   calculateDepartmentLoadSummaries,
+  calculateExternalBudgetSummary,
   calculateMonthProjectBreakdown,
   calculateMonthlySeries,
+  calculateSkillGapSummaries,
   calculateTeamLoadSummaries,
   computeKpis,
   detectDependencyConflicts,
@@ -20,7 +23,12 @@ import {
   isProjectModified,
   normalizeVacationsMap
 } from '../capacityEngine';
-import { makeMonthBucket } from '../dateUtils';
+import {
+  computeProjectMonthlyShares,
+  getDefaultGermanHolidays,
+  groupMonthsByQuarter,
+  makeMonthBucket
+} from '../dateUtils';
 
 function makeProject(overrides: Partial<Project> = {}): Project {
   return {
@@ -396,5 +404,162 @@ describe('capacityEngine', () => {
       isActive: false
     });
     expect(getProjectDatesForMode(whatIf, 'simulated').isActive).toBe(true);
+  });
+
+  it('distributes effort using workdays + holidays and non-linear effort profiles summing to totalEffort', () => {
+    const holidays = new Set(getDefaultGermanHolidays([2027]));
+    const lin = computeProjectMonthlyShares({
+      startDate: '2027-01-01',
+      endDate: '2027-03-31',
+      totalEffort: 60,
+      months,
+      basis: 'workdays',
+      holidays,
+      profile: 'linear'
+    });
+    const front = computeProjectMonthlyShares({
+      startDate: '2027-01-01',
+      endDate: '2027-03-31',
+      totalEffort: 60,
+      months,
+      basis: 'workdays',
+      holidays,
+      profile: 'frontloaded'
+    });
+    const back = computeProjectMonthlyShares({
+      startDate: '2027-01-01',
+      endDate: '2027-03-31',
+      totalEffort: 60,
+      months,
+      basis: 'workdays',
+      holidays,
+      profile: 'backloaded'
+    });
+    const bell = computeProjectMonthlyShares({
+      startDate: '2027-01-01',
+      endDate: '2027-03-31',
+      totalEffort: 60,
+      months,
+      basis: 'calendar_days',
+      profile: 'bell'
+    });
+
+    const sum = (arr: number[]) => arr.reduce((a, b) => a + b, 0);
+    expect(sum(lin)).toBeCloseTo(60, 5);
+    expect(sum(front)).toBeCloseTo(60, 5);
+    expect(sum(back)).toBeCloseTo(60, 5);
+    expect(sum(bell)).toBeCloseTo(60, 5);
+    expect(front[0]).toBeGreaterThan(front[2]);
+    expect(back[2]).toBeGreaterThan(back[0]);
+    expect(bell[1]).toBeGreaterThan(bell[0]);
+    expect(bell[1]).toBeGreaterThan(bell[2]);
+  });
+
+  it('respects person startDate and monthly capacityOverrides', () => {
+    const onboarding: PersonCapacity = {
+      id: 'new-hire',
+      name: 'Chris',
+      teamName: 'Team A',
+      skills: ['Cloud'],
+      grossCapacityPerMonth: 20,
+      runPct: 50, // 10 PT base net
+      startDate: '2027-02-15',
+      capacityOverrides: {
+        '2027-03': { gross: 16, runPct: 25 } // 12 PT net
+      }
+    };
+    expect(getPersonNetCapacityForMonth(onboarding, jan)).toBe(0);
+    // Feb 2027 has 28 days, active Feb 15..28 = 14 days -> 5.0 PT
+    expect(getPersonNetCapacityForMonth(onboarding, feb)).toBe(5);
+    expect(getPersonNetCapacityForMonth(onboarding, mar)).toBe(12);
+  });
+
+  it('groups months by quarter and aggregates monthly loads', () => {
+    const quarters = groupMonthsByQuarter(months);
+    expect(quarters).toHaveLength(1);
+    expect(quarters[0].label).toBe('Q1 27');
+    expect(quarters[0].monthKeys).toEqual(['2027-01', '2027-02', '2027-03']);
+
+    const agg = aggregateMonthlyLoadsByQuarter(
+      [
+        {
+          monthKey: '2027-01',
+          demand: 10,
+          baseNetCapacity: 10,
+          vacationPt: 2,
+          netCapacity: 8
+        },
+        {
+          monthKey: '2027-02',
+          demand: 5,
+          baseNetCapacity: 10,
+          vacationPt: 0,
+          netCapacity: 10
+        },
+        {
+          monthKey: '2027-03',
+          demand: 6,
+          baseNetCapacity: 10,
+          vacationPt: 0,
+          netCapacity: 10
+        }
+      ],
+      months
+    );
+    expect(agg).toHaveLength(1);
+    expect(agg[0].demand).toBe(21);
+    expect(agg[0].vacationPt).toBe(2);
+    expect(agg[0].netCapacity).toBe(28);
+    expect(agg[0].utilizationPct).toBe(75);
+    expect(agg[0].isOverloaded).toBe(false);
+  });
+
+  it('detects missing skills, SPOF risks, and computes external budget', () => {
+    const people: PersonCapacity[] = [
+      {
+        id: 'ext-1',
+        name: 'Ext Expert',
+        teamName: 'Team A',
+        skills: ['SAP'],
+        grossCapacityPerMonth: 20,
+        runPct: 0,
+        resourceType: 'external',
+        dayRate: 1000
+      }
+    ];
+    const projects = [
+      makeProject({
+        id: 's1',
+        key: 'SK-1',
+        startDate: '2027-01-01',
+        endDate: '2027-01-31',
+        effortDays: 10,
+        assignments: [{ personId: 'ext-1', effortDays: 10 }],
+        requiredSkills: ['SAP', 'COBOL']
+      })
+    ];
+
+    const skillGaps = calculateSkillGapSummaries(
+      projects,
+      people,
+      months,
+      'ALL',
+      'simulated'
+    );
+    const cobol = skillGaps.find((s) => s.skill === 'COBOL');
+    const sap = skillGaps.find((s) => s.skill === 'SAP');
+    expect(cobol?.isMissingSkill).toBe(true);
+    expect(cobol?.headcount).toBe(0);
+    expect(sap?.isSinglePointOfFailure).toBe(true);
+    expect(sap?.headcount).toBe(1);
+
+    const budget = calculateExternalBudgetSummary({
+      projects,
+      people,
+      months,
+      mode: 'simulated'
+    });
+    expect(budget.hasExternalDayRates).toBe(true);
+    expect(budget.totalCostEur).toBe(10000);
   });
 });

@@ -465,6 +465,15 @@ const FIELD_ALIASES: Record<MappingFieldKey, string[]> = {
     'pl',
     'pm'
   ],
+  requiredSkills: [
+    'required skills',
+    'requiredskills',
+    'skills',
+    'kompetenzen',
+    'fähigkeiten',
+    'faehigkeiten',
+    'spezialthemen'
+  ],
   startDate: [
     'start date',
     'startdate',
@@ -618,6 +627,7 @@ export function autoMapColumns(headers: string[]): ColumnMapping {
     team: null,
     assignee: null,
     projectLead: null,
+    requiredSkills: null,
     startDate: null,
     endDate: null,
     hardDeadline: null,
@@ -981,6 +991,20 @@ export function buildProjectsFromCsv(
       ? parseFlexibleDate(row[mapping.hardDeadline])
       : null;
 
+    const rawReqSkills = mapping.requiredSkills
+      ? (row[mapping.requiredSkills] || '').trim()
+      : '';
+    const requiredSkills = rawReqSkills
+      ? Array.from(
+          new Set(
+            rawReqSkills
+              .split(/[,;/]+/)
+              .map((s) => s.trim())
+              .filter(Boolean)
+          )
+        )
+      : [];
+
     projects.push({
       id: `${key}-${index}-${Math.random().toString(36).slice(2, 6)}`,
       key,
@@ -1012,7 +1036,8 @@ export function buildProjectsFromCsv(
       deadlineLabel: '',
       exclusiveGroup: null,
       cabDecisionReason: '',
-      isOverrideDecision: false
+      isOverrideDecision: false,
+      ...(requiredSkills.length > 0 ? { requiredSkills } : {})
     });
   });
 

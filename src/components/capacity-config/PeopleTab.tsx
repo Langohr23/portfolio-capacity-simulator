@@ -74,8 +74,8 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
           <thead>
             <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               <th className="py-2.5 px-3 min-w-[160px]">Name</th>
-              <th className="py-2.5 px-2 min-w-[165px]">
-                Typ / Dienstleister
+              <th className="py-2.5 px-2 min-w-[175px]">
+                Typ / Zeitraum / Satz
               </th>
               <th className="py-2.5 px-3 min-w-[155px]">Team</th>
               <th className="py-2.5 px-3 min-w-[180px]">
@@ -140,7 +140,11 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
                             onUpdatePerson(person.id, {
                               resourceType: nextType,
                               ...(nextType === 'internal'
-                                ? { vendor: '', contractEndDate: null }
+                                ? {
+                                    vendor: '',
+                                    contractEndDate: null,
+                                    dayRate: undefined
+                                  }
                                 : {})
                             });
                           }}
@@ -153,6 +157,18 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
                           <option value="internal">Intern</option>
                           <option value="external">Extern</option>
                         </select>
+                        <input
+                          type="date"
+                          value={person.startDate || ''}
+                          onChange={(e) =>
+                            onUpdatePerson(person.id, {
+                              startDate: e.target.value || null
+                            })
+                          }
+                          title="Eintrittsdatum / verfügbar ab (optional)"
+                          aria-label={`Eintrittsdatum für ${person.name}`}
+                          className="w-full px-2 py-1 rounded border border-slate-200 bg-slate-50 text-[10px] text-slate-700"
+                        />
                         {isExt && (
                           <div className="space-y-1">
                             <input
@@ -177,6 +193,31 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
                               title="Vertragsende (optional)"
                               className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-[11px] text-slate-800"
                             />
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="number"
+                                min={0}
+                                max={10000}
+                                step={10}
+                                value={person.dayRate ?? ''}
+                                onChange={(e) => {
+                                  const raw = e.target.value.trim();
+                                  const num = Number(raw);
+                                  onUpdatePerson(person.id, {
+                                    dayRate:
+                                      raw && isFinite(num) && num >= 0
+                                        ? Math.round(num)
+                                        : undefined
+                                  });
+                                }}
+                                placeholder="Tagessatz"
+                                title="Optionaler Tagessatz in €/PT (nur lokal, nie im KI-Export)"
+                                className="w-full px-2 py-1 rounded border border-amber-200 bg-amber-50/40 text-[11px] text-slate-800 tabular-nums"
+                              />
+                              <span className="text-[10px] font-semibold text-amber-800 shrink-0">
+                                €/PT
+                              </span>
+                            </div>
                           </div>
                         )}
                       </div>

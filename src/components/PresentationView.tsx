@@ -37,6 +37,7 @@ import {
   resolveLayerConfig
 } from '../types/portfolio';
 import {
+  aggregateMonthlyLoadsByQuarter,
   getEffectiveTeams,
   getProjectDatesForMode,
   getProjectLayerForMode,
@@ -117,6 +118,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
   onOpenPlanningView
 }) => {
   const [grouping, setGrouping] = useState<GanttGrouping>('layer');
+  const [timeScale, setTimeScale] = useState<'months' | 'quarters'>('months');
   const [showPaused, setShowPaused] = useState(false);
   const [showOriginalGhosts, setShowOriginalGhosts] = useState(true);
   const [enableLiveSim, setEnableLiveSim] = useState(false);
@@ -400,6 +402,31 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
           <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
             <button
               type="button"
+              onClick={() => setTimeScale('months')}
+              className={`px-2 py-1 rounded-md font-semibold transition-all ${
+                timeScale === 'months'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Monate
+            </button>
+            <button
+              type="button"
+              onClick={() => setTimeScale('quarters')}
+              className={`px-2 py-1 rounded-md font-semibold transition-all ${
+                timeScale === 'quarters'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Quartale
+            </button>
+          </div>
+
+          <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
+            <button
+              type="button"
               onClick={() => setGrouping('layer')}
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-all ${
                 grouping === 'layer'
@@ -554,58 +581,124 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                 </span>
               </div>
 
-              <div className="flex-1 grid" style={{ gridTemplateColumns: `repeat(${months.length}, minmax(0, 1fr))` }}>
-                {chartSeries.map((pt) => {
-                  const barFillPct = Math.min(100, pt.utilizationPct);
-                  return (
-                    <div
-                      key={pt.monthKey}
-                      className={`px-1 py-2 border-r last:border-r-0 border-slate-200/80 text-center flex flex-col justify-between gap-1 ${
-                        pt.isOverloaded ? 'bg-red-50' : ''
-                      }`}
-                      title={`${pt.label}: ${pt.totalDemand} / ${pt.netCapacity} PT (${pt.utilizationPct}%)`}
-                    >
-                      <span
-                        className={`text-[11px] font-bold ${
-                          pt.isOverloaded ? 'text-red-700' : 'text-slate-700'
+              {timeScale === 'quarters' ? (
+                <div className="flex-1 flex">
+                  {aggregateMonthlyLoadsByQuarter(
+                    chartSeries.map((pt) => ({
+                      monthKey: pt.monthKey,
+                      demand: pt.totalDemand,
+                      vacationPt: pt.vacationPt,
+                      netCapacity: pt.netCapacity
+                    })),
+                    months
+                  ).map((q) => {
+                    const barFillPct = Math.min(100, q.utilizationPct);
+                    const widthPct =
+                      months.length > 0
+                        ? (q.monthKeys.length / months.length) * 100
+                        : 0;
+                    return (
+                      <div
+                        key={q.quarterKey}
+                        style={{ width: `${widthPct}%` }}
+                        className={`px-2 py-2 border-r last:border-r-0 border-slate-200/80 text-center flex flex-col justify-between gap-1 ${
+                          q.isOverloaded ? 'bg-red-50' : ''
                         }`}
+                        title={`${q.label}: ${q.demand} / ${q.netCapacity} PT (${q.utilizationPct}%)`}
                       >
-                        {pt.label}
-                      </span>
-
-                      <div className="h-1.5 w-full bg-slate-200/80 rounded-full overflow-hidden">
-                        <div
-                          className={`h-full rounded-full ${
-                            pt.isOverloaded
-                              ? 'bg-red-600'
-                              : pt.utilizationPct >= 85
-                              ? 'bg-amber-500'
-                              : 'bg-emerald-500'
-                          }`}
-                          style={{ width: `${barFillPct}%` }}
-                        />
-                      </div>
-
-                      <div className="tabular-nums leading-tight">
-                        <div
-                          className={`inline-block px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                            pt.isOverloaded
-                              ? 'bg-red-600 text-white'
-                              : 'text-slate-600'
+                        <span
+                          className={`text-[11px] font-bold ${
+                            q.isOverloaded ? 'text-red-700' : 'text-slate-700'
                           }`}
                         >
-                          {pt.utilizationPct >= 999
-                            ? '>999%'
-                            : `${pt.utilizationPct}%`}
+                          {q.label}
+                        </span>
+                        <div className="h-1.5 w-full bg-slate-200/80 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${
+                              q.isOverloaded
+                                ? 'bg-red-600'
+                                : q.utilizationPct >= 85
+                                ? 'bg-amber-500'
+                                : 'bg-emerald-500'
+                            }`}
+                            style={{ width: `${barFillPct}%` }}
+                          />
                         </div>
-                        <div className="text-[9px] text-slate-500 mt-0.5 truncate">
-                          {Math.round(pt.totalDemand)}/{Math.round(pt.netCapacity)} PT
+                        <div className="tabular-nums leading-tight">
+                          <div
+                            className={`inline-block px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                              q.isOverloaded
+                                ? 'bg-red-600 text-white'
+                                : 'text-slate-600'
+                            }`}
+                          >
+                            {q.utilizationPct >= 999
+                              ? '>999%'
+                              : `${q.utilizationPct}%`}
+                          </div>
+                          <div className="text-[9px] text-slate-500 mt-0.5 truncate">
+                            {Math.round(q.demand)}/{Math.round(q.netCapacity)} PT
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="flex-1 grid" style={{ gridTemplateColumns: `repeat(${months.length}, minmax(0, 1fr))` }}>
+                  {chartSeries.map((pt) => {
+                    const barFillPct = Math.min(100, pt.utilizationPct);
+                    return (
+                      <div
+                        key={pt.monthKey}
+                        className={`px-1 py-2 border-r last:border-r-0 border-slate-200/80 text-center flex flex-col justify-between gap-1 ${
+                          pt.isOverloaded ? 'bg-red-50' : ''
+                        }`}
+                        title={`${pt.label}: ${pt.totalDemand} / ${pt.netCapacity} PT (${pt.utilizationPct}%)`}
+                      >
+                        <span
+                          className={`text-[11px] font-bold ${
+                            pt.isOverloaded ? 'text-red-700' : 'text-slate-700'
+                          }`}
+                        >
+                          {pt.label}
+                        </span>
+
+                        <div className="h-1.5 w-full bg-slate-200/80 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${
+                              pt.isOverloaded
+                                ? 'bg-red-600'
+                                : pt.utilizationPct >= 85
+                                ? 'bg-amber-500'
+                                : 'bg-emerald-500'
+                            }`}
+                            style={{ width: `${barFillPct}%` }}
+                          />
+                        </div>
+
+                        <div className="tabular-nums leading-tight">
+                          <div
+                            className={`inline-block px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                              pt.isOverloaded
+                                ? 'bg-red-600 text-white'
+                                : 'text-slate-600'
+                            }`}
+                          >
+                            {pt.utilizationPct >= 999
+                              ? '>999%'
+                              : `${pt.utilizationPct}%`}
+                          </div>
+                          <div className="text-[9px] text-slate-500 mt-0.5 truncate">
+                            {Math.round(pt.totalDemand)}/{Math.round(pt.netCapacity)} PT
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Gantt Body */}

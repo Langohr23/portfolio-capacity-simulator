@@ -2,6 +2,8 @@ import {
   DEFAULT_DEPARTMENTS,
   DEFAULT_LAYERS,
   Department,
+  EffortDistributionBasis,
+  EffortProfile,
   LAYER_COLORS,
   LayerConfig,
   PersonCapacity,
@@ -18,7 +20,11 @@ import {
   TeamCapacity,
   isDefaultMandatoryLayerId
 } from '../types/portfolio';
-import { normalizeVacationsMap } from './capacityEngine';
+import {
+  normalizeCapacityOverridesMap,
+  normalizeHolidaysList,
+  normalizeVacationsMap
+} from './capacityEngine';
 import { triggerTextDownload } from './csvExporter';
 import { parseFlexibleDate } from './dateUtils';
 
@@ -41,6 +47,9 @@ export function exportScenarioJson(params: {
   datasetName: string;
   isDemo: boolean;
   horizonMonths: 12 | 15 | 18;
+  horizonStartMonth?: string | null;
+  distributionBasis?: EffortDistributionBasis;
+  holidays?: string[];
   projects: Project[];
   layers: LayerConfig[];
   departments: Department[];
@@ -59,11 +68,14 @@ export function exportScenarioJson(params: {
 }): string {
   const snapshot: ScenarioSnapshot = {
     format: SCENARIO_FORMAT,
-    version: 6,
+    version: 7,
     exportedAt: new Date().toISOString(),
     datasetName: params.datasetName,
     isDemo: params.isDemo,
     horizonMonths: params.horizonMonths,
+    horizonStartMonth: params.horizonStartMonth ?? null,
+    distributionBasis: params.distributionBasis ?? 'calendar_days',
+    holidays: params.holidays ?? [],
     selectedDepartmentId: params.selectedDepartmentId ?? 'ALL',
     selectedTeam: params.selectedTeam,
     selectedPersonId: params.selectedPersonId,
@@ -315,9 +327,19 @@ export function parseScenarioJson(
             ? 'external'
             : 'internal';
         const vendor = asOptionalNonEmptyString(rawPerson.vendor) ?? '';
+        const startDate =
+          typeof rawPerson.startDate === 'string'
+            ? parseFlexibleDate(rawPerson.startDate)
+            : null;
         const contractEndDate =
           typeof rawPerson.contractEndDate === 'string'
             ? parseFlexibleDate(rawPerson.contractEndDate)
+            : null;
+        const dayRate =
+          typeof rawPerson.dayRate === 'number' &&
+          isFinite(rawPerson.dayRate) &&
+          rawPerson.dayRate > 0
+            ? Math.round(rawPerson.dayRate * 100) / 100
             : null;
         const rawDeptId = asOptionalNonEmptyString(rawPerson.departmentId);
         const departmentId =
@@ -332,8 +354,13 @@ export function parseScenarioJson(
           runPct,
           resourceType,
           vendor,
+          startDate,
           contractEndDate,
-          vacations: normalizeVacationsMap(rawPerson.vacations)
+          dayRate,
+          vacations: normalizeVacationsMap(rawPerson.vacations),
+          capacityOverrides: normalizeCapacityOverridesMap(
+            rawPerson.capacityOverrides
+          )
         });
       }
     }
@@ -439,6 +466,15 @@ export function parseScenarioJson(
         : '';
     const isOverrideDecision = Boolean(rawProject.isOverrideDecision);
     const isWhatIf = rawProject.isWhatIf === true ? true : undefined;
+    const rawProfile = asOptionalNonEmptyString(rawProject.effortProfile);
+    const effortProfile: EffortProfile | undefined =
+      rawProfile === 'linear' ||
+      rawProfile === 'frontloaded' ||
+      rawProfile === 'backloaded' ||
+      rawProfile === 'bell'
+        ? rawProfile
+        : undefined;
+    const requiredSkills = asTrimmedStringArray(rawProject.requiredSkills);
 
     const originalAssignments = parseAssignmentsArray(
       rawProject.originalAssignments,
@@ -490,7 +526,9 @@ export function parseScenarioJson(
       exclusiveGroup,
       cabDecisionReason,
       isOverrideDecision,
-      ...(isWhatIf ? { isWhatIf } : {})
+      ...(isWhatIf ? { isWhatIf } : {}),
+      ...(effortProfile ? { effortProfile } : {}),
+      ...(requiredSkills.length > 0 ? { requiredSkills } : {})
     };
   };
 
@@ -708,11 +746,19 @@ export function parseScenarioJson(
     ok: true,
     data: {
       format: SCENARIO_FORMAT,
-      version: 6,
+      version: 7,
       exportedAt,
       datasetName,
       isDemo,
       horizonMonths,
+      horizonStartMonth:
+        typeof parsed.horizonStartMonth === 'string' &&
+        /^\d{4}-(0[1-9]|1[0-2])$/.test(parsed.horizonStartMonth.trim())
+          ? parsed.horizonStartMonth.trim()
+          : null,
+      distributionBasis:
+        parsed.distributionBasis === 'workdays' ? 'workdays' : 'calendar_days',
+      holidays: normalizeHolidaysList(parsed.holidays),
       selectedDepartmentId,
       selectedTeam,
       selectedPersonId,

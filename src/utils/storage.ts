@@ -1,14 +1,46 @@
 import {
   DEFAULT_LAYERS,
+  EffortDistributionBasis,
+  EffortProfile,
   LayerConfig,
   PersistedState,
   Project,
   ScenarioVariant,
   isDefaultMandatoryLayerId
 } from '../types/portfolio';
-import { normalizeVacationsMap } from './capacityEngine';
+import {
+  normalizeCapacityOverridesMap,
+  normalizeHolidaysList,
+  normalizeVacationsMap
+} from './capacityEngine';
 
-export const STORAGE_KEY = 'portfolio_capacity_simulator_v6';
+export const STORAGE_KEY = 'portfolio_capacity_simulator_v7';
+
+const VALID_PROFILES = new Set<EffortProfile>([
+  'linear',
+  'frontloaded',
+  'backloaded',
+  'bell'
+]);
+
+function normalizeEffortProfile(val: unknown): EffortProfile | undefined {
+  return typeof val === 'string' && VALID_PROFILES.has(val as EffortProfile)
+    ? (val as EffortProfile)
+    : undefined;
+}
+
+function normalizeSkillsList(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out = Array.from(
+    new Set(
+      raw
+        .filter((s): s is string => typeof s === 'string')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    )
+  );
+  return out.length > 0 ? out : undefined;
+}
 
 function normalizeProjectRecord(p: Project): Project {
   const teams = Array.isArray(p.teams) ? p.teams : ['Allgemein'];
@@ -55,7 +87,13 @@ function normalizeProjectRecord(p: Project): Project {
     cabDecisionReason:
       typeof p.cabDecisionReason === 'string' ? p.cabDecisionReason : '',
     isOverrideDecision: Boolean(p.isOverrideDecision),
-    isWhatIf: Boolean(p.isWhatIf) || undefined
+    isWhatIf: Boolean(p.isWhatIf) || undefined,
+    ...(normalizeEffortProfile(p.effortProfile)
+      ? { effortProfile: normalizeEffortProfile(p.effortProfile) }
+      : {}),
+    ...(normalizeSkillsList(p.requiredSkills)
+      ? { requiredSkills: normalizeSkillsList(p.requiredSkills) }
+      : {})
   };
 }
 
@@ -125,7 +163,16 @@ export function loadPersistedState(): PersistedState | null {
 
     return {
       ...parsed,
-      version: 6,
+      version: 7,
+      horizonStartMonth:
+        typeof parsed.horizonStartMonth === 'string' &&
+        /^\d{4}-(0[1-9]|1[0-2])$/.test(parsed.horizonStartMonth.trim())
+          ? parsed.horizonStartMonth.trim()
+          : null,
+      distributionBasis: (parsed.distributionBasis === 'workdays'
+        ? 'workdays'
+        : 'calendar_days') as EffortDistributionBasis,
+      holidays: normalizeHolidaysList(parsed.holidays),
       layers: normalizeLayers(parsed.layers),
       departments: parsed.departments,
       teamCapacities: parsed.teamCapacities.map((t) => ({
@@ -149,11 +196,20 @@ export function loadPersistedState(): PersistedState | null {
             resourceType:
               p.resourceType === 'external' ? 'external' : 'internal',
             vendor: typeof p.vendor === 'string' ? p.vendor.trim() : '',
+            startDate:
+              typeof p.startDate === 'string' && p.startDate.trim()
+                ? p.startDate.trim()
+                : null,
             contractEndDate:
               typeof p.contractEndDate === 'string' && p.contractEndDate.trim()
                 ? p.contractEndDate.trim()
                 : null,
-            vacations: normalizeVacationsMap(p.vacations)
+            dayRate:
+              typeof p.dayRate === 'number' && isFinite(p.dayRate) && p.dayRate > 0
+                ? Math.round(p.dayRate * 100) / 100
+                : null,
+            vacations: normalizeVacationsMap(p.vacations),
+            capacityOverrides: normalizeCapacityOverridesMap(p.capacityOverrides)
           }))
         : [],
       jiraBaseUrl:

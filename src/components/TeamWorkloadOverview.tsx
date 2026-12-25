@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -8,6 +8,7 @@ import {
   Sliders
 } from 'lucide-react';
 import { MonthBucket, ScenarioView, TeamLoadSummary } from '../types/portfolio';
+import { aggregateMonthlyLoadsByQuarter } from '../utils/capacityEngine';
 
 interface TeamWorkloadOverviewProps {
   summaries: TeamLoadSummary[];
@@ -30,6 +31,7 @@ export const TeamWorkloadOverview: React.FC<TeamWorkloadOverviewProps> = ({
   onClickMonthCell,
   embedded = false
 }) => {
+  const [timeScale, setTimeScale] = useState<'months' | 'quarters'>('months');
   const overloadedCount = summaries.filter(
     (s) => s.overloadedMonthsCount > 0
   ).length;
@@ -76,7 +78,31 @@ export const TeamWorkloadOverview: React.FC<TeamWorkloadOverviewProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 self-end lg:self-auto">
+        <div className="flex items-center gap-2 self-end lg:self-auto flex-wrap">
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11px]">
+            <button
+              type="button"
+              onClick={() => setTimeScale('months')}
+              className={`px-2 py-1 rounded-md font-semibold transition-all ${
+                timeScale === 'months'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Monate
+            </button>
+            <button
+              type="button"
+              onClick={() => setTimeScale('quarters')}
+              className={`px-2 py-1 rounded-md font-semibold transition-all ${
+                timeScale === 'quarters'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Quartale
+            </button>
+          </div>
           {selectedTeam !== 'ALL' && (
             <button
               type="button"
@@ -108,15 +134,28 @@ export const TeamWorkloadOverview: React.FC<TeamWorkloadOverviewProps> = ({
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 <th className="py-2 px-4 min-w-[230px]">Team</th>
                 <th className="py-2 px-3 w-28 text-right">Projekte / Peak</th>
-                {months.map((m) => (
-                  <th
-                    key={m.key}
-                    className="py-2 px-1 text-center min-w-[46px]"
-                    title={m.label}
-                  >
-                    {m.shortLabel}
-                  </th>
-                ))}
+                {timeScale === 'quarters'
+                  ? aggregateMonthlyLoadsByQuarter(
+                      summaries[0]?.monthlyLoads || [],
+                      months
+                    ).map((q) => (
+                      <th
+                        key={q.quarterKey}
+                        className="py-2 px-1 text-center min-w-[74px]"
+                        title={q.label}
+                      >
+                        {q.label}
+                      </th>
+                    ))
+                  : months.map((m) => (
+                      <th
+                        key={m.key}
+                        className="py-2 px-1 text-center min-w-[46px]"
+                        title={m.label}
+                      >
+                        {m.shortLabel}
+                      </th>
+                    ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -201,7 +240,64 @@ export const TeamWorkloadOverview: React.FC<TeamWorkloadOverviewProps> = ({
                       </div>
                     </td>
 
-                    {summary.monthlyLoads.map((ml) => {
+                    {timeScale === 'quarters'
+                      ? aggregateMonthlyLoadsByQuarter(
+                          summary.monthlyLoads,
+                          months
+                        ).map((ql) => {
+                          const hasVacation = ql.vacationPt > 0;
+                          let cellClass = 'bg-slate-50 text-slate-400';
+                          if (ql.demand > 0) {
+                            if (ql.isOverloaded) {
+                              cellClass = 'bg-red-100 text-red-800 font-bold';
+                            } else if (ql.utilizationPct >= 80) {
+                              cellClass =
+                                'bg-amber-100 text-amber-900 font-semibold';
+                            } else {
+                              cellClass =
+                                'bg-emerald-50 text-emerald-700 font-medium';
+                            }
+                          }
+                          const text =
+                            ql.demand <= 0
+                              ? '—'
+                              : ql.utilizationPct >= 999
+                              ? '>999'
+                              : `${ql.utilizationPct}%`;
+                          return (
+                            <td
+                              key={ql.quarterKey}
+                              className="py-2 px-0.5 text-center align-middle"
+                            >
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (ql.monthKeys[0]) {
+                                    onClickMonthCell?.(
+                                      summary.teamName,
+                                      ql.monthKeys[0]
+                                    );
+                                  }
+                                }}
+                                className={`w-full mx-auto rounded px-1 py-1 text-[10px] tabular-nums leading-none hover:ring-2 hover:ring-blue-400 ${cellClass} ${
+                                  hasVacation ? 'ring-1 ring-sky-300' : ''
+                                }`}
+                                title={`${summary.teamName} · ${ql.label}: ${ql.demand} / ${ql.netCapacity} PT (${ql.utilizationPct}%)${
+                                  hasVacation
+                                    ? ` · Urlaub: −${ql.vacationPt} PT`
+                                    : ''
+                                }`}
+                              >
+                                <div>{text}</div>
+                                <div className="mt-0.5 text-[8px] text-slate-500">
+                                  {ql.demand}/{ql.netCapacity}
+                                </div>
+                              </button>
+                            </td>
+                          );
+                        })
+                      : summary.monthlyLoads.map((ml) => {
                       const hasVacation = ml.vacationPt > 0;
                       const fullMonthVacationIdle =
                         hasVacation && ml.netCapacity <= 0 && ml.demand <= 0;

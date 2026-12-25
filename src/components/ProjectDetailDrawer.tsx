@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import {
   DependencyConflict,
+  EffortProfile,
   GovernanceWarning,
   LayerConfig,
   PersonCapacity,
@@ -58,6 +59,8 @@ export interface ProjectDrawerSavePayload {
   deadlineLabel: string;
   exclusiveGroup: string | null;
   cabDecisionReason: string;
+  effortProfile: EffortProfile;
+  requiredSkills: string[];
 }
 
 interface ProjectDetailDrawerProps {
@@ -161,6 +164,10 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
   // Schedule tab live-action state
   const [schedStart, setSchedStart] = useState('');
   const [schedEnd, setSchedEnd] = useState('');
+  const [draftEffortProfile, setDraftEffortProfile] =
+    useState<EffortProfile>('linear');
+  const [draftRequiredSkills, setDraftRequiredSkills] = useState<string[]>([]);
+  const [skillInput, setSkillInput] = useState('');
 
   // Reset full draft when opening a project
   useEffect(() => {
@@ -201,6 +208,9 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
       setDraftDeadlineLabel(project.deadlineLabel || '');
       setDraftExclusiveGroup(project.exclusiveGroup || '');
       setDraftCabReason(project.cabDecisionReason || '');
+      setDraftEffortProfile(project.effortProfile ?? 'linear');
+      setDraftRequiredSkills([...(project.requiredSkills ?? [])]);
+      setSkillInput('');
 
       setSchedStart(project.startDate || '');
       setSchedEnd(project.endDate || '');
@@ -247,6 +257,29 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
     [draftMap]
   );
 
+  const allKnownSkills = useMemo(() => {
+    const set = new Set<string>();
+    people.forEach((p) =>
+      p.skills.forEach((s) => {
+        const t = s.trim();
+        if (t) set.add(t);
+      })
+    );
+    draftRequiredSkills.forEach((s) => {
+      const t = s.trim();
+      if (t) set.add(t);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'de'));
+  }, [people, draftRequiredSkills]);
+
+  const requiredSkillKeys = useMemo(
+    () =>
+      new Set(
+        draftRequiredSkills.map((s) => s.trim().toLowerCase()).filter(Boolean)
+      ),
+    [draftRequiredSkills]
+  );
+
   const filteredPeople = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const projectTeams = new Set(draftTeams);
@@ -265,12 +298,21 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
         const aSel = a.id in draftMap ? 1 : 0;
         const bSel = b.id in draftMap ? 1 : 0;
         if (aSel !== bSel) return bSel - aSel;
+        if (requiredSkillKeys.size > 0) {
+          const aSkill = a.skills.filter((s) =>
+            requiredSkillKeys.has(s.trim().toLowerCase())
+          ).length;
+          const bSkill = b.skills.filter((s) =>
+            requiredSkillKeys.has(s.trim().toLowerCase())
+          ).length;
+          if (aSkill !== bSkill) return bSkill - aSkill;
+        }
         const aMatch = projectTeams.has(a.teamName) ? 1 : 0;
         const bMatch = projectTeams.has(b.teamName) ? 1 : 0;
         if (aMatch !== bMatch) return bMatch - aMatch;
         return a.name.localeCompare(b.name, 'de');
       });
-  }, [people, searchQuery, draftMap, draftTeams]);
+  }, [people, searchQuery, draftMap, draftTeams, requiredSkillKeys]);
 
   const peopleGroupedByTeam = useMemo(() => {
     const map = new Map<string, PersonCapacity[]>();
@@ -457,7 +499,11 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
       hardDeadline: draftHardDeadline.trim() || null,
       deadlineLabel: draftDeadlineLabel.trim(),
       exclusiveGroup: draftExclusiveGroup.trim() || null,
-      cabDecisionReason: draftCabReason.trim()
+      cabDecisionReason: draftCabReason.trim(),
+      effortProfile: draftEffortProfile,
+      requiredSkills: draftRequiredSkills
+        .map((s) => s.trim())
+        .filter(Boolean)
     });
     onClose();
   };
@@ -732,6 +778,128 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
                 </div>
               </div>
 
+              {/* Required Skills */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    Skill-Bedarf ({draftRequiredSkills.length})
+                  </span>
+                  {draftRequiredSkills.length > 0 && (
+                    <span className="text-[10px] text-emerald-700 font-medium">
+                      Passende Personen werden oben als „Skill-Match“ markiert
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5 items-center">
+                  {draftRequiredSkills.map((skill) => (
+                    <span
+                      key={skill}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-800 text-[11px] font-semibold"
+                    >
+                      {skill}
+                      {!readOnly && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraftRequiredSkills((prev) =>
+                              prev.filter((s) => s !== skill)
+                            )
+                          }
+                          className="text-indigo-400 hover:text-indigo-700"
+                          aria-label={`Skill ${skill} entfernen`}
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                  {!readOnly && (
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="text"
+                        list="drawer-known-skills-list"
+                        value={skillInput}
+                        onChange={(e) => setSkillInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            const trimmed = skillInput.trim();
+                            if (
+                              trimmed &&
+                              !draftRequiredSkills.some(
+                                (s) => s.toLowerCase() === trimmed.toLowerCase()
+                              )
+                            ) {
+                              setDraftRequiredSkills((prev) => [
+                                ...prev,
+                                trimmed
+                              ]);
+                            }
+                            setSkillInput('');
+                          }
+                        }}
+                        placeholder="Skill ergänzen..."
+                        className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-[11px] text-slate-800 w-36 focus:outline-none focus:border-indigo-500"
+                      />
+                      <datalist id="drawer-known-skills-list">
+                        {allKnownSkills
+                          .filter(
+                            (sk) =>
+                              !draftRequiredSkills.some(
+                                (s) => s.toLowerCase() === sk.toLowerCase()
+                              )
+                          )
+                          .map((sk) => (
+                            <option key={sk} value={sk} />
+                          ))}
+                      </datalist>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const trimmed = skillInput.trim();
+                          if (
+                            trimmed &&
+                            !draftRequiredSkills.some(
+                              (s) => s.toLowerCase() === trimmed.toLowerCase()
+                            )
+                          ) {
+                            setDraftRequiredSkills((prev) => [...prev, trimmed]);
+                          }
+                          setSkillInput('');
+                        }}
+                        className="px-2 py-1 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold"
+                      >
+                        <Plus className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+                {!readOnly && allKnownSkills.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {allKnownSkills
+                      .filter(
+                        (sk) =>
+                          !draftRequiredSkills.some(
+                            (s) => s.toLowerCase() === sk.toLowerCase()
+                          )
+                      )
+                      .slice(0, 8)
+                      .map((sk) => (
+                        <button
+                          key={sk}
+                          type="button"
+                          onClick={() =>
+                            setDraftRequiredSkills((prev) => [...prev, sk])
+                          }
+                          className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 text-slate-600 text-[10px] font-medium transition-colors"
+                        >
+                          + {sk}
+                        </button>
+                      ))}
+                  </div>
+                )}
+              </div>
+
               {/* Search & Quick Add */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
                 <div className="relative flex-1">
@@ -880,6 +1048,12 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
                     const summary = summaryByPersonId.get(person.id);
                     const netCap = getPersonNetCapacity(person);
                     const peak = summary?.maxUtilizationPct ?? 0;
+                    const matchedSkills =
+                      requiredSkillKeys.size > 0
+                        ? person.skills.filter((s) =>
+                            requiredSkillKeys.has(s.trim().toLowerCase())
+                          )
+                        : [];
 
                     return (
                       <div
@@ -933,17 +1107,34 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
                                   Peak {peak >= 999 ? '>999%' : `${peak}%`}
                                 </span>
                               )}
+                              {matchedSkills.length > 0 && (
+                                <span
+                                  className="px-1.5 py-0.5 rounded-full bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10px] font-bold"
+                                  title={`Passende Skills: ${matchedSkills.join(', ')}`}
+                                >
+                                  Skill-Match ({matchedSkills.length}/{requiredSkillKeys.size})
+                                </span>
+                              )}
                             </div>
                             {person.skills.length > 0 && (
                               <div className="mt-1 flex flex-wrap gap-1">
-                                {person.skills.map((skill) => (
-                                  <span
-                                    key={skill}
-                                    className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-medium"
-                                  >
-                                    {skill}
-                                  </span>
-                                ))}
+                                {person.skills.map((skill) => {
+                                  const isHit = requiredSkillKeys.has(
+                                    skill.trim().toLowerCase()
+                                  );
+                                  return (
+                                    <span
+                                      key={skill}
+                                      className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                                        isHit
+                                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-200 font-semibold'
+                                          : 'bg-indigo-50 text-indigo-700'
+                                      }`}
+                                    >
+                                      {skill}
+                                    </span>
+                                  );
+                                })}
                               </div>
                             )}
                           </div>
@@ -1290,6 +1481,48 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
                 </div>
               </div>
 
+              {/* Effort Profile */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    Aufwandsprofil
+                  </span>
+                  <span className="text-[10px] text-slate-500">
+                    Wird beim Speichern übernommen (Fußleiste)
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {(
+                    [
+                      { id: 'linear', label: 'Linear', desc: 'Gleichmäßig verteilt' },
+                      { id: 'frontloaded', label: 'Frontloaded', desc: 'Schwerpunkt Anfang' },
+                      { id: 'backloaded', label: 'Backloaded', desc: 'Schwerpunkt Ende' },
+                      { id: 'bell', label: 'Glockenkurve', desc: 'Spitze in der Mitte' }
+                    ] as const
+                  ).map((prof) => {
+                    const active = draftEffortProfile === prof.id;
+                    return (
+                      <button
+                        key={prof.id}
+                        type="button"
+                        disabled={readOnly}
+                        onClick={() => setDraftEffortProfile(prof.id)}
+                        className={`p-2 rounded-lg border text-left transition-colors ${
+                          active
+                            ? 'bg-blue-50 border-blue-400 text-blue-900'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        } disabled:opacity-60`}
+                      >
+                        <div className="text-xs font-bold">{prof.label}</div>
+                        <div className="text-[10px] text-slate-500 mt-0.5">
+                          {prof.desc}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Dependencies & Conflicts */}
               <div className="space-y-2">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
@@ -1389,7 +1622,7 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
             >
               {readOnly ? 'Schließen' : 'Abbrechen'}
             </button>
-            {!readOnly && activeTab !== 'schedule' && (
+            {!readOnly && (
               <button
                 type="button"
                 onClick={handleSave}

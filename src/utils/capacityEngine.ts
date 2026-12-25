@@ -4,6 +4,7 @@ import {
   DepartmentLoadSummary,
   DepartmentMonthLoad,
   DependencyConflict,
+  EffortDistributionBasis,
   GovernanceWarning,
   LayerConfig,
   LayerMixItem,
@@ -14,6 +15,7 @@ import {
   PersonCapacity,
   PersonLoadSummary,
   PersonMonthLoad,
+  PersonMonthlyCapacityOverride,
   PortfolioKpis,
   PortfolioLayer,
   Project,
@@ -21,6 +23,8 @@ import {
   ProjectStatus,
   ResourceTypeFilter,
   ScenarioView,
+  SkillGapSummary,
+  SkillMonthLoad,
   TeamCapacity,
   TeamLoadSummary,
   TeamMonthLoad,
@@ -30,10 +34,23 @@ import {
   resolveLayerConfig
 } from '../types/portfolio';
 import {
+  computeProjectMonthlyShares,
   diffDaysInclusive,
   formatDateDE,
-  getNextQuarterInfo
+  getNextQuarterInfo,
+  groupMonthsByQuarter
 } from './dateUtils';
+
+export interface EffortCalcOptions {
+  distributionBasis?: EffortDistributionBasis;
+  holidays?: Set<string> | string[];
+}
+
+function toHolidaysSet(holidays?: Set<string> | string[]): Set<string> | undefined {
+  if (!holidays) return undefined;
+  if (holidays instanceof Set) return holidays.size > 0 ? holidays : undefined;
+  return holidays.length > 0 ? new Set(holidays) : undefined;
+}
 
 export function round1(val: number): number {
   return Math.round(val * 10) / 10;
@@ -53,6 +70,52 @@ export function getPersonNetCapacity(person: PersonCapacity): number {
 }
 
 const VALID_MONTH_KEY_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const VALID_ISO_DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+
+/**
+ * Normalizes a holidays array to sorted, unique valid YYYY-MM-DD strings.
+ */
+export function normalizeHolidaysList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (VALID_ISO_DATE_RE.test(trimmed)) {
+      out.add(trimmed);
+    }
+  }
+  return Array.from(out).sort();
+}
+
+/**
+ * Normalizes a person's monthly capacity overrides map (YYYY-MM -> { gross?, runPct? }).
+ */
+export function normalizeCapacityOverridesMap(
+  raw: unknown
+): Record<string, PersonMonthlyCapacityOverride> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {};
+  }
+  const out: Record<string, PersonMonthlyCapacityOverride> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!VALID_MONTH_KEY_RE.test(key) || !val || typeof val !== 'object') {
+      continue;
+    }
+    const rec = val as Record<string, unknown>;
+    const entry: PersonMonthlyCapacityOverride = {};
+    if (typeof rec.gross === 'number' && isFinite(rec.gross) && rec.gross >= 0) {
+      entry.gross = round1(rec.gross);
+    }
+    if (typeof rec.runPct === 'number' && isFinite(rec.runPct)) {
+      entry.runPct = Math.min(100, Math.max(0, round1(rec.runPct)));
+    }
+    if (entry.gross !== undefined || entry.runPct !== undefined) {
+      out[key] = entry;
+    }
+  }
+  return out;
+}
 
 /**
  * Normalizes a vacations record to valid YYYY-MM keys with positive PT rounded to 0.1.
@@ -89,25 +152,47 @@ export function getPersonVacationPtForMonth(
 
 /**
  * Computes a person's base net project capacity for a specific calendar month
- * BEFORE vacation deduction (respecting contractEndDate on external resources).
+ * BEFORE vacation deduction, respecting monthly capacity overrides,
+ * onboarding startDate (internal & external), and contractEndDate (external).
  */
 export function getPersonBaseNetCapacityForMonth(
   person: PersonCapacity,
   monthBucket: MonthBucket
 ): number {
-  const baseNet = getPersonNetCapacity(person);
-  if (
-    getPersonResourceType(person) !== 'external' ||
-    !person.contractEndDate
-  ) {
+  const ov = person.capacityOverrides?.[monthBucket.key];
+  const gross =
+    ov?.gross !== undefined && isFinite(ov.gross)
+      ? Math.max(0, ov.gross)
+      : person.grossCapacityPerMonth;
+  const rawRun =
+    ov?.runPct !== undefined && isFinite(ov.runPct) ? ov.runPct : person.runPct;
+  const runPct = Math.min(100, Math.max(0, rawRun));
+  const baseNet = Math.max(0, round1(gross * (1 - runPct / 100)));
+
+  const startIso = person.startDate?.trim() || '';
+  const endIso =
+    getPersonResourceType(person) === 'external'
+      ? person.contractEndDate?.trim() || ''
+      : '';
+
+  if (!startIso && !endIso) {
     return baseNet;
   }
-  const endIso = person.contractEndDate.trim();
-  if (!endIso) return baseNet;
-  if (monthBucket.startIso > endIso) return 0;
-  if (monthBucket.endIso <= endIso) return baseNet;
+
+  const effStart =
+    startIso && startIso > monthBucket.startIso
+      ? startIso
+      : monthBucket.startIso;
+  const effEnd =
+    endIso && endIso < monthBucket.endIso ? endIso : monthBucket.endIso;
+
+  if (effEnd < effStart) return 0;
+  if (effStart === monthBucket.startIso && effEnd === monthBucket.endIso) {
+    return baseNet;
+  }
+
   const totalDays = diffDaysInclusive(monthBucket.startIso, monthBucket.endIso);
-  const activeDays = diffDaysInclusive(monthBucket.startIso, endIso);
+  const activeDays = diffDaysInclusive(effStart, effEnd);
   if (totalDays <= 0 || activeDays <= 0) return 0;
   return round1(baseNet * (activeDays / totalDays));
 }
@@ -785,8 +870,11 @@ export function calculateMonthlySeries(
   personFilter: string = 'ALL',
   resourceTypeFilter: ResourceTypeFilter = 'ALL',
   departmentFilter: string = 'ALL',
-  layers: LayerConfig[] = DEFAULT_LAYERS
+  layers: LayerConfig[] = DEFAULT_LAYERS,
+  calcOptions?: EffortCalcOptions
 ): MonthlyCapacityPoint[] {
+  const holidaysSet = toHolidaysSet(calcOptions?.holidays);
+  const basis = calcOptions?.distributionBasis ?? 'calendar_days';
   const buckets: MonthlyCapacityPoint[] = months.map((m) => {
     const layerDemands: Record<string, number> = {};
     layers.forEach((l) => {
@@ -856,22 +944,20 @@ export function calculateMonthlySeries(
       continue;
     }
 
+    const shares = computeProjectMonthlyShares({
+      startDate,
+      endDate,
+      totalEffort: applicableEffort,
+      months,
+      basis,
+      holidays: holidaysSet,
+      profile: project.effortProfile ?? 'linear'
+    });
     for (let i = 0; i < months.length; i++) {
-      const m = months[i];
-      const overlapStart = startDate > m.startIso ? startDate : m.startIso;
-      const overlapEnd = endDate < m.endIso ? endDate : m.endIso;
-      if (overlapEnd < overlapStart) {
-        continue;
+      if (shares[i] > 0) {
+        buckets[i].layerDemands[projectLayer] =
+          (buckets[i].layerDemands[projectLayer] ?? 0) + shares[i];
       }
-
-      const overlapDays = diffDaysInclusive(overlapStart, overlapEnd);
-      if (overlapDays <= 0) {
-        continue;
-      }
-
-      const monthlyShare = applicableEffort * (overlapDays / totalDays);
-      buckets[i].layerDemands[projectLayer] =
-        (buckets[i].layerDemands[projectLayer] ?? 0) + monthlyShare;
     }
   }
 
@@ -1205,8 +1291,11 @@ export function calculatePersonLoadSummaries(
   teamFilter: string,
   resourceTypeFilter: ResourceTypeFilter = 'ALL',
   departmentFilter: string = 'ALL',
-  teamCapacities: TeamCapacity[] = []
+  teamCapacities: TeamCapacity[] = [],
+  calcOptions?: EffortCalcOptions
 ): PersonLoadSummary[] {
+  const holidaysSet = toHolidaysSet(calcOptions?.holidays);
+  const basis = calcOptions?.distributionBasis ?? 'calendar_days';
   const filteredPeople = people.filter((p) => {
     if (teamFilter !== 'ALL' && p.teamName !== teamFilter) return false;
     if (
@@ -1261,14 +1350,17 @@ export function calculatePersonLoadSummaries(
       const totalDays = diffDaysInclusive(startDate, endDate);
       if (totalDays <= 0) continue;
 
+      const shares = computeProjectMonthlyShares({
+        startDate,
+        endDate,
+        totalEffort: personEffort,
+        months,
+        basis,
+        holidays: holidaysSet,
+        profile: project.effortProfile ?? 'linear'
+      });
       for (let i = 0; i < months.length; i++) {
-        const m = months[i];
-        const overlapStart = startDate > m.startIso ? startDate : m.startIso;
-        const overlapEnd = endDate < m.endIso ? endDate : m.endIso;
-        if (overlapEnd < overlapStart) continue;
-        const overlapDays = diffDaysInclusive(overlapStart, overlapEnd);
-        if (overlapDays <= 0) continue;
-        monthlyDemand[i] += personEffort * (overlapDays / totalDays);
+        monthlyDemand[i] += shares[i];
       }
     }
 
@@ -1354,7 +1446,8 @@ export function calculateDepartmentLoadSummaries(
   months: MonthBucket[],
   layerFilter: PortfolioLayer | 'ALL',
   mode: ScenarioView,
-  resourceTypeFilter: ResourceTypeFilter = 'ALL'
+  resourceTypeFilter: ResourceTypeFilter = 'ALL',
+  calcOptions?: EffortCalcOptions
 ): DepartmentLoadSummary[] {
   const hasUnassignedTeam = teamCapacities.some(
     (t) => t.departmentId === null
@@ -1384,7 +1477,9 @@ export function calculateDepartmentLoadSummaries(
         people,
         'ALL',
         resourceTypeFilter,
-        dept.id
+        dept.id,
+        DEFAULT_LAYERS,
+        calcOptions
       );
 
       const teamsCount = teamCapacities.filter((t) =>
@@ -1550,7 +1645,8 @@ export function calculateTeamLoadSummaries(
   layerFilter: PortfolioLayer | 'ALL',
   mode: ScenarioView,
   resourceTypeFilter: ResourceTypeFilter = 'ALL',
-  departmentFilter: string = 'ALL'
+  departmentFilter: string = 'ALL',
+  calcOptions?: EffortCalcOptions
 ): TeamLoadSummary[] {
   const deptById = new Map<string, Department>();
   departments.forEach((d) => deptById.set(d.id, d));
@@ -1590,7 +1686,9 @@ export function calculateTeamLoadSummaries(
       people,
       'ALL',
       resourceTypeFilter,
-      departmentFilter
+      departmentFilter,
+      DEFAULT_LAYERS,
+      calcOptions
     );
 
     const peopleCount = people.filter((p) => {
@@ -1721,6 +1819,7 @@ export function calculateMonthProjectBreakdown(params: {
   layerFilter: PortfolioLayer | 'ALL';
   mode: ScenarioView;
   resourceTypeFilter?: ResourceTypeFilter;
+  calcOptions?: EffortCalcOptions;
 }): MonthProjectBreakdown {
   const {
     projects,
@@ -1730,8 +1829,11 @@ export function calculateMonthProjectBreakdown(params: {
     scope,
     layerFilter,
     mode,
-    resourceTypeFilter = 'ALL'
+    resourceTypeFilter = 'ALL',
+    calcOptions
   } = params;
+  const holidaysSet = toHolidaysSet(calcOptions?.holidays);
+  const basis = calcOptions?.distributionBasis ?? 'calendar_days';
 
   const departmentFilter =
     scope.kind === 'department' && scope.id ? scope.id : 'ALL';
@@ -1801,7 +1903,16 @@ export function calculateMonthProjectBreakdown(params: {
     );
     if (applicableEffort <= 0) continue;
 
-    const monthEffortPt = round1(applicableEffort * (overlapDays / totalDays));
+    const share = computeProjectMonthlyShares({
+      startDate,
+      endDate,
+      totalEffort: applicableEffort,
+      months: [monthBucket],
+      basis,
+      holidays: holidaysSet,
+      profile: project.effortProfile ?? 'linear'
+    })[0];
+    const monthEffortPt = round1(share);
     if (monthEffortPt <= 0) continue;
 
     rawItems.push({
@@ -1853,6 +1964,310 @@ export function calculateMonthProjectBreakdown(params: {
   };
 }
 
+export interface AggregatedQuarterLoad {
+  quarterKey: string;
+  label: string;
+  demand: number;
+  baseNetCapacity: number;
+  vacationPt: number;
+  netCapacity: number;
+  utilizationPct: number;
+  isOverloaded: boolean;
+  overloadDelta: number;
+  monthKeys: string[];
+}
+
+export function aggregateMonthlyLoadsByQuarter(
+  monthlyLoads: Array<{
+    monthKey: string;
+    demand: number;
+    baseNetCapacity?: number;
+    vacationPt?: number;
+    netCapacity?: number;
+  }>,
+  months: MonthBucket[]
+): AggregatedQuarterLoad[] {
+  const byKey = new Map(monthlyLoads.map((ml) => [ml.monthKey, ml]));
+  return groupMonthsByQuarter(months).map((q) => {
+    let demand = 0;
+    let baseNetCapacity = 0;
+    let vacationPt = 0;
+    let netCapacity = 0;
+    q.monthKeys.forEach((mk) => {
+      const ml = byKey.get(mk);
+      if (!ml) return;
+      demand += ml.demand;
+      netCapacity += ml.netCapacity ?? 0;
+      vacationPt += ml.vacationPt ?? 0;
+      baseNetCapacity += ml.baseNetCapacity ?? (ml.netCapacity ?? 0) + (ml.vacationPt ?? 0);
+    });
+    demand = round1(demand);
+    netCapacity = round1(netCapacity);
+    vacationPt = round1(vacationPt);
+    baseNetCapacity = round1(baseNetCapacity);
+    const utilizationPct =
+      netCapacity > 0
+        ? Math.round((demand / netCapacity) * 100)
+        : demand > 0
+        ? 999
+        : 0;
+    const isOverloaded =
+      netCapacity > 0 ? demand > netCapacity + 0.05 : demand > 0;
+    return {
+      quarterKey: q.key,
+      label: q.label,
+      demand,
+      baseNetCapacity,
+      vacationPt,
+      netCapacity,
+      utilizationPct,
+      isOverloaded,
+      overloadDelta: isOverloaded ? round1(demand - netCapacity) : 0,
+      monthKeys: q.monthKeys
+    };
+  });
+}
+
+export function calculateSkillGapSummaries(
+  projects: Project[],
+  people: PersonCapacity[],
+  months: MonthBucket[],
+  layerFilter: PortfolioLayer | 'ALL',
+  mode: ScenarioView,
+  calcOptions?: EffortCalcOptions
+): SkillGapSummary[] {
+  const holidaysSet = toHolidaysSet(calcOptions?.holidays);
+  const basis = calcOptions?.distributionBasis ?? 'calendar_days';
+
+  const skillMeta = new Map<
+    string,
+    {
+      displayName: string;
+      members: PersonCapacity[];
+      monthlyDemand: number[];
+      activeProjectsCount: number;
+    }
+  >();
+
+  const ensureSkill = (rawSkill: string) => {
+    const cleaned = (rawSkill || '').trim();
+    if (!cleaned) return null;
+    const key = cleaned.toLowerCase();
+    let entry = skillMeta.get(key);
+    if (!entry) {
+      entry = {
+        displayName: cleaned,
+        members: [],
+        monthlyDemand: months.map(() => 0),
+        activeProjectsCount: 0
+      };
+      skillMeta.set(key, entry);
+    }
+    return entry;
+  };
+
+  for (const person of people) {
+    const seen = new Set<string>();
+    for (const s of person.skills || []) {
+      const key = (s || '').trim().toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      const entry = ensureSkill(s);
+      entry?.members.push(person);
+    }
+  }
+
+  for (const project of projects) {
+    if (
+      layerFilter !== 'ALL' &&
+      getProjectLayerForMode(project, mode) !== layerFilter
+    ) {
+      continue;
+    }
+    const { startDate, endDate, isActive } = getProjectDatesForMode(
+      project,
+      mode
+    );
+    if (!isActive || !startDate || !endDate) continue;
+
+    const reqSkills = Array.from(
+      new Set(
+        (project.requiredSkills || [])
+          .map((s) => s.trim())
+          .filter(Boolean)
+      )
+    );
+    if (reqSkills.length === 0) continue;
+
+    const sharePerSkill = project.effortDays / reqSkills.length;
+    const shares = computeProjectMonthlyShares({
+      startDate,
+      endDate,
+      totalEffort: sharePerSkill,
+      months,
+      basis,
+      holidays: holidaysSet,
+      profile: project.effortProfile ?? 'linear'
+    });
+
+    for (const s of reqSkills) {
+      const entry = ensureSkill(s);
+      if (!entry) continue;
+      entry.activeProjectsCount += 1;
+      for (let i = 0; i < months.length; i++) {
+        entry.monthlyDemand[i] += shares[i];
+      }
+    }
+  }
+
+  const summaries: SkillGapSummary[] = [];
+  skillMeta.forEach((entry) => {
+    const headcount = entry.members.length;
+    const internalCount = entry.members.filter(
+      (p) => getPersonResourceType(p) === 'internal'
+    ).length;
+    const externalCount = headcount - internalCount;
+    const netCapacityPerMonth = round1(
+      entry.members.reduce((sum, p) => sum + getPersonNetCapacity(p), 0)
+    );
+    const isSinglePointOfFailure = headcount === 1;
+    const isMissingSkill = headcount === 0 && entry.activeProjectsCount > 0;
+
+    let maxUtilizationPct = 0;
+    let peakMonthLabel: string | null = null;
+    let overloadedMonthsCount = 0;
+
+    const monthlyLoads: SkillMonthLoad[] = months.map((m, i) => {
+      const demand = round1(entry.monthlyDemand[i]);
+      const monthNetCap = round1(
+        entry.members.reduce(
+          (sum, p) => sum + getPersonNetCapacityForMonth(p, m),
+          0
+        )
+      );
+      const utilizationPct =
+        monthNetCap > 0
+          ? Math.round((demand / monthNetCap) * 100)
+          : demand > 0
+          ? 999
+          : 0;
+      const isOverloaded =
+        monthNetCap > 0 ? demand > monthNetCap + 0.05 : demand > 0;
+      if (isOverloaded) overloadedMonthsCount += 1;
+      if (utilizationPct > maxUtilizationPct) {
+        maxUtilizationPct = utilizationPct;
+        peakMonthLabel = m.label;
+      }
+      return {
+        monthKey: m.key,
+        shortLabel: m.shortLabel,
+        label: m.label,
+        demand,
+        netCapacity: monthNetCap,
+        utilizationPct,
+        isOverloaded,
+        overloadDelta: isOverloaded ? round1(demand - monthNetCap) : 0
+      };
+    });
+
+    summaries.push({
+      skill: entry.displayName,
+      headcount,
+      internalCount,
+      externalCount,
+      peopleNames: entry.members.map((p) => p.name),
+      isSinglePointOfFailure,
+      isMissingSkill,
+      netCapacityPerMonth,
+      activeProjectsCount: entry.activeProjectsCount,
+      maxUtilizationPct,
+      peakMonthLabel,
+      overloadedMonthsCount,
+      monthlyLoads
+    });
+  });
+
+  return summaries.sort((a, b) => {
+    if (a.isMissingSkill !== b.isMissingSkill) return a.isMissingSkill ? -1 : 1;
+    if (b.overloadedMonthsCount !== a.overloadedMonthsCount) {
+      return b.overloadedMonthsCount - a.overloadedMonthsCount;
+    }
+    if (a.isSinglePointOfFailure !== b.isSinglePointOfFailure) {
+      return a.isSinglePointOfFailure ? -1 : 1;
+    }
+    if (b.maxUtilizationPct !== a.maxUtilizationPct) {
+      return b.maxUtilizationPct - a.maxUtilizationPct;
+    }
+    return a.skill.localeCompare(b.skill, 'de');
+  });
+}
+
+export function calculateExternalBudgetSummary(params: {
+  projects: Project[];
+  people: PersonCapacity[];
+  months: MonthBucket[];
+  mode: ScenarioView;
+  layerFilter?: PortfolioLayer | 'ALL';
+  teamFilter?: string;
+  personFilter?: string;
+  resourceTypeFilter?: ResourceTypeFilter;
+  departmentFilter?: string;
+  teamCapacities?: TeamCapacity[];
+  calcOptions?: EffortCalcOptions;
+}): { totalCostEur: number; hasExternalDayRates: boolean } {
+  const {
+    projects,
+    people,
+    months,
+    mode,
+    layerFilter = 'ALL',
+    teamFilter = 'ALL',
+    personFilter = 'ALL',
+    resourceTypeFilter = 'ALL',
+    departmentFilter = 'ALL',
+    teamCapacities = [],
+    calcOptions
+  } = params;
+
+  const externalsWithRate = people.filter(
+    (p) =>
+      getPersonResourceType(p) === 'external' &&
+      typeof p.dayRate === 'number' &&
+      isFinite(p.dayRate) &&
+      p.dayRate > 0
+  );
+
+  if (externalsWithRate.length === 0 || resourceTypeFilter === 'internal') {
+    return { totalCostEur: 0, hasExternalDayRates: false };
+  }
+
+  const summaries = calculatePersonLoadSummaries(
+    projects,
+    externalsWithRate,
+    months,
+    layerFilter,
+    mode,
+    teamFilter,
+    'external',
+    departmentFilter,
+    teamCapacities,
+    calcOptions
+  );
+
+  let totalCost = 0;
+  for (const s of summaries) {
+    if (personFilter !== 'ALL' && s.person.id !== personFilter) continue;
+    const rate = s.person.dayRate ?? 0;
+    const totalPt = s.monthlyLoads.reduce((sum, ml) => sum + ml.demand, 0);
+    totalCost += totalPt * rate;
+  }
+
+  return {
+    totalCostEur: Math.round(totalCost),
+    hasExternalDayRates: true
+  };
+}
+
 export function computeKpis(
   simulatedSeries: MonthlyCapacityPoint[],
   originalSeries: MonthlyCapacityPoint[],
@@ -1865,7 +2280,12 @@ export function computeKpis(
   resourceTypeFilter: ResourceTypeFilter = 'ALL',
   departmentFilter: string = 'ALL',
   teamCapacities: TeamCapacity[] = [],
-  governanceWarningsMap?: Map<string, GovernanceWarning[]>
+  governanceWarningsMap?: Map<string, GovernanceWarning[]>,
+  externalBudget?: {
+    externalCostEur?: number;
+    originalExternalCostEur?: number;
+    hasExternalDayRates?: boolean;
+  }
 ): PortfolioKpis {
   const overloadedMonthsCount = simulatedSeries.filter((p) => p.isOverloaded).length;
   const originalOverloadedMonthsCount = originalSeries.filter(
@@ -1956,6 +2376,13 @@ export function computeKpis(
     freedEffortPt,
     modifiedProjectsCount,
     totalConflictsCount,
-    governanceWarningsCount
+    governanceWarningsCount,
+    ...(externalBudget?.hasExternalDayRates
+      ? {
+          externalCostEur: externalBudget.externalCostEur ?? 0,
+          originalExternalCostEur: externalBudget.originalExternalCostEur ?? 0,
+          hasExternalDayRates: true
+        }
+      : {})
   };
 }

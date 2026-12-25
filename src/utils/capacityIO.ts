@@ -9,7 +9,11 @@ import {
   TeamCapacity,
   isDefaultMandatoryLayerId
 } from '../types/portfolio';
-import { normalizeVacationsMap, round1 } from './capacityEngine';
+import {
+  normalizeCapacityOverridesMap,
+  normalizeVacationsMap,
+  round1
+} from './capacityEngine';
 import { triggerTextDownload } from './csvExporter';
 import { parseFlexibleDate } from './dateUtils';
 import { SCENARIO_FORMAT } from './scenarioIO';
@@ -21,7 +25,7 @@ export type CapacityImportMode = 'merge' | 'replace';
 
 export interface CapacityPresetSnapshot {
   format: typeof CAPACITY_FORMAT;
-  version: 6;
+  version: 7;
   exportedAt: string;
   layers: LayerConfig[];
   departments: Department[];
@@ -113,7 +117,7 @@ export function exportCapacitiesJson(
 ): string {
   const snapshot: CapacityPresetSnapshot = {
     format: CAPACITY_FORMAT,
-    version: 6,
+    version: 7,
     exportedAt: new Date().toISOString(),
     layers: layers.map((l) => ({
       id: l.id,
@@ -146,8 +150,14 @@ export function exportCapacitiesJson(
       runPct: p.runPct,
       resourceType: p.resourceType === 'external' ? 'external' : 'internal',
       vendor: p.vendor?.trim() || undefined,
+      startDate: p.startDate || null,
       contractEndDate: p.contractEndDate || null,
-      vacations: normalizeVacationsMap(p.vacations)
+      dayRate:
+        typeof p.dayRate === 'number' && isFinite(p.dayRate) && p.dayRate > 0
+          ? p.dayRate
+          : null,
+      vacations: normalizeVacationsMap(p.vacations),
+      capacityOverrides: normalizeCapacityOverridesMap(p.capacityOverrides)
     }))
   };
 
@@ -327,9 +337,19 @@ export function parseCapacitiesJson(rawText: string): CapacitiesParseResult {
         ? 'external'
         : 'internal';
     const vendor = asNonEmptyString(rawPerson.vendor) ?? '';
+    const startDate =
+      typeof rawPerson.startDate === 'string'
+        ? parseFlexibleDate(rawPerson.startDate)
+        : null;
     const contractEndDate =
       typeof rawPerson.contractEndDate === 'string'
         ? parseFlexibleDate(rawPerson.contractEndDate)
+        : null;
+    const dayRate =
+      typeof rawPerson.dayRate === 'number' &&
+      isFinite(rawPerson.dayRate) &&
+      rawPerson.dayRate > 0
+        ? Math.round(rawPerson.dayRate * 100) / 100
         : null;
 
     const rawDeptId = asNonEmptyString(rawPerson.departmentId);
@@ -345,8 +365,13 @@ export function parseCapacitiesJson(rawText: string): CapacitiesParseResult {
       runPct,
       resourceType,
       vendor,
+      startDate,
       contractEndDate,
-      vacations: normalizeVacationsMap(rawPerson.vacations)
+      dayRate,
+      vacations: normalizeVacationsMap(rawPerson.vacations),
+      capacityOverrides: normalizeCapacityOverridesMap(
+        rawPerson.capacityOverrides
+      )
     });
 
     if (!teamsByLower.has(teamName.toLowerCase())) {

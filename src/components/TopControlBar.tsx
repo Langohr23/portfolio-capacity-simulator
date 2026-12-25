@@ -21,6 +21,7 @@ import {
 import {
   AppView,
   Department,
+  EffortDistributionBasis,
   LayerConfig,
   PersonCapacity,
   PortfolioLayer,
@@ -60,6 +61,10 @@ interface TopControlBarProps {
   onSelectLayer: (layer: PortfolioLayer | 'ALL') => void;
   horizonMonths: 12 | 15 | 18;
   onChangeHorizon: (months: 12 | 15 | 18) => void;
+  horizonStartMonth?: string | null;
+  onChangeHorizonStartMonth?: (month: string | null) => void;
+  distributionBasis?: EffortDistributionBasis;
+  onChangeDistributionBasis?: (basis: EffortDistributionBasis) => void;
   scenarioView: ScenarioView;
   onChangeScenarioView: (view: ScenarioView) => void;
   scenarios?: ScenarioVariant[];
@@ -104,6 +109,10 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
   onSelectLayer,
   horizonMonths,
   onChangeHorizon,
+  horizonStartMonth = null,
+  onChangeHorizonStartMonth,
+  distributionBasis = 'calendar_days',
+  onChangeDistributionBasis,
   scenarioView,
   onChangeScenarioView,
   scenarios = [],
@@ -234,6 +243,20 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
       key: 'resType',
       label: selectedResourceType === 'internal' ? 'Intern' : 'Extern',
       onRemove: () => onSelectResourceType('ALL')
+    });
+  }
+  if (horizonStartMonth && onChangeHorizonStartMonth) {
+    activeFilterChips.push({
+      key: 'startMonth',
+      label: `Start: ${horizonStartMonth}`,
+      onRemove: () => onChangeHorizonStartMonth(null)
+    });
+  }
+  if (distributionBasis === 'workdays' && onChangeDistributionBasis) {
+    activeFilterChips.push({
+      key: 'basis',
+      label: 'Werktage (Mo–Fr)',
+      onRemove: () => onChangeDistributionBasis('calendar_days')
     });
   }
 
@@ -604,6 +627,73 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
                         ))}
                       </div>
                     </div>
+
+                    {onChangeHorizonStartMonth && (
+                      <div>
+                        <label
+                          htmlFor="horizon-start-month"
+                          className="block font-semibold text-slate-600 mb-1"
+                        >
+                          Startmonat
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            id="horizon-start-month"
+                            type="month"
+                            value={horizonStartMonth || ''}
+                            onChange={(e) =>
+                              onChangeHorizonStartMonth(e.target.value || null)
+                            }
+                            className="flex-1 px-2 py-1 rounded-lg border border-slate-300 bg-white text-xs text-slate-900 focus:outline-none focus:border-blue-500"
+                          />
+                          {horizonStartMonth && (
+                            <button
+                              type="button"
+                              onClick={() => onChangeHorizonStartMonth(null)}
+                              className="px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 shrink-0"
+                              title="Startmonat auf aktuellen Monat zurücksetzen"
+                            >
+                              Ab heute
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {onChangeDistributionBasis && (
+                      <div>
+                        <span className="block font-semibold text-slate-600 mb-1">
+                          Aufwandsverteilung
+                        </span>
+                        <div className="inline-flex w-full items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onChangeDistributionBasis('calendar_days')
+                            }
+                            className={`flex-1 px-2 py-1 rounded-md font-medium transition-colors ${
+                              distributionBasis === 'calendar_days'
+                                ? 'bg-white text-slate-900 shadow-sm font-semibold'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            Kalendertage
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onChangeDistributionBasis('workdays')}
+                            className={`flex-1 px-2 py-1 rounded-md font-medium transition-colors ${
+                              distributionBasis === 'workdays'
+                                ? 'bg-blue-50 text-blue-800 shadow-sm font-semibold'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                            title="Berücksichtigt Mo–Fr abzgl. konfigurierter Feiertage"
+                          >
+                            Werktage
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <div className="mt-3.5 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">

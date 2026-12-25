@@ -1,4 +1,9 @@
-import { MonthBucket } from '../types/portfolio';
+import {
+  EffortDistributionBasis,
+  EffortProfile,
+  MonthBucket,
+  QuarterBucket
+} from '../types/portfolio';
 
 const MONTH_NAMES_DE = [
   'Jan',
@@ -145,6 +150,200 @@ export function countWeekdaysInclusive(startIso: string, endIso: string): number
     }
   }
   return count;
+}
+
+/**
+ * Counts workdays (Mon-Fri) minus optional holiday dates (YYYY-MM-DD) inclusive.
+ */
+export function countWorkdaysInclusive(
+  startIso: string,
+  endIso: string,
+  holidays?: Set<string>
+): number {
+  const s = isoToUtcMs(startIso);
+  const e = isoToUtcMs(endIso);
+  if (Number.isNaN(s) || Number.isNaN(e) || e < s) return 0;
+  let count = 0;
+  for (let ms = s; ms <= e; ms += MS_PER_DAY) {
+    const d = new Date(ms);
+    const day = d.getUTCDay();
+    if (day === 0 || day === 6) continue;
+    if (holidays && holidays.size > 0) {
+      const iso = toIsoDate(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+      if (holidays.has(iso)) continue;
+    }
+    count += 1;
+  }
+  return count;
+}
+
+function getEasterSundayIso(year: number): string {
+  // Anonymous Gregorian algorithm (Meeus/Jones/Butcher)
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return toIsoDate(year, month, day);
+}
+
+/**
+ * Returns nationwide German public holidays (YYYY-MM-DD) for the given years.
+ */
+export function getDefaultGermanHolidays(years: number[]): string[] {
+  const uniqueYears = Array.from(new Set(years)).sort((a, b) => a - b);
+  const out = new Set<string>();
+  for (const year of uniqueYears) {
+    const easter = getEasterSundayIso(year);
+    out.add(toIsoDate(year, 1, 1)); // Neujahr
+    out.add(addDaysISO(easter, -2)); // Karfreitag
+    out.add(addDaysISO(easter, 1)); // Ostermontag
+    out.add(toIsoDate(year, 5, 1)); // Tag der Arbeit
+    out.add(addDaysISO(easter, 39)); // Christi Himmelfahrt
+    out.add(addDaysISO(easter, 50)); // Pfingstmontag
+    out.add(toIsoDate(year, 10, 3)); // Tag der Deutschen Einheit
+    out.add(toIsoDate(year, 12, 25)); // 1. Weihnachtstag
+    out.add(toIsoDate(year, 12, 26)); // 2. Weihnachtstag
+  }
+  return Array.from(out).sort();
+}
+
+/**
+ * Groups consecutive MonthBuckets into QuarterBuckets.
+ */
+export function groupMonthsByQuarter(months: MonthBucket[]): QuarterBucket[] {
+  const result: QuarterBucket[] = [];
+  const map = new Map<string, QuarterBucket>();
+  for (const m of months) {
+    const quarter = Math.floor((m.month - 1) / 3) + 1;
+    const key = `${m.year}-Q${quarter}`;
+    let q = map.get(key);
+    if (!q) {
+      q = {
+        key,
+        label: `Q${quarter} ${String(m.year).slice(-2)}`,
+        year: m.year,
+        quarter,
+        monthKeys: [],
+        months: []
+      };
+      map.set(key, q);
+      result.push(q);
+    }
+    q.monthKeys.push(m.key);
+    q.months.push(m);
+  }
+  return result;
+}
+
+function getEffortProfileWeight(
+  profile: EffortProfile,
+  t: number
+): number {
+  if (profile === 'frontloaded') return 1.5 - t;
+  if (profile === 'backloaded') return 0.5 + t;
+  if (profile === 'bell') return 0.5 + Math.sin(Math.PI * t);
+  return 1;
+}
+
+/**
+ * Computes each visible MonthBucket's unrounded effort share for an active project,
+ * respecting distribution basis ('calendar_days' vs 'workdays' minus holidays)
+ * and effort profile ('linear', 'frontloaded', 'backloaded', 'bell').
+ * Normalizes weights across the project's FULL duration so total sum across all
+ * project months equals totalEffort.
+ */
+export function computeProjectMonthlyShares(params: {
+  startDate: string;
+  endDate: string;
+  totalEffort: number;
+  months: MonthBucket[];
+  basis?: EffortDistributionBasis;
+  holidays?: Set<string>;
+  profile?: EffortProfile;
+}): number[] {
+  const {
+    startDate,
+    endDate,
+    totalEffort,
+    months,
+    basis = 'calendar_days',
+    holidays,
+    profile = 'linear'
+  } = params;
+
+  const shares = months.map(() => 0);
+  if (totalEffort <= 0 || months.length === 0) return shares;
+
+  const startParts = parseIsoParts(startDate);
+  const endParts = parseIsoParts(endDate);
+  if (!startParts || !endParts || endDate < startDate) return shares;
+
+  // Build all calendar months spanned by [startDate, endDate]
+  const span: Array<{
+    key: string;
+    calDays: number;
+    workDays: number;
+  }> = [];
+  let y = startParts.year;
+  let m = startParts.month;
+  while (y < endParts.year || (y === endParts.year && m <= endParts.month)) {
+    const mStart = toIsoDate(y, m, 1);
+    const mEnd = toIsoDate(y, m, daysInMonth(y, m));
+    const ovStart = startDate > mStart ? startDate : mStart;
+    const ovEnd = endDate < mEnd ? endDate : mEnd;
+    const calDays = diffDaysInclusive(ovStart, ovEnd);
+    const workDays =
+      basis === 'workdays'
+        ? countWorkdaysInclusive(ovStart, ovEnd, holidays)
+        : calDays;
+    span.push({
+      key: `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}`,
+      calDays,
+      workDays
+    });
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+  }
+
+  if (span.length === 0) return shares;
+
+  const totalWorkDays = span.reduce((s, item) => s + item.workDays, 0);
+  const useWorkdays = basis === 'workdays' && totalWorkDays > 0;
+
+  const weightsByKey = new Map<string, number>();
+  let totalWeight = 0;
+  for (let idx = 0; idx < span.length; idx += 1) {
+    const item = span[idx];
+    const d = useWorkdays ? item.workDays : item.calDays;
+    const t = (idx + 0.5) / span.length;
+    const w = d * getEffortProfileWeight(profile, t);
+    weightsByKey.set(item.key, w);
+    totalWeight += w;
+  }
+
+  if (totalWeight <= 0) return shares;
+
+  for (let i = 0; i < months.length; i += 1) {
+    const w = weightsByKey.get(months[i].key);
+    if (w && w > 0) {
+      shares[i] = totalEffort * (w / totalWeight);
+    }
+  }
+
+  return shares;
 }
 
 /**

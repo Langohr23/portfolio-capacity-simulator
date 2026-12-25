@@ -1,10 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CalendarDays, Check, Palmtree, RotateCcw, X } from 'lucide-react';
-import { MonthBucket, PersonCapacity } from '../types/portfolio';
+import { CalendarDays, Check, Palmtree, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
+import {
+  MonthBucket,
+  PersonCapacity,
+  PersonMonthlyCapacityOverride
+} from '../types/portfolio';
 import {
   getPersonBaseNetCapacityForMonth,
   getPersonNetCapacity,
   getPersonNetCapacityForMonth,
+  normalizeCapacityOverridesMap,
   normalizeVacationsMap,
   round1
 } from '../utils/capacityEngine';
@@ -15,7 +20,11 @@ interface PersonVacationModalProps {
   person: PersonCapacity | null;
   months: MonthBucket[];
   onClose: () => void;
-  onSave: (personId: string, vacations: Record<string, number>) => void;
+  onSave: (
+    personId: string,
+    vacations: Record<string, number>,
+    capacityOverrides?: Record<string, PersonMonthlyCapacityOverride>
+  ) => void;
 }
 
 export const PersonVacationModal: React.FC<PersonVacationModalProps> = ({
@@ -28,12 +37,19 @@ export const PersonVacationModal: React.FC<PersonVacationModalProps> = ({
   const [draftVacations, setDraftVacations] = useState<Record<string, number>>(
     {}
   );
+  const [draftOverrides, setDraftOverrides] = useState<
+    Record<string, PersonMonthlyCapacityOverride>
+  >({});
+  const [showOverrides, setShowOverrides] = useState(false);
   const [rangeStart, setRangeStart] = useState('');
   const [rangeEnd, setRangeEnd] = useState('');
 
   useEffect(() => {
     if (!isOpen || !person) return;
     setDraftVacations(normalizeVacationsMap(person.vacations));
+    const normOverrides = normalizeCapacityOverridesMap(person.capacityOverrides);
+    setDraftOverrides(normOverrides);
+    setShowOverrides(Object.keys(normOverrides).length > 0);
     setRangeStart('');
     setRangeEnd('');
   }, [isOpen, person]);
@@ -103,12 +119,43 @@ export const PersonVacationModal: React.FC<PersonVacationModalProps> = ({
     setRangeEnd('');
   };
 
+  const setMonthOverride = (
+    monthKey: string,
+    field: 'gross' | 'runPct',
+    rawVal: string
+  ) => {
+    const trimmed = rawVal.trim();
+    const parsed = parseFloat(trimmed);
+    setDraftOverrides((prev) => {
+      const next = { ...prev };
+      const current: PersonMonthlyCapacityOverride = { ...(next[monthKey] || {}) };
+      if (!trimmed || !isFinite(parsed) || parsed < 0) {
+        delete current[field];
+      } else if (field === 'gross') {
+        current.gross = round1(Math.min(40, parsed));
+      } else {
+        current.runPct = Math.round(Math.min(100, parsed));
+      }
+      if (current.gross === undefined && current.runPct === undefined) {
+        delete next[monthKey];
+      } else {
+        next[monthKey] = current;
+      }
+      return next;
+    });
+  };
+
   const handleClearAll = () => {
     setDraftVacations({});
+    setDraftOverrides({});
   };
 
   const handleConfirmSave = () => {
-    onSave(person.id, normalizeVacationsMap(draftVacations));
+    onSave(
+      person.id,
+      normalizeVacationsMap(draftVacations),
+      normalizeCapacityOverridesMap(draftOverrides)
+    );
   };
 
   return (
@@ -218,31 +265,52 @@ export const PersonVacationModal: React.FC<PersonVacationModalProps> = ({
 
           {/* Monthly grid */}
           <div>
-            <div className="flex items-center justify-between mb-2.5">
+            <div className="flex items-center justify-between mb-2.5 flex-wrap gap-2">
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 Monatliche Urlaubs-PT im Planungshorizont
               </h4>
-              <span className="text-[11px] text-slate-500">
-                Verfügbare Kapazität wird auf min. 0 PT begrenzt
-              </span>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowOverrides((v) => !v)}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold transition-colors ${
+                    showOverrides
+                      ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3 h-3" />
+                  Kapazitäts-Overrides {showOverrides ? 'ausblenden' : 'anzeigen'}
+                </button>
+                <span className="text-[11px] text-slate-500 hidden sm:inline">
+                  Min. 0 PT
+                </span>
+              </div>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
               {months.map((m) => {
                 const vacPt = draftVacations[m.key] ?? 0;
+                const ovr = draftOverrides[m.key];
+                const hasOvr =
+                  ovr !== undefined &&
+                  (ovr.gross !== undefined || ovr.runPct !== undefined);
                 const draftPerson: PersonCapacity = {
                   ...person,
-                  vacations: draftVacations
+                  vacations: draftVacations,
+                  capacityOverrides: draftOverrides
                 };
                 const baseNet = getPersonBaseNetCapacityForMonth(draftPerson, m);
                 const availNet = getPersonNetCapacityForMonth(draftPerson, m);
                 const hasVac = vacPt > 0;
-                const contractEnded = baseNet <= 0;
+                const contractEnded = baseNet <= 0 && !hasOvr;
 
                 return (
                   <div
                     key={m.key}
                     className={`rounded-xl border p-2.5 transition-colors ${
-                      hasVac
+                      hasOvr
+                        ? 'border-indigo-300 bg-indigo-50/40'
+                        : hasVac
                         ? 'border-sky-300 bg-sky-50/70'
                         : contractEnded
                         ? 'border-slate-200 bg-slate-100/70'
@@ -251,7 +319,15 @@ export const PersonVacationModal: React.FC<PersonVacationModalProps> = ({
                   >
                     <div className="flex items-center justify-between text-[11px] font-semibold text-slate-700 mb-1.5">
                       <span>{m.label}</span>
-                      {hasVac && <Palmtree className="w-3 h-3 text-sky-600" />}
+                      <div className="flex items-center gap-1">
+                        {hasOvr && (
+                          <span
+                            className="w-1.5 h-1.5 rounded-full bg-indigo-500"
+                            title="Monats-Override aktiv"
+                          />
+                        )}
+                        {hasVac && <Palmtree className="w-3 h-3 text-sky-600" />}
+                      </div>
                     </div>
                     <div className="flex items-center gap-1">
                       <input
@@ -273,6 +349,38 @@ export const PersonVacationModal: React.FC<PersonVacationModalProps> = ({
                         PT
                       </span>
                     </div>
+                    {showOverrides && (
+                      <div className="mt-1.5 pt-1.5 border-t border-slate-200/80 grid grid-cols-2 gap-1">
+                        <input
+                          type="number"
+                          min={0}
+                          max={40}
+                          step={0.5}
+                          value={ovr?.gross ?? ''}
+                          placeholder={`${person.grossCapacityPerMonth}`}
+                          onChange={(e) =>
+                            setMonthOverride(m.key, 'gross', e.target.value)
+                          }
+                          title="Abweichende Brutto-PT für diesen Monat"
+                          aria-label={`Brutto-PT Override ${m.label}`}
+                          className="w-full px-1.5 py-0.5 rounded border border-indigo-200 bg-white text-[10px] tabular-nums text-right text-slate-800 placeholder:text-slate-300"
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step={5}
+                          value={ovr?.runPct ?? ''}
+                          placeholder={`${person.runPct}%`}
+                          onChange={(e) =>
+                            setMonthOverride(m.key, 'runPct', e.target.value)
+                          }
+                          title="Abweichender Run-% für diesen Monat"
+                          aria-label={`Run-% Override ${m.label}`}
+                          className="w-full px-1.5 py-0.5 rounded border border-indigo-200 bg-white text-[10px] tabular-nums text-right text-slate-800 placeholder:text-slate-300"
+                        />
+                      </div>
+                    )}
                     <div
                       className={`mt-1 text-[10px] tabular-nums ${
                         contractEnded
@@ -285,13 +393,18 @@ export const PersonVacationModal: React.FC<PersonVacationModalProps> = ({
                       }`}
                     >
                       {contractEnded
-                        ? 'Vertragsende'
+                        ? 'Nicht verfügbar'
                         : `→ ${availNet} PT frei`}
                     </div>
                   </div>
                 );
               })}
             </div>
+            {showOverrides && (
+              <p className="mt-2 text-[10px] text-indigo-700">
+                Override-Felder links = Brutto-PT, rechts = Run-% (leer lassen für Standardwert der Person).
+              </p>
+            )}
           </div>
         </div>
 

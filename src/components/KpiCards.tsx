@@ -2,6 +2,7 @@ import React from 'react';
 import {
   AlertTriangle,
   BatteryCharging,
+  Coins,
   GitBranch,
   PauseCircle
 } from 'lucide-react';
@@ -35,6 +36,17 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
       (kpis.freeQuarterCapacityPt - kpis.originalFreeQuarterCapacityPt) * 10
     ) / 10;
 
+  const showExternalBudget = Boolean(kpis.hasExternalDayRates);
+  const displayedExtCost = isOriginalView
+    ? kpis.originalExternalCostEur ?? 0
+    : kpis.externalCostEur ?? 0;
+  const extCostDelta =
+    Math.round(
+      ((kpis.externalCostEur ?? 0) - (kpis.originalExternalCostEur ?? 0))
+    );
+  const fmtEur = (val: number) =>
+    `${new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 }).format(val)} €`;
+
   const cardPad = compact ? 'p-3' : 'p-4';
   const iconSize = compact ? 'w-7 h-7' : 'w-8 h-8';
   const valSize = compact ? 'text-xl' : 'text-2xl';
@@ -42,7 +54,11 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
   const mtSub = compact ? 'mt-1 truncate' : 'mt-1.5';
 
   return (
-    <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 ${compact ? 'gap-3' : 'gap-4'}`}>
+    <div
+      className={`grid grid-cols-1 sm:grid-cols-2 ${
+        showExternalBudget ? 'lg:grid-cols-5' : 'lg:grid-cols-4'
+      } ${compact ? 'gap-3' : 'gap-4'}`}
+    >
       {/* KPI 1: Überlastete Monate */}
       <div
         className={`rounded-xl border ${cardPad} bg-white shadow-xs ${
@@ -214,6 +230,40 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
           )}
         </p>
       </div>
+
+      {/* KPI 5 (optional): Externes Budget */}
+      {showExternalBudget && (
+        <div className={`rounded-xl border border-amber-200 ${cardPad} bg-white shadow-xs`}>
+          <div className={`flex items-center justify-between ${mbHead}`}>
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              Ext. Budget (Horizont)
+            </span>
+            <div className={`${iconSize} rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center`}>
+              <Coins className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <span className={`${valSize} font-bold text-slate-900 tabular-nums`}>
+              {fmtEur(displayedExtCost)}
+            </span>
+          </div>
+          <p className={`${mtSub} text-xs text-slate-500 tabular-nums`}>
+            {isOriginalView ? (
+              'Aus Tagessätzen externer Personen'
+            ) : extCostDelta === 0 ? (
+              `Unverändert ggü. Original (${fmtEur(kpis.originalExternalCostEur ?? 0)})`
+            ) : extCostDelta < 0 ? (
+              <span className="text-emerald-700 font-medium">
+                {fmtEur(extCostDelta)} ggü. Original
+              </span>
+            ) : (
+              <span className="text-amber-700 font-medium">
+                +{fmtEur(extCostDelta)} ggü. Original
+              </span>
+            )}
+          </p>
+        </div>
+      )}
     </div>
   );
 };

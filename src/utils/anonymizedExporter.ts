@@ -13,6 +13,7 @@ import {
   resolveLayerConfig
 } from '../types/portfolio';
 import {
+  EffortCalcOptions,
   calculateMonthlySeries,
   detectDependencyConflicts,
   getAssignedEffortSum,
@@ -29,7 +30,7 @@ import {
   round1
 } from './capacityEngine';
 import { triggerTextDownload } from './csvExporter';
-import { diffDaysInclusive } from './dateUtils';
+import { computeProjectMonthlyShares } from './dateUtils';
 
 export interface AnonymizedExportOptions {
   mode: ScenarioView;
@@ -160,6 +161,7 @@ export interface BuildAnonymizedPlanExportParams {
   horizonMonths: 12 | 15 | 18;
   options: AnonymizedExportOptions;
   conflictsMap?: Map<string, DependencyConflict[]>;
+  calcOptions?: EffortCalcOptions;
 }
 
 function mapMonthlyPoints(
@@ -256,29 +258,35 @@ function distributeEffortByMonth(
   startDate: string | null,
   endDate: string | null,
   isActive: boolean,
-  months: MonthBucket[]
+  months: MonthBucket[],
+  profile: Project['effortProfile'] = 'linear',
+  calcOptions?: EffortCalcOptions
 ): Record<string, number> {
   const result: Record<string, number> = {};
   if (!isActive || !startDate || !endDate || effort <= 0) {
     return result;
   }
 
-  const totalDays = diffDaysInclusive(startDate, endDate);
-  if (totalDays <= 0) {
-    return result;
-  }
+  const holidaysSet = calcOptions?.holidays
+    ? calcOptions.holidays instanceof Set
+      ? calcOptions.holidays
+      : new Set(calcOptions.holidays)
+    : undefined;
 
-  for (const m of months) {
-    const overlapStart = startDate > m.startIso ? startDate : m.startIso;
-    const overlapEnd = endDate < m.endIso ? endDate : m.endIso;
-    if (overlapEnd < overlapStart) continue;
+  const shares = computeProjectMonthlyShares({
+    startDate,
+    endDate,
+    totalEffort: effort,
+    months,
+    basis: calcOptions?.distributionBasis ?? 'calendar_days',
+    holidays: holidaysSet,
+    profile: profile ?? 'linear'
+  });
 
-    const overlapDays = diffDaysInclusive(overlapStart, overlapEnd);
-    if (overlapDays <= 0) continue;
-
-    const monthlyShare = round1(effort * (overlapDays / totalDays));
+  for (let i = 0; i < months.length; i++) {
+    const monthlyShare = round1(shares[i]);
     if (monthlyShare > 0) {
-      result[m.key] = monthlyShare;
+      result[months[i].key] = monthlyShare;
     }
   }
 
@@ -301,7 +309,8 @@ export function buildAnonymizedPlanExport(
     layers = DEFAULT_LAYERS,
     months,
     horizonMonths,
-    options
+    options,
+    calcOptions
   } = params;
 
   const mode = options.mode;
@@ -341,7 +350,8 @@ export function buildAnonymizedPlanExport(
       'ALL',
       'ALL',
       'ALL',
-      layers
+      layers,
+      calcOptions
     )
   );
 
@@ -447,7 +457,8 @@ export function buildAnonymizedPlanExport(
           'ALL',
           'ALL',
           'ALL',
-          layers
+          layers,
+          calcOptions
         )
       )
     };
@@ -534,7 +545,8 @@ export function buildAnonymizedPlanExport(
             'ALL',
             'ALL',
             dept.id,
-            layers
+            layers,
+            calcOptions
           )
         )
       };
@@ -654,7 +666,9 @@ export function buildAnonymizedPlanExport(
             dates.startDate,
             dates.endDate,
             isActiveScheduled,
-            months
+            months,
+            project.effortProfile,
+            calcOptions
           )
         };
       })
@@ -676,7 +690,9 @@ export function buildAnonymizedPlanExport(
             dates.startDate,
             dates.endDate,
             isActiveScheduled,
-            months
+            months,
+            project.effortProfile,
+            calcOptions
           )
         };
       })

@@ -43,12 +43,15 @@ describe('storage & scenarioIO', () => {
     }
   });
 
-  it('saves, loads and clears persisted v6 state cleanly', () => {
+  it('saves, loads and clears persisted v7 state cleanly', () => {
     savePersistedState({
-      version: 6,
+      version: 7,
       datasetName: 'Aktuelles Portfolio',
       isDemo: false,
       horizonMonths: 12,
+      horizonStartMonth: '2027-04',
+      distributionBasis: 'workdays',
+      holidays: ['2027-01-01', '2027-12-25'],
       projects: [
         {
           id: 'p1',
@@ -67,6 +70,8 @@ describe('storage & scenarioIO', () => {
           originalEndDate: '2027-02-28',
           originalEffortDays: 20,
           effortDays: 20,
+          effortProfile: 'frontloaded',
+          requiredSkills: ['Cloud', 'IAM'],
           score: 50,
           dependencies: [],
           originalStatus: 'active',
@@ -93,6 +98,10 @@ describe('storage & scenarioIO', () => {
           skills: ['Cloud'],
           grossCapacityPerMonth: 20,
           runPct: 40,
+          resourceType: 'external',
+          startDate: '2027-01-15',
+          dayRate: 1200,
+          capacityOverrides: { '2027-02': { gross: 16, runPct: 25 } },
           vacations: { '2027-01': 2 }
         }
       ],
@@ -112,10 +121,20 @@ describe('storage & scenarioIO', () => {
     expect(storageMock.getItem(STORAGE_KEY)).not.toBeNull();
     const loaded = loadPersistedState();
     expect(loaded).not.toBeNull();
-    expect(loaded?.version).toBe(6);
+    expect(loaded?.version).toBe(7);
     expect(loaded?.datasetName).toBe('Aktuelles Portfolio');
+    expect(loaded?.horizonStartMonth).toBe('2027-04');
+    expect(loaded?.distributionBasis).toBe('workdays');
+    expect(loaded?.holidays).toEqual(['2027-01-01', '2027-12-25']);
+    expect(loaded?.projects[0].effortProfile).toBe('frontloaded');
+    expect(loaded?.projects[0].requiredSkills).toEqual(['Cloud', 'IAM']);
     expect(loaded?.teamCapacities[0].runPct).toBe(35);
     expect(loaded?.people?.[0].vacations).toEqual({ '2027-01': 2 });
+    expect(loaded?.people?.[0].startDate).toBe('2027-01-15');
+    expect(loaded?.people?.[0].dayRate).toBe(1200);
+    expect(loaded?.people?.[0].capacityOverrides).toEqual({
+      '2027-02': { gross: 16, runPct: 25 }
+    });
     expect(loaded?.scenarios?.[0].description).toBe(
       'Fokus Compliance ohne neue Externe'
     );
@@ -129,7 +148,7 @@ describe('storage & scenarioIO', () => {
     storageMock.setItem(
       STORAGE_KEY,
       JSON.stringify({
-        version: 6,
+        version: 7,
         datasetName: 'Broken',
         projects: [],
         teamCapacities: []
@@ -138,12 +157,15 @@ describe('storage & scenarioIO', () => {
     expect(loadPersistedState()).toBeNull();
   });
 
-  it('returns version 6 and preserves vacations in parseScenarioJson', () => {
+  it('returns version 7 and preserves v7 fields in parseScenarioJson', () => {
     const raw = JSON.stringify({
       format: SCENARIO_FORMAT,
-      version: 6,
+      version: 7,
       datasetName: 'Test-Szenario',
       horizonMonths: 12,
+      horizonStartMonth: '2027-05',
+      distributionBasis: 'workdays',
+      holidays: ['2027-05-01'],
       projects: [
         {
           id: 'p1',
@@ -152,6 +174,8 @@ describe('storage & scenarioIO', () => {
           layer: 'Grow',
           teams: ['Team A'],
           effortDays: 10,
+          effortProfile: 'bell',
+          requiredSkills: ['Security'],
           status: 'active'
         }
       ],
@@ -170,6 +194,10 @@ describe('storage & scenarioIO', () => {
           skills: ['Cloud'],
           grossCapacityPerMonth: 20,
           runPct: 40,
+          resourceType: 'external',
+          startDate: '2027-02-01',
+          dayRate: 950,
+          capacityOverrides: { '2027-03': { gross: 15 } },
           vacations: { '2027-03': 5 }
         }
       ],
@@ -188,8 +216,18 @@ describe('storage & scenarioIO', () => {
     const result = parseScenarioJson(raw);
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.data.version).toBe(6);
+      expect(result.data.version).toBe(7);
+      expect(result.data.horizonStartMonth).toBe('2027-05');
+      expect(result.data.distributionBasis).toBe('workdays');
+      expect(result.data.holidays).toEqual(['2027-05-01']);
+      expect(result.data.projects[0].effortProfile).toBe('bell');
+      expect(result.data.projects[0].requiredSkills).toEqual(['Security']);
       expect(result.data.people?.[0].vacations).toEqual({ '2027-03': 5 });
+      expect(result.data.people?.[0].startDate).toBe('2027-02-01');
+      expect(result.data.people?.[0].dayRate).toBe(950);
+      expect(result.data.people?.[0].capacityOverrides).toEqual({
+        '2027-03': { gross: 15 }
+      });
       expect(result.data.scenarios?.[0].description).toBe(
         'Ohne Überlast in Q2'
       );
@@ -199,7 +237,7 @@ describe('storage & scenarioIO', () => {
   it('rejects scenario team entries without valid runPct', () => {
     const raw = JSON.stringify({
       format: SCENARIO_FORMAT,
-      version: 6,
+      version: 7,
       projects: [
         {
           id: 'p1',

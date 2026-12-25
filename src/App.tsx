@@ -6,6 +6,7 @@ import {
   GitCompare,
   Inbox,
   Layers,
+  Sparkles,
   Undo2,
   Users,
   X
@@ -36,6 +37,7 @@ import {
   ScenarioComparisonRow
 } from './components/ScenarioComparisonPanel';
 import { ScenarioMetaModal } from './components/ScenarioMetaModal';
+import { SkillGapOverview } from './components/SkillGapOverview';
 import { TeamWorkloadOverview } from './components/TeamWorkloadOverview';
 import { TopControlBar } from './components/TopControlBar';
 import { UnscheduledBacklog } from './components/UnscheduledBacklog';
@@ -47,8 +49,10 @@ import {
   DEFAULT_DEPARTMENTS,
   DEFAULT_LAYERS,
   Department,
+  EffortDistributionBasis,
   LayerConfig,
   PersonCapacity,
+  PersonMonthlyCapacityOverride,
   PortfolioLayer,
   Project,
   ProjectAssignment,
@@ -60,11 +64,14 @@ import {
   UNASSIGNED_DEPARTMENT_ID
 } from './types/portfolio';
 import {
+  EffortCalcOptions,
   calculateDepartmentLoadSummaries,
+  calculateExternalBudgetSummary,
   calculateLayerMix,
   calculateMonthProjectBreakdown,
   calculateMonthlySeries,
   calculatePersonLoadSummaries,
+  calculateSkillGapSummaries,
   calculateTeamLoadSummaries,
   computeKpis,
   detectDependencyConflicts,
@@ -77,6 +84,8 @@ import {
   getUnassignedProjectEffort,
   isProjectMandatory,
   isProjectModified,
+  normalizeCapacityOverridesMap,
+  normalizeHolidaysList,
   normalizeVacationsMap
 } from './utils/capacityEngine';
 import {
@@ -170,6 +179,16 @@ export function App() {
   const [horizonMonths, setHorizonMonths] = useState<12 | 15 | 18>(
     () => initialPersisted?.horizonMonths ?? 15
   );
+  const [horizonStartMonth, setHorizonStartMonth] = useState<string>(
+    () => initialPersisted?.horizonStartMonth ?? ''
+  );
+  const [distributionBasis, setDistributionBasis] =
+    useState<EffortDistributionBasis>(
+      () => initialPersisted?.distributionBasis ?? 'calendar_days'
+    );
+  const [holidays, setHolidays] = useState<string[]>(() =>
+    normalizeHolidaysList(initialPersisted?.holidays ?? [])
+  );
   const [jiraBaseUrl, setJiraBaseUrl] = useState<string>(
     () => initialPersisted?.jiraBaseUrl ?? ''
   );
@@ -195,7 +214,7 @@ export function App() {
   const [pendingCsvFile, setPendingCsvFile] = useState<File | null>(null);
   const [activeView, setActiveView] = useState<AppView>('projects');
   const [analysisTab, setAnalysisTab] = useState<
-    'departments' | 'teams' | 'people' | 'scenarios' | 'backlog'
+    'departments' | 'teams' | 'people' | 'skills' | 'scenarios' | 'backlog'
   >('departments');
   const [isPresentationFocus, setIsPresentationFocus] = useState(false);
   const [capacityConfigTab, setCapacityConfigTab] =
@@ -292,7 +311,7 @@ export function App() {
   const compareScenario = useMemo(
     () =>
       compareScenarioId &&
-      (scenarioView === 'original' || compareScenarioId !== activeScenario?.id)
+        (scenarioView === 'original' || compareScenarioId !== activeScenario?.id)
         ? scenarios.find((s) => s.id === compareScenarioId) || null
         : null,
     [scenarios, compareScenarioId, activeScenario?.id, scenarioView]
@@ -379,10 +398,13 @@ export function App() {
   useEffect(() => {
     if (baseProjects.length > 0) {
       savePersistedState({
-        version: 6,
+        version: 7,
         datasetName,
         isDemo,
         horizonMonths,
+        horizonStartMonth: horizonStartMonth || undefined,
+        distributionBasis,
+        holidays,
         projects,
         layers,
         departments,
@@ -404,6 +426,9 @@ export function App() {
     datasetName,
     isDemo,
     horizonMonths,
+    horizonStartMonth,
+    distributionBasis,
+    holidays,
     jiraBaseUrl,
     scenarios,
     activeScenario?.id,
@@ -431,11 +456,27 @@ export function App() {
     setAppliedChangeIds([]);
   };
 
-  // Horizon starting from current month
+  // Horizon starting from configured start month or current month
   const months = useMemo(() => {
+    const match = /^(\d{4})-(\d{2})$/.exec((horizonStartMonth || '').trim());
+    if (match) {
+      const y = Number(match[1]);
+      const m = Number(match[2]) - 1;
+      if (isFinite(y) && y >= 2000 && y <= 2100 && m >= 0 && m <= 11) {
+        return generateMonthHorizon(y, m, horizonMonths);
+      }
+    }
     const { year, month } = getCurrentMonthStart();
     return generateMonthHorizon(year, month, horizonMonths);
-  }, [horizonMonths]);
+  }, [horizonMonths, horizonStartMonth]);
+
+  const calcOptions = useMemo<EffortCalcOptions>(
+    () => ({
+      distributionBasis,
+      holidays
+    }),
+    [distributionBasis, holidays]
+  );
 
   const handleLoadDemo = () => {
     const demo = createDemoPortfolio();
@@ -488,6 +529,9 @@ export function App() {
     setPeople([]);
     setDatasetName('');
     setIsDemo(false);
+    setHorizonStartMonth('');
+    setDistributionBasis('calendar_days');
+    setHolidays([]);
     resetAllFilters();
     setScenarioView('simulated');
     setActiveView('projects');
@@ -529,13 +573,12 @@ export function App() {
       const s = res.merged.summary;
       setNotification({
         type: 'success',
-        message: `Delta-Import abgeschlossen: +${s.addedCount} neu, ~${s.updatedCount} aktualisiert, ${s.unchangedCount} unverändert${
-          s.removedCount > 0
-            ? `, ${s.removedCount} entfernt`
-            : s.keptCount > 0
+        message: `Delta-Import abgeschlossen: +${s.addedCount} neu, ~${s.updatedCount} aktualisiert, ${s.unchangedCount} unverändert${s.removedCount > 0
+          ? `, ${s.removedCount} entfernt`
+          : s.keptCount > 0
             ? `, ${s.keptCount} beibehalten`
             : ''
-        }.`
+          }.`
       });
       return;
     }
@@ -638,10 +681,10 @@ export function App() {
       scenarios: prev.scenarios.map((s) =>
         s.id === scenarioId
           ? {
-              ...s,
-              name: trimmedName,
-              description: trimmedDescription || undefined
-            }
+            ...s,
+            name: trimmedName,
+            description: trimmedDescription || undefined
+          }
           : s
       )
     }));
@@ -706,8 +749,7 @@ export function App() {
       warnings.push(
         `Das neue Enddatum (${formatDateDE(
           nextEndDate
-        )}) überschreitet die harte Frist${
-          project.deadlineLabel ? ` „${project.deadlineLabel}“` : ''
+        )}) überschreitet die harte Frist${project.deadlineLabel ? ` „${project.deadlineLabel}“` : ''
         } (${formatDateDE(project.hardDeadline)}).`
       );
     }
@@ -751,10 +793,10 @@ export function App() {
       nextStatus === 'paused'
         ? 'Pausieren'
         : nextStatus === 'stopped'
-        ? 'Stoppen / Abbrechen'
-        : nextStatus === 'completed'
-        ? 'Als abgeschlossen markieren'
-        : 'Reaktivieren';
+          ? 'Stoppen / Abbrechen'
+          : nextStatus === 'completed'
+            ? 'Als abgeschlossen markieren'
+            : 'Reaktivieren';
 
     runWithCabGuard(
       project,
@@ -768,10 +810,10 @@ export function App() {
             prev.map((p) =>
               p.id === projectId
                 ? {
-                    ...p,
-                    status: nextStatus,
-                    ...applyCabReasonPatch(p, overrideReason)
-                  }
+                  ...p,
+                  status: nextStatus,
+                  ...applyCabReasonPatch(p, overrideReason)
+                }
                 : p
             ),
           [projectId]
@@ -803,13 +845,13 @@ export function App() {
             prev.map((p) =>
               p.id === projectId
                 ? {
-                    ...p,
-                    startDate: null,
-                    endDate: null,
-                    shiftMonths: 0,
-                    status: 'active',
-                    ...applyCabReasonPatch(p, overrideReason)
-                  }
+                  ...p,
+                  startDate: null,
+                  endDate: null,
+                  shiftMonths: 0,
+                  status: 'active',
+                  ...applyCabReasonPatch(p, overrideReason)
+                }
                 : p
             ),
           [projectId]
@@ -845,12 +887,12 @@ export function App() {
               prev.map((p) =>
                 peerIds.has(p.id)
                   ? {
-                      ...p,
-                      status: 'paused',
-                      cabDecisionReason: reason,
-                      isOverrideDecision:
-                        p.id === mandatoryPeer.id ? true : p.isOverrideDecision
-                    }
+                    ...p,
+                    status: 'paused',
+                    cabDecisionReason: reason,
+                    isOverrideDecision:
+                      p.id === mandatoryPeer.id ? true : p.isOverrideDecision
+                  }
                   : p
               ),
             peers.map((p) => p.id)
@@ -868,9 +910,8 @@ export function App() {
     );
     setNotification({
       type: 'success',
-      message: `${peers.map((p) => p.key).join(', ')} pausiert (Entweder-oder-Gruppe „${
-        project.exclusiveGroup
-      }“).`
+      message: `${peers.map((p) => p.key).join(', ')} pausiert (Entweder-oder-Gruppe „${project.exclusiveGroup
+        }“).`
     });
   };
 
@@ -899,8 +940,7 @@ export function App() {
       warnings.push(
         `Das neue Enddatum (${formatDateDE(
           nextEnd
-        )}) überschreitet die harte Frist${
-          project.deadlineLabel ? ` „${project.deadlineLabel}“` : ''
+        )}) überschreitet die harte Frist${project.deadlineLabel ? ` „${project.deadlineLabel}“` : ''
         } (${formatDateDE(project.hardDeadline)}).`
       );
     }
@@ -954,9 +994,9 @@ export function App() {
       project.originalStartDate &&
       project.originalEndDate &&
       project.startDate ===
-        addMonthsISO(project.originalStartDate, project.shiftMonths) &&
+      addMonthsISO(project.originalStartDate, project.shiftMonths) &&
       project.endDate ===
-        addMonthsISO(project.originalEndDate, project.shiftMonths);
+      addMonthsISO(project.originalEndDate, project.shiftMonths);
 
     const nextStart =
       isPureShift && project.originalStartDate
@@ -970,13 +1010,13 @@ export function App() {
       isPureShift && project.originalStartDate && project.originalEndDate
         ? project.shiftMonths + delta
         : !project.wasUnscheduled
-        ? computeExactMonthShift(
+          ? computeExactMonthShift(
             project.originalStartDate,
             project.originalEndDate,
             nextStart,
             nextEnd
           ) ?? 0
-        : 0;
+          : 0;
 
     if (delta > 0) {
       const cascade = previewCascadeForShift(
@@ -1018,12 +1058,12 @@ export function App() {
             prev.map((p) =>
               p.id === projectId
                 ? {
-                    ...p,
-                    startDate: nextStart,
-                    endDate: nextEnd,
-                    shiftMonths: nextShift,
-                    ...applyCabReasonPatch(p, overrideReason)
-                  }
+                  ...p,
+                  startDate: nextStart,
+                  endDate: nextEnd,
+                  shiftMonths: nextShift,
+                  ...applyCabReasonPatch(p, overrideReason)
+                }
                 : p
             ),
           [projectId]
@@ -1045,11 +1085,11 @@ export function App() {
     const isDelayed = Boolean(project.endDate && endIso > project.endDate);
     const exactShift = !project.wasUnscheduled
       ? computeExactMonthShift(
-          project.originalStartDate,
-          project.originalEndDate,
-          startIso,
-          endIso
-        ) ?? 0
+        project.originalStartDate,
+        project.originalEndDate,
+        startIso,
+        endIso
+      ) ?? 0
       : 0;
 
     if (isDelayed) {
@@ -1115,12 +1155,12 @@ export function App() {
         prev.map((p) =>
           p.id === projectId
             ? {
-                ...p,
-                startDate: startIso,
-                endDate: endIso,
-                status: 'active',
-                shiftMonths: 0
-              }
+              ...p,
+              startDate: startIso,
+              endDate: endIso,
+              status: 'active',
+              shiftMonths: 0
+            }
             : p
         ),
       [projectId]
@@ -1135,24 +1175,24 @@ export function App() {
         prev.map((p) =>
           p.id === projectId
             ? {
-                ...p,
-                startDate: p.originalStartDate,
-                endDate: p.originalEndDate,
-                status: p.originalStatus,
-                layer: p.originalLayer,
-                teams: p.originalTeams ? [...p.originalTeams] : p.teams,
-                effortDays:
-                  p.originalEffortDays !== undefined
-                    ? p.originalEffortDays
-                    : p.effortDays,
-                shiftMonths: 0,
-                multiTeamMode: 'split',
-                pinnedTeam: undefined,
-                assignments: (p.originalAssignments || []).map((a) => ({ ...a })),
-                projectLeadId: p.originalProjectLeadId ?? null,
-                cabDecisionReason: '',
-                isOverrideDecision: false
-              }
+              ...p,
+              startDate: p.originalStartDate,
+              endDate: p.originalEndDate,
+              status: p.originalStatus,
+              layer: p.originalLayer,
+              teams: p.originalTeams ? [...p.originalTeams] : p.teams,
+              effortDays:
+                p.originalEffortDays !== undefined
+                  ? p.originalEffortDays
+                  : p.effortDays,
+              shiftMonths: 0,
+              multiTeamMode: 'split',
+              pinnedTeam: undefined,
+              assignments: (p.originalAssignments || []).map((a) => ({ ...a })),
+              projectLeadId: p.originalProjectLeadId ?? null,
+              cabDecisionReason: '',
+              isOverrideDecision: false
+            }
             : p
         ),
       [projectId]
@@ -1172,10 +1212,10 @@ export function App() {
         prev.map((p) =>
           p.id === projectId
             ? {
-                ...p,
-                multiTeamMode: pinnedTeam ? 'single' : 'split',
-                pinnedTeam: pinnedTeam || undefined
-              }
+              ...p,
+              multiTeamMode: pinnedTeam ? 'single' : 'split',
+              pinnedTeam: pinnedTeam || undefined
+            }
             : p
         ),
       [projectId]
@@ -1192,9 +1232,8 @@ export function App() {
     setScenarioView('simulated');
     setNotification({
       type: 'success',
-      message: `What-If-Projekt ${newProject.key} („${newProject.title}“) wurde in „${
-        activeScenario?.name || 'Simuliert'
-      }“ angelegt.`
+      message: `What-If-Projekt ${newProject.key} („${newProject.title}“) wurde in „${activeScenario?.name || 'Simuliert'
+        }“ angelegt.`
     });
   };
 
@@ -1281,7 +1320,9 @@ export function App() {
             hardDeadline: payload.hardDeadline,
             deadlineLabel: payload.deadlineLabel,
             exclusiveGroup: payload.exclusiveGroup,
-            cabDecisionReason: payload.cabDecisionReason
+            cabDecisionReason: payload.cabDecisionReason,
+            effortProfile: payload.effortProfile,
+            requiredSkills: payload.requiredSkills
           };
         }),
       [projectId]
@@ -1333,22 +1374,33 @@ export function App() {
 
   const handleSavePersonVacations = (
     personId: string,
-    vacations: Record<string, number>
+    vacations: Record<string, number>,
+    capacityOverrides?: Record<string, PersonMonthlyCapacityOverride>
   ) => {
     const normalized = normalizeVacationsMap(vacations);
+    const normalizedOverrides =
+      capacityOverrides !== undefined
+        ? normalizeCapacityOverridesMap(capacityOverrides)
+        : undefined;
     let targetName = '';
     setPeople((prev) =>
       prev.map((p) => {
         if (p.id !== personId) return p;
         targetName = p.name;
-        return { ...p, vacations: normalized };
+        return {
+          ...p,
+          vacations: normalized,
+          ...(normalizedOverrides !== undefined
+            ? { capacityOverrides: normalizedOverrides }
+            : {})
+        };
       })
     );
     setVacationModalPersonId(null);
     setNotification({
       type: 'success',
       message: targetName
-        ? `Urlaube / Abwesenheiten für ${targetName} gespeichert.`
+        ? `Urlaube / Kapazitäts-Overrides für ${targetName} gespeichert.`
         : 'Urlaube / Abwesenheiten gespeichert.'
     });
   };
@@ -1391,12 +1443,12 @@ export function App() {
       });
       const nextOrigTeams: string[] | undefined = p.originalTeams
         ? Array.from(
-            new Set(
-              p.originalTeams.map((t) =>
-                hasTeamRenames ? teamRenames[t] ?? t : t
-              )
+          new Set(
+            p.originalTeams.map((t) =>
+              hasTeamRenames ? teamRenames[t] ?? t : t
             )
           )
+        )
         : undefined;
       const nextPinned =
         hasTeamRenames && p.pinnedTeam
@@ -1550,6 +1602,9 @@ export function App() {
       datasetName,
       isDemo,
       horizonMonths,
+      horizonStartMonth: horizonStartMonth || undefined,
+      distributionBasis,
+      holidays,
       projects,
       layers,
       departments,
@@ -1602,6 +1657,9 @@ export function App() {
     setDatasetName(loaded.datasetName);
     setIsDemo(loaded.isDemo);
     setHorizonMonths(loaded.horizonMonths);
+    setHorizonStartMonth(loaded.horizonStartMonth ?? '');
+    setDistributionBasis(loaded.distributionBasis ?? 'calendar_days');
+    setHolidays(normalizeHolidaysList(loaded.holidays ?? []));
     applyFilterState({
       selectedDepartmentId: loaded.selectedDepartmentId ?? 'ALL',
       selectedTeam: loaded.selectedTeam ?? 'ALL',
@@ -1754,7 +1812,8 @@ export function App() {
         selectedPersonId,
         selectedResourceType,
         selectedDepartmentId,
-        layers
+        layers,
+        calcOptions
       ),
     [
       projects,
@@ -1766,7 +1825,8 @@ export function App() {
       selectedLayer,
       people,
       selectedPersonId,
-      selectedResourceType
+      selectedResourceType,
+      calcOptions
     ]
   );
 
@@ -1783,7 +1843,8 @@ export function App() {
         selectedPersonId,
         selectedResourceType,
         selectedDepartmentId,
-        layers
+        layers,
+        calcOptions
       ),
     [
       projects,
@@ -1795,7 +1856,8 @@ export function App() {
       selectedLayer,
       people,
       selectedPersonId,
-      selectedResourceType
+      selectedResourceType,
+      calcOptions
     ]
   );
 
@@ -1816,7 +1878,8 @@ export function App() {
       selectedPersonId,
       selectedResourceType,
       selectedDepartmentId,
-      layers
+      layers,
+      calcOptions
     );
   }, [
     compareScenario,
@@ -1829,7 +1892,8 @@ export function App() {
     selectedPersonId,
     selectedResourceType,
     selectedDepartmentId,
-    layers
+    layers,
+    calcOptions
   ]);
 
   const chartSeries = useMemo(() => {
@@ -1866,7 +1930,8 @@ export function App() {
         conflictsMap:
           options.mode === 'simulated'
             ? simulatedConflictsMap
-            : detectDependencyConflicts(projects, 'original')
+            : detectDependencyConflicts(projects, 'original'),
+        calcOptions
       }),
     [
       projects,
@@ -1876,7 +1941,8 @@ export function App() {
       layers,
       months,
       horizonMonths,
-      simulatedConflictsMap
+      simulatedConflictsMap,
+      calcOptions
     ]
   );
 
@@ -1925,6 +1991,64 @@ export function App() {
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'de'));
   }, [projects]);
 
+  const simulatedExternalBudget = useMemo(
+    () =>
+      calculateExternalBudgetSummary({
+        projects: filteredProjects,
+        people,
+        months,
+        mode: 'simulated',
+        layerFilter: selectedLayer,
+        teamFilter: selectedTeam,
+        personFilter: selectedPersonId,
+        resourceTypeFilter: selectedResourceType,
+        departmentFilter: selectedDepartmentId,
+        teamCapacities,
+        calcOptions
+      }),
+    [
+      filteredProjects,
+      people,
+      months,
+      selectedLayer,
+      selectedTeam,
+      selectedPersonId,
+      selectedResourceType,
+      selectedDepartmentId,
+      teamCapacities,
+      calcOptions
+    ]
+  );
+
+  const originalExternalBudget = useMemo(
+    () =>
+      calculateExternalBudgetSummary({
+        projects: filteredProjects,
+        people,
+        months,
+        mode: 'original',
+        layerFilter: selectedLayer,
+        teamFilter: selectedTeam,
+        personFilter: selectedPersonId,
+        resourceTypeFilter: selectedResourceType,
+        departmentFilter: selectedDepartmentId,
+        teamCapacities,
+        calcOptions
+      }),
+    [
+      filteredProjects,
+      people,
+      months,
+      selectedLayer,
+      selectedTeam,
+      selectedPersonId,
+      selectedResourceType,
+      selectedDepartmentId,
+      teamCapacities,
+      calcOptions
+    ]
+  );
+
   const kpis = useMemo(
     () =>
       computeKpis(
@@ -1939,7 +2063,14 @@ export function App() {
         selectedResourceType,
         selectedDepartmentId,
         teamCapacities,
-        governanceWarningsMap
+        governanceWarningsMap,
+        {
+          externalCostEur: simulatedExternalBudget.totalCostEur,
+          originalExternalCostEur: originalExternalBudget.totalCostEur,
+          hasExternalDayRates:
+            simulatedExternalBudget.hasExternalDayRates ||
+            originalExternalBudget.hasExternalDayRates
+        }
       ),
     [
       simulatedSeries,
@@ -1953,13 +2084,28 @@ export function App() {
       selectedResourceType,
       selectedDepartmentId,
       teamCapacities,
-      governanceWarningsMap
+      governanceWarningsMap,
+      simulatedExternalBudget,
+      originalExternalBudget
     ]
   );
 
   const scenarioComparisonRows = useMemo<ScenarioComparisonRow[]>(() => {
     const originalConflicts = detectDependencyConflicts(baseProjects, 'original');
     const originalGov = detectGovernanceWarnings(baseProjects, 'original');
+    const baseOrigBudget = calculateExternalBudgetSummary({
+      projects: baseProjects,
+      people,
+      months,
+      mode: 'original',
+      layerFilter: selectedLayer,
+      teamFilter: selectedTeam,
+      personFilter: selectedPersonId,
+      resourceTypeFilter: selectedResourceType,
+      departmentFilter: selectedDepartmentId,
+      teamCapacities,
+      calcOptions
+    });
     const originalRow: ScenarioComparisonRow = {
       id: '__ORIGINAL__',
       name: 'Original (CSV-Stand)',
@@ -1980,7 +2126,12 @@ export function App() {
         selectedResourceType,
         selectedDepartmentId,
         teamCapacities,
-        originalGov
+        originalGov,
+        {
+          externalCostEur: baseOrigBudget.totalCostEur,
+          originalExternalCostEur: baseOrigBudget.totalCostEur,
+          hasExternalDayRates: baseOrigBudget.hasExternalDayRates
+        }
       ),
       overridesCount: 0
     };
@@ -1998,10 +2149,24 @@ export function App() {
         selectedPersonId,
         selectedResourceType,
         selectedDepartmentId,
-        layers
+        layers,
+        calcOptions
       );
       const scConflicts = detectDependencyConflicts(scProjects, 'simulated');
       const scGov = detectGovernanceWarnings(scProjects, 'simulated');
+      const scBudget = calculateExternalBudgetSummary({
+        projects: scProjects,
+        people,
+        months,
+        mode: 'simulated',
+        layerFilter: selectedLayer,
+        teamFilter: selectedTeam,
+        personFilter: selectedPersonId,
+        resourceTypeFilter: selectedResourceType,
+        departmentFilter: selectedDepartmentId,
+        teamCapacities,
+        calcOptions
+      });
       const scKpis = computeKpis(
         scSeries,
         originalSeries,
@@ -2014,7 +2179,13 @@ export function App() {
         selectedResourceType,
         selectedDepartmentId,
         teamCapacities,
-        scGov
+        scGov,
+        {
+          externalCostEur: scBudget.totalCostEur,
+          originalExternalCostEur: baseOrigBudget.totalCostEur,
+          hasExternalDayRates:
+            scBudget.hasExternalDayRates || baseOrigBudget.hasExternalDayRates
+        }
       );
       const overridesCount = scProjects.filter(
         (p) => p.isOverrideDecision
@@ -2047,7 +2218,8 @@ export function App() {
     selectedPersonId,
     selectedResourceType,
     selectedLayer,
-    layers
+    layers,
+    calcOptions
   ]);
 
   const activeCascadePreview = useMemo(() => {
@@ -2084,7 +2256,8 @@ export function App() {
         months,
         selectedLayer,
         scenarioView,
-        selectedResourceType
+        selectedResourceType,
+        calcOptions
       ),
     [
       projects,
@@ -2095,7 +2268,8 @@ export function App() {
       months,
       selectedLayer,
       scenarioView,
-      selectedResourceType
+      selectedResourceType,
+      calcOptions
     ]
   );
 
@@ -2110,7 +2284,8 @@ export function App() {
         selectedLayer,
         scenarioView,
         selectedResourceType,
-        selectedDepartmentId
+        selectedDepartmentId,
+        calcOptions
       ),
     [
       projects,
@@ -2121,7 +2296,8 @@ export function App() {
       selectedLayer,
       scenarioView,
       selectedResourceType,
-      selectedDepartmentId
+      selectedDepartmentId,
+      calcOptions
     ]
   );
 
@@ -2136,7 +2312,8 @@ export function App() {
         selectedTeam,
         selectedResourceType,
         selectedDepartmentId,
-        teamCapacities
+        teamCapacities,
+        calcOptions
       ),
     [
       projects,
@@ -2147,7 +2324,8 @@ export function App() {
       selectedTeam,
       selectedResourceType,
       selectedDepartmentId,
-      teamCapacities
+      teamCapacities,
+      calcOptions
     ]
   );
 
@@ -2159,9 +2337,37 @@ export function App() {
         months,
         'ALL',
         'simulated',
-        'ALL'
+        'ALL',
+        'ALL',
+        'ALL',
+        teamCapacities,
+        calcOptions
       ),
-    [projects, people, months]
+    [projects, people, months, teamCapacities, calcOptions]
+  );
+
+  const skillGapSummaries = useMemo(
+    () =>
+      calculateSkillGapSummaries(
+        projects,
+        people,
+        months,
+        selectedLayer,
+        scenarioView,
+        calcOptions
+      ),
+    [projects, people, months, selectedLayer, scenarioView, calcOptions]
+  );
+
+  const skillRiskCount = useMemo(
+    () =>
+      skillGapSummaries.filter(
+        (s) =>
+          s.isMissingSkill ||
+          s.isSinglePointOfFailure ||
+          s.overloadedMonthsCount > 0
+      ).length,
+    [skillGapSummaries]
   );
 
   const unassignedProjectsCount = useMemo(() => {
@@ -2260,7 +2466,7 @@ export function App() {
         selectedDepartmentId === UNASSIGNED_DEPARTMENT_ID
           ? 'Ohne Abteilung'
           : departments.find((d) => d.id === selectedDepartmentId)?.name ||
-            'Abteilung';
+          'Abteilung';
     }
     if (selectedResourceType === 'internal') return `${base} · Intern`;
     if (selectedResourceType === 'external') return `${base} · Extern`;
@@ -2304,7 +2510,8 @@ export function App() {
       },
       layerFilter: selectedLayer,
       mode: scenarioView,
-      resourceTypeFilter: selectedResourceType
+      resourceTypeFilter: selectedResourceType,
+      calcOptions
     });
   }, [
     bottleneckDrilldown,
@@ -2314,7 +2521,8 @@ export function App() {
     people,
     selectedLayer,
     scenarioView,
-    selectedResourceType
+    selectedResourceType,
+    calcOptions
   ]);
 
   const overloadedPeopleCount = useMemo(
@@ -2359,6 +2567,10 @@ export function App() {
               onSelectLayer={setSelectedLayer}
               horizonMonths={horizonMonths}
               onChangeHorizon={setHorizonMonths}
+              horizonStartMonth={horizonStartMonth}
+              onChangeHorizonStartMonth={(m) => setHorizonStartMonth(m ?? '')}
+              distributionBasis={distributionBasis}
+              onChangeDistributionBasis={setDistributionBasis}
               scenarioView={scenarioView}
               onChangeScenarioView={setScenarioView}
               scenarios={scenarios}
@@ -2387,11 +2599,10 @@ export function App() {
           )}
 
           <main
-            className={`mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 ${
-              activeView === 'presentation' && isPresentationFocus
-                ? 'max-w-[1600px]'
-                : 'max-w-7xl'
-            }`}
+            className={`mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 ${activeView === 'presentation' && isPresentationFocus
+              ? 'max-w-[1600px]'
+              : 'max-w-7xl'
+              }`}
           >
             {activeView === 'projects' ? (
               <>
@@ -2484,11 +2695,10 @@ export function App() {
                     <button
                       type="button"
                       onClick={() => setAnalysisTab('departments')}
-                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                        analysisTab === 'departments'
-                          ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
-                      }`}
+                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${analysisTab === 'departments'
+                        ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
+                        }`}
                     >
                       <Building2 className="w-3.5 h-3.5 text-violet-600" />
                       Abteilungen
@@ -2506,11 +2716,10 @@ export function App() {
                     <button
                       type="button"
                       onClick={() => setAnalysisTab('teams')}
-                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                        analysisTab === 'teams'
-                          ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
-                      }`}
+                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${analysisTab === 'teams'
+                        ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
+                        }`}
                     >
                       <Layers className="w-3.5 h-3.5 text-blue-600" />
                       Teams
@@ -2528,11 +2737,10 @@ export function App() {
                     <button
                       type="button"
                       onClick={() => setAnalysisTab('people')}
-                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                        analysisTab === 'people'
-                          ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
-                      }`}
+                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${analysisTab === 'people'
+                        ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
+                        }`}
                     >
                       <Users className="w-3.5 h-3.5 text-indigo-600" />
                       Personen
@@ -2549,12 +2757,32 @@ export function App() {
 
                     <button
                       type="button"
+                      onClick={() => setAnalysisTab('skills')}
+                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${analysisTab === 'skills'
+                        ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
+                        }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-fuchsia-600" />
+                      Skills &amp; SPOF
+                      {skillRiskCount > 0 ? (
+                        <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold tabular-nums">
+                          {skillRiskCount} Risiko
+                        </span>
+                      ) : (
+                        <span className="px-1.5 py-0.5 rounded-full bg-slate-200/70 text-slate-600 text-[10px] font-semibold tabular-nums">
+                          {skillGapSummaries.length}
+                        </span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => setAnalysisTab('scenarios')}
-                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                        analysisTab === 'scenarios'
-                          ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
-                      }`}
+                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${analysisTab === 'scenarios'
+                        ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
+                        }`}
                     >
                       <GitCompare className="w-3.5 h-3.5 text-violet-600" />
                       Szenario-Vergleich
@@ -2567,20 +2795,18 @@ export function App() {
                     <button
                       type="button"
                       onClick={() => setAnalysisTab('backlog')}
-                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                        analysisTab === 'backlog'
-                          ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
-                      }`}
+                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${analysisTab === 'backlog'
+                        ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
+                        }`}
                     >
                       <Inbox className="w-3.5 h-3.5 text-amber-600" />
                       Backlog
                       <span
-                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold tabular-nums ${
-                          unscheduledProjects.length > 0
-                            ? 'bg-amber-100 text-amber-800'
-                            : 'bg-slate-200/70 text-slate-600'
-                        }`}
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold tabular-nums ${unscheduledProjects.length > 0
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-slate-200/70 text-slate-600'
+                          }`}
                       >
                         {unscheduledProjects.length}
                       </span>
@@ -2656,6 +2882,12 @@ export function App() {
                           monthKey
                         })
                       }
+                      embedded
+                    />
+                  ) : analysisTab === 'skills' ? (
+                    <SkillGapOverview
+                      summaries={skillGapSummaries}
+                      months={months}
                       embedded
                     />
                   ) : analysisTab === 'scenarios' ? (
@@ -2804,6 +3036,8 @@ export function App() {
                 teams={teamCapacities}
                 people={people}
                 months={months}
+                holidays={holidays}
+                onChangeHolidays={setHolidays}
                 projectCountByTeam={projectCountByTeam}
                 projectCountByLayer={projectCountByLayer}
                 assignedPersonIds={assignedPersonIds}
@@ -2913,7 +3147,7 @@ export function App() {
         initialReason={
           pendingCabGuard
             ? projects.find((p) => p.id === pendingCabGuard.projectId)
-                ?.cabDecisionReason || ''
+              ?.cabDecisionReason || ''
             : ''
         }
         onConfirm={(reason) => {
@@ -2939,42 +3173,42 @@ export function App() {
         onApplyRootOnly={
           pendingCascade?.rootProjectId
             ? (overrideReason) => {
-                if (
-                  !pendingCascade.rootProjectId ||
-                  !pendingCascade.nextRootStart ||
-                  !pendingCascade.nextRootEnd
-                ) {
-                  setPendingCascade(null);
-                  return;
-                }
-                const rId = pendingCascade.rootProjectId;
-                const rStart = pendingCascade.nextRootStart;
-                const rEnd = pendingCascade.nextRootEnd;
-                const rShift = pendingCascade.nextRootShift ?? 0;
-                const rProject = projects.find((p) => p.id === rId);
-                commitProjectChange(
-                  `${rProject?.key || 'Projekt'} Zeitraum geändert`,
-                  (prev) =>
-                    prev.map((p) =>
-                      p.id === rId
-                        ? {
-                            ...p,
-                            startDate: rStart,
-                            endDate: rEnd,
-                            shiftMonths: rShift,
-                            ...(overrideReason !== undefined
-                              ? {
-                                  cabDecisionReason: overrideReason,
-                                  isOverrideDecision: true
-                                }
-                              : {})
-                          }
-                        : p
-                    ),
-                  [rId]
-                );
+              if (
+                !pendingCascade.rootProjectId ||
+                !pendingCascade.nextRootStart ||
+                !pendingCascade.nextRootEnd
+              ) {
                 setPendingCascade(null);
+                return;
               }
+              const rId = pendingCascade.rootProjectId;
+              const rStart = pendingCascade.nextRootStart;
+              const rEnd = pendingCascade.nextRootEnd;
+              const rShift = pendingCascade.nextRootShift ?? 0;
+              const rProject = projects.find((p) => p.id === rId);
+              commitProjectChange(
+                `${rProject?.key || 'Projekt'} Zeitraum geändert`,
+                (prev) =>
+                  prev.map((p) =>
+                    p.id === rId
+                      ? {
+                        ...p,
+                        startDate: rStart,
+                        endDate: rEnd,
+                        shiftMonths: rShift,
+                        ...(overrideReason !== undefined
+                          ? {
+                            cabDecisionReason: overrideReason,
+                            isOverrideDecision: true
+                          }
+                          : {})
+                      }
+                      : p
+                  ),
+                [rId]
+              );
+              setPendingCascade(null);
+            }
             : undefined
         }
         onApplyAll={(overrideReason) => {
@@ -3008,9 +3242,9 @@ export function App() {
                     shiftMonths: pendingCascade.nextRootShift ?? 0,
                     ...(overrideReason !== undefined
                       ? {
-                          cabDecisionReason: overrideReason,
-                          isOverrideDecision: true
-                        }
+                        cabDecisionReason: overrideReason,
+                        isOverrideDecision: true
+                      }
                       : {})
                   };
                 }
@@ -3022,11 +3256,11 @@ export function App() {
                   endDate: ch.newEndDate,
                   shiftMonths: ch.shiftMonths,
                   ...(overrideReason !== undefined &&
-                  (ch.isMandatory || ch.exceedsHardDeadline)
+                    (ch.isMandatory || ch.exceedsHardDeadline)
                     ? {
-                        cabDecisionReason: overrideReason,
-                        isOverrideDecision: true
-                      }
+                      cabDecisionReason: overrideReason,
+                      isOverrideDecision: true
+                    }
                     : {})
                 };
               }),
@@ -3036,9 +3270,8 @@ export function App() {
           setPendingCascade(null);
           setNotification({
             type: 'success',
-            message: `${count} abhängige${
-              count === 1 ? 's Projekt' : ' Projekte'
-            } automatisch nachgezogen.`,
+            message: `${count} abhängige${count === 1 ? 's Projekt' : ' Projekte'
+              } automatisch nachgezogen.`,
             undoAction: () => {
               undo();
               setNotification(null);
@@ -3071,11 +3304,10 @@ export function App() {
         <div className="fixed top-4 right-4 z-50 max-w-md">
           <div
             role="status"
-            className={`flex items-start gap-2.5 px-4 py-3 rounded-xl shadow-lg border text-xs font-medium ${
-              notification.type === 'success'
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                : 'bg-rose-50 border-rose-200 text-rose-900'
-            }`}
+            className={`flex items-start gap-2.5 px-4 py-3 rounded-xl shadow-lg border text-xs font-medium ${notification.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-rose-50 border-rose-200 text-rose-900'
+              }`}
           >
             {notification.type === 'success' ? (
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />

@@ -49,6 +49,13 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
   const isExpanded = embedded || expanded;
 
   const canClone = scenarios.length < MAX_SCENARIOS;
+  const showExternalBudget = rows.some((r) => r.kpis.hasExternalDayRates);
+  const fmtEur = (val: number) =>
+    new Intl.NumberFormat('de-DE', {
+      style: 'currency',
+      currency: 'EUR',
+      maximumFractionDigits: 0
+    }).format(val);
 
   return (
     <section
@@ -118,6 +125,9 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
                 <th className="py-2 px-3 text-right">Freie Kap. Q+1</th>
                 <th className="py-2 px-3 text-right">Paus. / Gestoppt</th>
                 <th className="py-2 px-3 text-right">Konflikte / Gov.</th>
+                {showExternalBudget && (
+                  <th className="py-2 px-3 text-right">Ext. Budget</th>
+                )}
                 <th className="py-2 px-3 text-right">Änderungen</th>
                 <th className="py-2 px-4 text-right min-w-[210px]">Aktionen</th>
               </tr>
@@ -221,6 +231,37 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
                         {row.kpis.governanceWarningsCount}
                       </span>
                     </td>
+
+                    {showExternalBudget && (
+                      <td className="py-2.5 px-3 text-right tabular-nums">
+                        {(() => {
+                          const cost = row.isOriginal
+                            ? row.kpis.originalExternalCostEur ?? 0
+                            : row.kpis.externalCostEur ?? 0;
+                          const delta =
+                            (row.kpis.externalCostEur ?? 0) -
+                            (row.kpis.originalExternalCostEur ?? 0);
+                          return (
+                            <div>
+                              <span className="font-semibold text-amber-900">
+                                {fmtEur(cost)}
+                              </span>
+                              {!row.isOriginal && delta !== 0 && (
+                                <div
+                                  className={`text-[10px] font-semibold ${
+                                    delta < 0
+                                      ? 'text-emerald-700'
+                                      : 'text-rose-700'
+                                  }`}
+                                >
+                                  {delta > 0 ? `+${fmtEur(delta)}` : fmtEur(delta)}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
+                      </td>
+                    )}
 
                     <td className="py-2.5 px-3 text-right tabular-nums text-slate-700">
                       {row.isOriginal ? (

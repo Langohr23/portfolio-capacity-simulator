@@ -59,6 +59,15 @@ export const DEFAULT_DEPARTMENTS: Department[] = [
   { id: 'dept-service-lizenzen', name: 'Service & Lizenzen', color: '#d97706' }
 ];
 
+export type EffortDistributionBasis = 'calendar_days' | 'workdays';
+
+export type EffortProfile = 'linear' | 'frontloaded' | 'backloaded' | 'bell';
+
+export interface PersonMonthlyCapacityOverride {
+  gross?: number;
+  runPct?: number;
+}
+
 export interface PersonCapacity {
   id: string;
   name: string;
@@ -69,8 +78,11 @@ export interface PersonCapacity {
   runPct: number;
   resourceType?: ResourceType;
   vendor?: string;
+  startDate?: string | null;
   contractEndDate?: string | null;
+  dayRate?: number | null; // Optional daily rate in EUR for external resources (never exported to AI JSON)
   vacations?: Record<string, number>; // YYYY-MM -> planned vacation/absence PT
+  capacityOverrides?: Record<string, PersonMonthlyCapacityOverride>; // YYYY-MM -> monthly gross/runPct overrides
 }
 
 export function getPersonResourceType(person: PersonCapacity): ResourceType {
@@ -218,6 +230,8 @@ export interface Project {
   cabDecisionReason?: string;
   isOverrideDecision?: boolean;
   isWhatIf?: boolean;
+  effortProfile?: EffortProfile;
+  requiredSkills?: string[];
 }
 
 export interface GovernanceWarning {
@@ -251,6 +265,7 @@ export type MappingFieldKey =
   | 'team'
   | 'assignee'
   | 'projectLead'
+  | 'requiredSkills'
   | 'startDate'
   | 'endDate'
   | 'hardDeadline'
@@ -268,6 +283,42 @@ export interface MonthBucket {
   month: number; // 1..12
   startIso: string; // YYYY-MM-DD
   endIso: string; // YYYY-MM-DD
+}
+
+export interface QuarterBucket {
+  key: string; // e.g. "2027-Q1"
+  label: string; // e.g. "Q1 27"
+  year: number;
+  quarter: number; // 1..4
+  monthKeys: string[];
+  months: MonthBucket[];
+}
+
+export interface SkillMonthLoad {
+  monthKey: string;
+  shortLabel: string;
+  label: string;
+  demand: number;
+  netCapacity: number;
+  utilizationPct: number;
+  isOverloaded: boolean;
+  overloadDelta: number;
+}
+
+export interface SkillGapSummary {
+  skill: string;
+  headcount: number;
+  internalCount: number;
+  externalCount: number;
+  peopleNames: string[];
+  isSinglePointOfFailure: boolean;
+  isMissingSkill: boolean;
+  netCapacityPerMonth: number;
+  activeProjectsCount: number;
+  maxUtilizationPct: number;
+  peakMonthLabel: string | null;
+  overloadedMonthsCount: number;
+  monthlyLoads: SkillMonthLoad[];
 }
 
 export interface MonthlyCapacityPoint {
@@ -308,6 +359,9 @@ export interface PortfolioKpis {
   modifiedProjectsCount: number;
   totalConflictsCount: number;
   governanceWarningsCount: number;
+  externalCostEur?: number;
+  originalExternalCostEur?: number;
+  hasExternalDayRates?: boolean;
 }
 
 export const SCENARIO_COLORS: string[] = [
@@ -337,6 +391,8 @@ export interface ProjectScenarioPatch {
   cabDecisionReason?: string;
   isOverrideDecision?: boolean;
   isWhatIf?: boolean;
+  effortProfile?: EffortProfile;
+  requiredSkills?: string[];
 }
 
 export interface ScenarioVariant {
@@ -354,6 +410,9 @@ export interface PersistedState {
   datasetName: string;
   isDemo: boolean;
   horizonMonths: 12 | 15 | 18;
+  horizonStartMonth?: string | null;
+  distributionBasis?: EffortDistributionBasis;
+  holidays?: string[];
   projects: Project[];
   layers: LayerConfig[];
   departments: Department[];

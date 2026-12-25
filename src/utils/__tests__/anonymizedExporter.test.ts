@@ -40,6 +40,11 @@ describe('anonymizedExporter', () => {
       resourceType: 'external',
       vendor: 'Geheime Beratung GmbH',
       contractEndDate: '2027-06-30',
+      startDate: '2027-01-04',
+      dayRate: 1450,
+      capacityOverrides: {
+        '2027-02': { gross: 12, runPct: 10 }
+      },
       vacations: {
         '2027-01': 3
       }
@@ -115,6 +120,10 @@ describe('anonymizedExporter', () => {
       'person-secret-id-99',
       'Geheime Beratung GmbH',
       '2027-06-30',
+      '2027-01-04',
+      '1450',
+      'capacityOverrides',
+      'dayRate',
       'Geheime interne Notiz',
       'Vertraulicher Vorstandsbeschluss',
       'internal-db-id-77',

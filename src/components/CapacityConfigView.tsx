@@ -24,6 +24,7 @@ import {
 import {
   getNetCapacity,
   getPersonNetCapacity,
+  normalizeCapacityOverridesMap,
   normalizeVacationsMap,
   round1
 } from '../utils/capacityEngine';
@@ -48,6 +49,8 @@ interface CapacityConfigViewProps {
   teams: TeamCapacity[];
   people: PersonCapacity[];
   months: MonthBucket[];
+  holidays?: string[];
+  onChangeHolidays?: (holidays: string[]) => void;
   projectCountByTeam: Record<string, number>;
   projectCountByLayer: Record<string, number>;
   assignedPersonIds: string[];
@@ -68,6 +71,8 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   teams,
   people,
   months,
+  holidays = [],
+  onChangeHolidays,
   projectCountByTeam,
   projectCountByLayer,
   assignedPersonIds,
@@ -126,7 +131,8 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
     const copiedPeople = people.map((p) => ({
       ...p,
       skills: [...p.skills],
-      vacations: normalizeVacationsMap(p.vacations)
+      vacations: normalizeVacationsMap(p.vacations),
+      capacityOverrides: normalizeCapacityOverridesMap(p.capacityOverrides)
     }));
     setDraftLayers(copiedLayers);
     setDraftDepartments(copiedDepts);
@@ -499,7 +505,13 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
         p.departmentId && validDeptIds.has(p.departmentId)
           ? p.departmentId
           : null,
-      vacations: normalizeVacationsMap(p.vacations)
+      startDate: p.startDate ? p.startDate.trim() || null : null,
+      dayRate:
+        typeof p.dayRate === 'number' && isFinite(p.dayRate) && p.dayRate >= 0
+          ? Math.round(p.dayRate)
+          : undefined,
+      vacations: normalizeVacationsMap(p.vacations),
+      capacityOverrides: normalizeCapacityOverridesMap(p.capacityOverrides)
     }));
 
     const teamNamesSet = new Set<string>();
@@ -857,6 +869,8 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
           <VacationsTab
             draftPeople={draftPeople}
             months={months}
+            holidays={holidays}
+            onChangeHolidays={onChangeHolidays}
             vacPersonId={vacPersonId}
             vacRangeStart={vacRangeStart}
             vacRangeEnd={vacRangeEnd}
