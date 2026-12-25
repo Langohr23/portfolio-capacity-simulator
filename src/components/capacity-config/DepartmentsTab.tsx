@@ -43,7 +43,7 @@ export const DepartmentsTab: React.FC<DepartmentsTabProps> = ({
               <th className="py-2.5 px-3 w-28 text-right">Teams</th>
               <th className="py-2.5 px-3 w-28 text-right">Personen</th>
               <th className="py-2.5 px-4 w-40 text-right">
-                Project (PT/Mon.)
+                Projekt (PT/Mon.)
               </th>
               <th className="py-2.5 px-3 w-12"></th>
             </tr>
@@ -127,6 +127,7 @@ export const DepartmentsTab: React.FC<DepartmentsTabProps> = ({
                             ? 'Abteilung enthält noch Teams oder Personen'
                             : 'Abteilung entfernen'
                         }
+                        aria-label={`Abteilung ${dept.name} entfernen`}
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -154,7 +155,7 @@ export const DepartmentsTab: React.FC<DepartmentsTabProps> = ({
           onKeyDown={(e) => {
             if (e.key === 'Enter') onAddDepartment();
           }}
-          placeholder="Neue Abteilung hinzufügen (z.B. Security & Risk)..."
+          placeholder="Neue Abteilung hinzufügen (z. B. Security & Risk)..."
           className="flex-1 min-w-[240px] px-3 py-2 rounded-lg border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
         />
         <button

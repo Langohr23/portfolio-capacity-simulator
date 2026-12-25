@@ -159,4 +159,65 @@ describe('csvMerger', () => {
     expect(removed.scenarios[0].appliedChangeIds).toEqual(['existing-id-1']);
     expect(removed.scenarios[0].addedProjects).toHaveLength(1);
   });
+
+  it('merges requiredSkills, tracks hardDeadline/lead changes, and deep-clones assignments', () => {
+    const existingBase: Project[] = [
+      makeProject({
+        id: 'p1',
+        key: 'PRJ-1',
+        originalAssignments: [
+          {
+            personId: 'alice',
+            effortDays: 10,
+            monthlyEffort: { '2027-01': 10 }
+          }
+        ],
+        assignments: [
+          {
+            personId: 'alice',
+            effortDays: 10,
+            monthlyEffort: { '2027-01': 10 }
+          }
+        ],
+        requiredSkills: ['Java'],
+        hardDeadline: null,
+        originalProjectLeadId: null
+      })
+    ];
+    const imported: Project[] = [
+      makeProject({
+        id: 'imp-1',
+        key: 'PRJ-1',
+        originalAssignments: [],
+        assignments: [],
+        requiredSkills: ['SAP', 'IAM'],
+        hardDeadline: '2027-05-31',
+        originalProjectLeadId: 'bob'
+      })
+    ];
+
+    const res = mergeCsvProjects({
+      existingBaseProjects: existingBase,
+      existingScenarios: [],
+      importedProjects: imported,
+      options: {
+        preserveGovernanceMetadata: true,
+        preserveManualAssignments: true,
+        missingStrategy: 'keep'
+      }
+    });
+
+    const p1 = res.baseProjects[0];
+    expect(p1.requiredSkills).toEqual(['IAM', 'SAP']);
+    expect(p1.hardDeadline).toBe('2027-05-31');
+    expect(p1.projectLeadId).toBe('bob');
+    // Ensure deep clone of monthlyEffort map
+    p1.assignments[0].monthlyEffort!['2027-01'] = 99;
+    expect(p1.originalAssignments[0].monthlyEffort!['2027-01']).toBe(10);
+
+    const changed = res.deltaItems[0].changedFields.map((f) => f.field);
+    expect(changed).toContain('Benötigte Skills');
+    expect(changed).toContain('Harte Frist');
+    expect(changed).toContain('Projektleiter');
+  });
 });

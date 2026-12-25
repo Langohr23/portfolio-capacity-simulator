@@ -23,9 +23,11 @@ import {
   calculateMonthlySeries,
   computeKpis,
   detectDependencyConflicts,
-  detectGovernanceWarnings
+  detectGovernanceWarnings,
+  round1
 } from '../utils/capacityEngine';
 import { formatDateDE } from '../utils/dateUtils';
+import { formatPeakPct, formatPt, formatSignedPt } from '../utils/formatters';
 import {
   LevelingProposal,
   applyLevelingProposals,
@@ -214,7 +216,14 @@ export const AutoLevelPreviewModal: React.FC<AutoLevelPreviewModalProps> = ({
       detectGovernanceWarnings(afterProjects, 'simulated')
     );
 
-    return { beforeKpis, afterKpis };
+    const remainingOverloadPt = round1(
+      afterSeries.reduce(
+        (sum, pt) => sum + (pt.isOverloaded ? pt.overloadDelta : 0),
+        0
+      )
+    );
+
+    return { beforeKpis, afterKpis, remainingOverloadPt };
   }, [
     isOpen,
     result,
@@ -246,7 +255,7 @@ export const AutoLevelPreviewModal: React.FC<AutoLevelPreviewModalProps> = ({
     });
   };
 
-  const { beforeKpis, afterKpis } = kpiComparison;
+  const { beforeKpis, afterKpis, remainingOverloadPt } = kpiComparison;
   const overloadDiff =
     afterKpis.overloadedMonthsCount - beforeKpis.overloadedMonthsCount;
   const peakDiff = afterKpis.maxUtilizationPct - beforeKpis.maxUtilizationPct;
@@ -258,12 +267,14 @@ export const AutoLevelPreviewModal: React.FC<AutoLevelPreviewModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4"
-      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="auto-level-modal-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div
-        className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex items-start justify-between gap-3">
           <div className="flex items-start gap-3">
@@ -271,7 +282,10 @@ export const AutoLevelPreviewModal: React.FC<AutoLevelPreviewModalProps> = ({
               <Wand2 className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-slate-900">
+              <h3
+                id="auto-level-modal-title"
+                className="text-base font-bold text-slate-900"
+              >
                 Regelbasierter Engpass-Assistent
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -284,6 +298,7 @@ export const AutoLevelPreviewModal: React.FC<AutoLevelPreviewModalProps> = ({
             onClick={onClose}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70"
             title="Schließen"
+            aria-label="Schließen"
           >
             <X className="w-4 h-4" />
           </button>
@@ -319,8 +334,8 @@ export const AutoLevelPreviewModal: React.FC<AutoLevelPreviewModalProps> = ({
                   }
                   className="px-2 py-1 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800"
                 >
-                  <option value={100}>≤ 100 %</option>
-                  <option value={90}>≤ 90 % (Puffer)</option>
+                  <option value={100}>≤ 100%</option>
+                  <option value={90}>≤ 90% (Puffer)</option>
                 </select>
               </label>
 
@@ -357,18 +372,18 @@ export const AutoLevelPreviewModal: React.FC<AutoLevelPreviewModalProps> = ({
               },
               {
                 label: 'Peak-Auslastung',
-                before: `${beforeKpis.maxUtilizationPct}%`,
-                after: `${afterKpis.maxUtilizationPct}%`,
+                before: formatPeakPct(beforeKpis.maxUtilizationPct),
+                after: formatPeakPct(afterKpis.maxUtilizationPct),
                 diff: peakDiff,
-                diffText: peakDiff > 0 ? `+${peakDiff}%` : `${peakDiff}%`,
+                diffText: peakDiff > 0 ? `+${peakDiff}%` : `−${Math.abs(peakDiff)}%`,
                 good: peakDiff < 0
               },
               {
                 label: `Freie Kap. ${beforeKpis.quarterLabel}`,
-                before: `${beforeKpis.freeQuarterCapacityPt} PT`,
-                after: `${afterKpis.freeQuarterCapacityPt} PT`,
+                before: formatPt(beforeKpis.freeQuarterCapacityPt),
+                after: formatPt(afterKpis.freeQuarterCapacityPt),
                 diff: freeDiff,
-                diffText: freeDiff > 0 ? `+${freeDiff}` : `${freeDiff}`,
+                diffText: formatSignedPt(freeDiff),
                 good: freeDiff > 0
               },
               {
@@ -399,7 +414,11 @@ export const AutoLevelPreviewModal: React.FC<AutoLevelPreviewModalProps> = ({
                   {m.label}
                 </div>
                 <div className="mt-1 flex items-baseline gap-1.5 tabular-nums flex-wrap">
-                  <span className="text-xs text-slate-400 line-through">
+                  <span
+                    className={`text-xs text-slate-400 ${
+                      m.diff !== 0 ? 'line-through' : ''
+                    }`}
+                  >
                     {m.before}
                   </span>
                   <ArrowRight className="w-3 h-3 text-slate-400 shrink-0" />
@@ -560,11 +579,11 @@ export const AutoLevelPreviewModal: React.FC<AutoLevelPreviewModalProps> = ({
                 })}
               </div>
 
-              {result.projectedOverloadPt > 0.1 && (
+              {remainingOverloadPt > 0.1 && (
                 <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-900 flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
                   <span>
-                    Verbleibende Rest-Überlast: <strong>{result.projectedOverloadPt} PT</strong> (durch geschützte Pflichtprojekte, Fristen oder fehlende Ausweichmonate).
+                    Verbleibende Rest-Überlast: <strong>{formatPt(remainingOverloadPt)}</strong> (bei aktueller Auswahl; durch geschützte Pflichtprojekte, Fristen oder abgewählte Vorschläge).
                   </span>
                 </div>
               )}
@@ -618,7 +637,7 @@ export const AutoLevelPreviewModal: React.FC<AutoLevelPreviewModalProps> = ({
                   variantName.trim() || 'Entzerrung'
                 )
               }
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold shadow-sm"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold shadow-sm"
               title={
                 scenariosCount >= maxScenarios
                   ? `Maximal ${maxScenarios} Szenario-Varianten erlaubt`

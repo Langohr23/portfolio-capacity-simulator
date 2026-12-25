@@ -38,14 +38,31 @@ export const CabDecisionModal: React.FC<CabDecisionModalProps> = ({
     }
   }, [isOpen, initialReason, project?.id]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onCancel();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onCancel]);
+
   if (!isOpen || !project) return null;
 
   const trimmed = reason.trim();
   const canConfirm = !requireReason || trimmed.length > 0;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden">
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cab-decision-modal-title"
+    >
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-3">
           <div className="flex items-start gap-3">
             <div
@@ -72,7 +89,10 @@ export const CabDecisionModal: React.FC<CabDecisionModalProps> = ({
                     : 'CAB-Entscheidung / Begründung'}
                 </span>
               </div>
-              <h3 className="text-sm font-bold text-slate-900 mt-1">
+              <h3
+                id="cab-decision-modal-title"
+                className="text-sm font-bold text-slate-900 mt-1"
+              >
                 {project.title}
               </h3>
             </div>
@@ -87,7 +107,7 @@ export const CabDecisionModal: React.FC<CabDecisionModalProps> = ({
           </button>
         </div>
 
-        <div className="p-5 space-y-4 text-xs">
+        <div className="p-5 overflow-y-auto flex-1 space-y-4 text-xs">
           <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-700">
             <span className="font-semibold text-slate-900">Aktion: </span>
             {actionSummary}

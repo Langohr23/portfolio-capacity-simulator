@@ -15,6 +15,23 @@ import {
   ScenarioView
 } from '../types/portfolio';
 import { aggregateMonthlyLoadsByQuarter } from '../utils/capacityEngine';
+import { formatNumberDE, formatPeakPct, formatPt } from '../utils/formatters';
+
+function pickPeakMonthKey(
+  monthlyLoads: DepartmentLoadSummary['monthlyLoads'],
+  monthKeys: string[]
+): string | undefined {
+  let bestKey = monthKeys[0];
+  let bestPct = -1;
+  monthKeys.forEach((mk) => {
+    const ml = monthlyLoads.find((item) => item.monthKey === mk);
+    if (ml && ml.utilizationPct > bestPct) {
+      bestPct = ml.utilizationPct;
+      bestKey = mk;
+    }
+  });
+  return bestKey;
+}
 
 interface DepartmentWorkloadOverviewProps {
   summaries: DepartmentLoadSummary[];
@@ -134,7 +151,7 @@ export const DepartmentWorkloadOverview: React.FC<
             <button
               type="button"
               onClick={() => onSelectDepartment('ALL')}
-              className="px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition-colors"
+              className="px-2.5 py-1.5 rounded-lg border border-violet-200 bg-violet-50 hover:bg-violet-100 text-violet-700 text-xs font-semibold transition-colors"
             >
               Abteilungs-Filter aufheben
             </button>
@@ -153,6 +170,7 @@ export const DepartmentWorkloadOverview: React.FC<
               onClick={() => setExpanded((v) => !v)}
               className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-500"
               title={expanded ? 'Einklappen' : 'Ausklappen'}
+              aria-label={expanded ? 'Einklappen' : 'Ausklappen'}
             >
               {expanded ? (
                 <ChevronUp className="w-4 h-4" />
@@ -167,8 +185,18 @@ export const DepartmentWorkloadOverview: React.FC<
       {/* Body */}
       {isExpanded &&
         (summaries.length === 0 ? (
-          <div className="px-5 py-7 text-center bg-slate-50/50 text-xs text-slate-500">
-            Noch keine Abteilungen angelegt.
+          <div className="px-5 py-7 text-center bg-slate-50/50 space-y-2">
+            <p className="text-xs text-slate-500">
+              Noch keine Abteilungen angelegt.
+            </p>
+            <button
+              type="button"
+              onClick={onOpenDepartmentsConfig}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm"
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              Abteilungen verwalten
+            </button>
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -190,13 +218,13 @@ export const DepartmentWorkloadOverview: React.FC<
                           {q.label}
                         </th>
                       ))
-                    : months.map((m) => (
+                    : months.map((m, idx) => (
                         <th
                           key={m.key}
                           className="py-2 px-1 text-center min-w-[46px]"
                           title={m.label}
                         >
-                          {m.shortLabel}
+                          {idx === 0 || m.month === 1 ? m.label : m.shortLabel}
                         </th>
                       ))}
                 </tr>
@@ -244,14 +272,14 @@ export const DepartmentWorkloadOverview: React.FC<
                           <span>{summary.peopleCount} Pers.</span>
                           <span>·</span>
                           <span className="font-medium text-slate-700">
-                            {summary.netCapacity} PT Project/Mon.
+                            {formatPt(summary.netCapacity)} Projekt/Mon.
                           </span>
                           {(summary.totalVacationPtInHorizon ?? 0) > 0 && (
                             <>
                               <span>·</span>
                               <span className="inline-flex items-center gap-0.5 text-sky-700 font-semibold tabular-nums">
                                 <Palmtree className="w-3 h-3" />
-                                {summary.totalVacationPtInHorizon} PT Urlaub
+                                {formatPt(summary.totalVacationPtInHorizon ?? 0)} Urlaub
                               </span>
                             </>
                           )}
@@ -269,10 +297,7 @@ export const DepartmentWorkloadOverview: React.FC<
                                 : 'bg-emerald-50 text-emerald-700'
                             }`}
                           >
-                            Peak{' '}
-                            {summary.maxUtilizationPct >= 999
-                              ? '>999%'
-                              : `${summary.maxUtilizationPct}%`}
+                            Peak {formatPeakPct(summary.maxUtilizationPct)}
                           </span>
                         </div>
                         <div className="text-[11px] text-slate-500 mt-0.5">
@@ -307,6 +332,14 @@ export const DepartmentWorkloadOverview: React.FC<
                                 : ql.utilizationPct >= 999
                                 ? '>999'
                                 : `${ql.utilizationPct}%`;
+                            const peakMk = pickPeakMonthKey(
+                              summary.monthlyLoads,
+                              ql.monthKeys
+                            );
+                            const peakMonthLabel = peakMk
+                              ? months.find((m) => m.key === peakMk)?.label ||
+                                peakMk
+                              : '';
                             return (
                               <td
                                 key={ql.quarterKey}
@@ -316,34 +349,41 @@ export const DepartmentWorkloadOverview: React.FC<
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    if (ql.monthKeys[0]) {
+                                    if (peakMk) {
                                       onClickMonthCell?.(
                                         department.id,
                                         department.name,
-                                        ql.monthKeys[0]
+                                        peakMk
                                       );
                                     }
                                   }}
-                                  className={`w-full mx-auto rounded px-1 py-1 text-[10px] tabular-nums leading-none hover:ring-2 hover:ring-violet-400 ${cellClass} ${
+                                  className={`w-full mx-auto rounded px-1 py-1 text-[10px] tabular-nums leading-none transition-transform hover:scale-105 hover:ring-2 hover:ring-violet-400 ${cellClass} ${
                                     hasVacation ? 'ring-1 ring-sky-300' : ''
                                   }`}
-                                  title={`${department.name} · ${ql.label}: ${ql.demand} / ${ql.netCapacity} PT (${ql.utilizationPct}%)${
+                                  title={`${department.name} · ${ql.label}: ${formatNumberDE(
+                                    ql.demand
+                                  )} / ${formatPt(ql.netCapacity)} (${formatPeakPct(
+                                    ql.utilizationPct
+                                  )})${
                                     hasVacation
-                                      ? ` · Urlaub: −${ql.vacationPt} PT`
+                                      ? ` · Urlaub: −${formatPt(ql.vacationPt)}`
                                       : ''
                                   }${
-                                    ql.monthKeys[0]
-                                      ? ` · Klick: Engpass-Details für ${
-                                          months.find((m) => m.key === ql.monthKeys[0])
-                                            ?.label || ql.monthKeys[0]
-                                        }`
+                                    peakMonthLabel
+                                      ? ` · Klick: Engpass-Details für ${peakMonthLabel}`
                                       : ''
                                   }`}
                                 >
                                   <div>{text}</div>
                                   <div className="mt-0.5 text-[8px] text-slate-500">
-                                    {ql.demand}/{ql.netCapacity}
+                                    {formatNumberDE(ql.demand)}/{formatNumberDE(ql.netCapacity)}
                                   </div>
+                                  {hasVacation && (
+                                    <div className="mt-0.5 text-[8px] leading-none text-sky-700 font-semibold flex items-center justify-center gap-0.5">
+                                      <Palmtree className="w-2 h-2 shrink-0" />
+                                      <span>−{formatNumberDE(ql.vacationPt)}</span>
+                                    </div>
+                                  )}
                                 </button>
                               </td>
                             );
@@ -382,7 +422,7 @@ export const DepartmentWorkloadOverview: React.FC<
                             : '';
 
                         const vacTooltip = hasVacation
-                          ? ` · Urlaub: −${vacPt} PT (Normal: ${baseCap} PT → ${monthCap} PT frei)`
+                          ? ` · Urlaub: −${formatPt(vacPt)} (Normal: ${formatPt(baseCap)} → ${formatPt(monthCap)} frei)`
                           : '';
 
                         return (
@@ -401,13 +441,13 @@ export const DepartmentWorkloadOverview: React.FC<
                                 );
                               }}
                               className={`w-full mx-auto rounded px-1 py-1 text-[10px] tabular-nums leading-none transition-transform hover:scale-105 hover:ring-2 hover:ring-violet-400 ${cellClass} ${ringClass}`}
-                              title={`${department.name} · ${ml.label}: ${ml.demand} / ${monthCap} PT (${ml.utilizationPct}%)${vacTooltip} — Klicken für Monats-Details`}
+                              title={`${department.name} · ${ml.label}: ${formatNumberDE(ml.demand)} / ${formatPt(monthCap)} (${formatPeakPct(ml.utilizationPct)})${vacTooltip} — Klicken für Monats-Details`}
                             >
                               <div>{text}</div>
                               {hasVacation && (
                                 <div className="mt-0.5 text-[8px] leading-none text-sky-700 font-semibold flex items-center justify-center gap-0.5">
                                   <Palmtree className="w-2 h-2 shrink-0" />
-                                  <span>−{vacPt}</span>
+                                  <span>−{formatNumberDE(vacPt)}</span>
                                 </div>
                               )}
                             </button>

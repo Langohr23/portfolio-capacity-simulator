@@ -159,4 +159,42 @@ describe('scenarioHelpers', () => {
     expect(wi.layer).toBe('Grow');
     expect(wi.originalLayer).toBe('Grow');
   });
+
+  it('isolates legacy leaked What-If projects into active scenario instead of baseProjects', () => {
+    const base = makeBase();
+    const leakedWhatIf: Project = {
+      ...makeBase(),
+      id: 'wi-legacy',
+      key: 'WHATIF-9',
+      isWhatIf: true
+    };
+    const state = buildInitialScenarioState(
+      [base, leakedWhatIf],
+      [
+        {
+          id: 'base-case',
+          name: 'Base Case',
+          color: '#2563eb',
+          overrides: {},
+          appliedChangeIds: []
+        },
+        {
+          id: 'sc-alt',
+          name: 'Variante A',
+          color: '#7c3aed',
+          overrides: {},
+          appliedChangeIds: []
+        }
+      ],
+      'sc-alt'
+    );
+
+    expect(state.baseProjects.map((p) => p.id)).toEqual(['p1']);
+    expect(
+      state.scenarios.find((s) => s.id === 'base-case')?.addedProjects
+    ).toBeUndefined();
+    expect(
+      state.scenarios.find((s) => s.id === 'sc-alt')?.addedProjects?.map((p) => p.id)
+    ).toEqual(['wi-legacy']);
+  });
 });

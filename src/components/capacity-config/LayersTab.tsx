@@ -88,6 +88,7 @@ export const LayersTab: React.FC<LayersTabProps> = ({
                         onClick={() => onMoveLayer(idx, -1)}
                         className="p-1 rounded border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30 text-slate-600"
                         title="Nach oben verschieben"
+                        aria-label={`Layer ${layer.label} nach oben verschieben`}
                       >
                         <ArrowUp className="w-3 h-3" />
                       </button>
@@ -97,6 +98,7 @@ export const LayersTab: React.FC<LayersTabProps> = ({
                         onClick={() => onMoveLayer(idx, 1)}
                         className="p-1 rounded border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30 text-slate-600"
                         title="Nach unten verschieben"
+                        aria-label={`Layer ${layer.label} nach unten verschieben`}
                       >
                         <ArrowDown className="w-3 h-3" />
                       </button>
@@ -219,6 +221,7 @@ export const LayersTab: React.FC<LayersTabProps> = ({
                           ? `Layer entfernen (${count} Projekt(e) werden beim Speichern dem ersten verbleibenden Layer zugeordnet)`
                           : 'Layer entfernen'
                       }
+                      aria-label={`Layer ${layer.label} entfernen`}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -239,7 +242,7 @@ export const LayersTab: React.FC<LayersTabProps> = ({
           onKeyDown={(e) => {
             if (e.key === 'Enter') onAddLayer();
           }}
-          placeholder="Neuen Projekt-Layer hinzufügen (z.B. Innovation)..."
+          placeholder="Neuen Projekt-Layer hinzufügen (z. B. Innovation)..."
           className="flex-1 min-w-[220px] px-3 py-2 rounded-lg border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
         />
         <input

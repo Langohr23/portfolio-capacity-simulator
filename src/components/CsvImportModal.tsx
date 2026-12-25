@@ -334,14 +334,50 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
       setKeepUnreferencedExisting(false);
       setImportMode(!isDemo && existingProjects.length > 0 ? 'merge' : 'replace');
       setShowDeltaDetails(false);
-    }
-    if (isOpen && initialFile) {
-      readFile(initialFile);
-    } else if (isOpen && !initialFile && !rawText) {
-      setErrorMsg(null);
+      if (initialFile) {
+        readFile(initialFile);
+      } else {
+        setRawText('');
+        setFileName('');
+        setHeaders([]);
+        setRows([]);
+        setMapping({
+          key: null,
+          title: null,
+          issueType: null,
+          status: null,
+          layer: null,
+          department: null,
+          team: null,
+          assignee: null,
+          projectLead: null,
+          requiredSkills: null,
+          startDate: null,
+          endDate: null,
+          hardDeadline: null,
+          effort: null,
+          score: null,
+          dependencies: null
+        });
+        setDetectedAssigneeHeader(null);
+        setSelectedIssueTypes([]);
+        setErrorMsg(null);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, initialFile]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   const handleDelimiterSwitch = (newDelim: ';' | ',') => {
     if (!rawText) return;
@@ -395,7 +431,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
         effortUnit,
         multiTeamStrategy,
         allowedIssueTypes:
-          mapping.issueType && selectedIssueTypes.length > 0
+          mapping.issueType && distinctIssueTypes.length > 0
             ? selectedIssueTypes
             : null,
         keepUnreferencedExisting:
@@ -546,7 +582,15 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   });
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="csv-import-modal-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden">
         {/* Modal Header */}
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
@@ -555,7 +599,10 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
               <FileSpreadsheet className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900">
+              <h2
+                id="csv-import-modal-title"
+                className="text-base font-bold text-slate-900"
+              >
                 Jira-Structure-CSV importieren &amp; Spalten zuordnen
               </h2>
               <p className="text-xs text-slate-500">
@@ -568,6 +615,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
           <button
             type="button"
             onClick={onClose}
+            aria-label="Schließen"
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
           >
             <X className="w-5 h-5" />
@@ -768,14 +816,20 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                   <label className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-700 cursor-pointer select-none">
                     <input
                       type="checkbox"
-                      checked={keepUnreferencedExisting}
+                      checked={importMode === 'merge' || keepUnreferencedExisting}
+                      disabled={importMode === 'merge'}
                       onChange={(e) =>
                         setKeepUnreferencedExisting(e.target.checked)
                       }
-                      className="rounded border-slate-300 text-blue-600"
+                      className="rounded border-slate-300 text-blue-600 disabled:opacity-60"
                     />
                     <span>
                       Nicht in dieser CSV enthaltene Teams &amp; Personen behalten
+                      {importMode === 'merge' && (
+                        <span className="ml-1.5 text-[11px] text-slate-500">
+                          (im Delta-Merge automatisch aktiv)
+                        </span>
+                      )}
                     </span>
                   </label>
                 )}
@@ -1135,7 +1189,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
             </button>
             <button
               type="button"
-              disabled={rows.length === 0 || !mapping.title}
+              disabled={rows.length === 0 || !mapping.title || previewBuild.total === 0}
               onClick={handleConfirmImport}
               className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-sm"
             >

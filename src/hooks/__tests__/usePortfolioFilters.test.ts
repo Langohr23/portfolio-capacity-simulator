@@ -125,4 +125,27 @@ describe('usePortfolioFilters helpers', () => {
       selectResourceTypeFilter(unassignedSelected, 'external', people).selectedPersonId
     ).toBe('ALL');
   });
+
+  it('clears incompatible department and resource type when selecting team or person', () => {
+    const teamStart = {
+      ...INITIAL_FILTER_STATE,
+      selectedDepartmentId: 'dept-1',
+      selectedTeam: 'Team A'
+    };
+    const switchedTeam = selectTeamFilter(teamStart, 'Team B', people, teams);
+    expect(switchedTeam.selectedDepartmentId).toBe('ALL');
+    expect(switchedTeam.selectedTeam).toBe('Team B');
+
+    const personStart = {
+      ...INITIAL_FILTER_STATE,
+      selectedDepartmentId: 'dept-1',
+      selectedTeam: 'Team A',
+      selectedResourceType: 'internal' as const
+    };
+    const switchedPerson = selectPersonFilter(personStart, 'bob', people, teams);
+    expect(switchedPerson.selectedPersonId).toBe('bob');
+    expect(switchedPerson.selectedTeam).toBe('ALL');
+    expect(switchedPerson.selectedDepartmentId).toBe('ALL');
+    expect(switchedPerson.selectedResourceType).toBe('ALL');
+  });
 });

@@ -357,6 +357,8 @@ export interface PortfolioKpis {
   quarterRangeText: string;
   pausedProjectsCount: number;
   stoppedProjectsCount: number;
+  originalPausedProjectsCount?: number;
+  originalStoppedProjectsCount?: number;
   freedEffortPt: number;
   modifiedProjectsCount: number;
   totalConflictsCount: number;

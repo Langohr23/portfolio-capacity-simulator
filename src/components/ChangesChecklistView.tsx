@@ -63,6 +63,7 @@ interface ChangesChecklistViewProps {
   onMarkAllApplied: (projectIds: string[]) => void;
   onClearApplied: () => void;
   onRevertProject: (projectId: string) => void;
+  onDeleteWhatIfProject?: (projectId: string) => void;
   onEditCabNote: (project: Project) => void;
   onExportCsv: () => void;
   onBackToProjects: () => void;
@@ -111,6 +112,31 @@ function buildJiraComment(
   ];
   if (project.isWhatIf) {
     lines.push('- Aktion: Neu in Jira anlegen (What-If-Simulation)');
+    const layerLabel = resolveLayerConfig(project.layer, layers).label;
+    lines.push(`- Layer: ${layerLabel}`);
+    if (project.startDate && project.endDate) {
+      lines.push(
+        `- Zeitraum: ${formatDateDE(project.startDate)} – ${formatDateDE(
+          project.endDate
+        )}`
+      );
+    } else {
+      lines.push('- Zeitraum: Backlog (noch ungeplant)');
+    }
+    lines.push(`- Aufwand: ${round1(project.effortDays)} PT`);
+    lines.push(`- Teams: ${project.teams.join(', ')}`);
+    if (project.projectLeadId) {
+      lines.push(
+        `- Projektleiter: ${
+          peopleMap.get(project.projectLeadId)?.name || project.projectLeadId
+        }`
+      );
+    }
+    if ((project.assignments || []).some((a) => a.effortDays > 0)) {
+      lines.push(
+        `- Personen: ${formatAssignments(project.assignments, peopleMap)}`
+      );
+    }
   }
 
   const datesChanged =
@@ -251,6 +277,7 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
   onMarkAllApplied,
   onClearApplied,
   onRevertProject,
+  onDeleteWhatIfProject,
   onEditCabNote,
   onExportCsv,
   onBackToProjects
@@ -335,7 +362,15 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
       if (sa !== sb) return sb - sa;
       return a.key.localeCompare(b.key);
     });
-  }, [modifiedProjects, appliedSet, conflictsMap, filter, searchQuery, peopleMap]);
+  }, [
+    modifiedProjects,
+    appliedSet,
+    conflictsMap,
+    governanceWarningsMap,
+    filter,
+    searchQuery,
+    peopleMap
+  ]);
 
   const hasValidJiraUrl =
     jiraBaseUrl.trim().length === 0 ||
@@ -520,7 +555,7 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
       {/* Filter & Search Bar */}
       {stats.total > 0 && (
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="inline-flex flex-wrap items-center rounded-lg border border-slate-200 bg-white p-1 gap-1 text-xs shadow-sm w-fit">
+          <div className="inline-flex flex-wrap items-center rounded-lg border border-slate-200 bg-slate-100 p-1 gap-1 text-xs w-fit">
             {(
               [
                 { id: 'all', label: `Alle (${stats.total})` },
@@ -533,10 +568,10 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => setFilter(item.id)}
-                className={`px-3 py-1 rounded-md font-semibold transition-colors ${
+                className={`px-3 py-1 rounded-md font-semibold transition-all ${
                   filter === item.id
-                    ? 'bg-slate-900 text-white shadow-sm'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 {item.label}
@@ -567,9 +602,9 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
             Noch keine simulierten Änderungen vorhanden
           </h3>
           <p className="text-xs text-slate-500 mt-1.5 max-w-md mx-auto">
-            Verschieben, pausieren oder besetzen Sie Projekte im Reiter
-            „Projekte &amp; Kapazitäten (Gantt)“. Alle Anpassungen erscheinen
-            hier automatisch als abhakbare Checkliste für Jira.
+            Verschieben, pausieren oder besetzen Sie Projekte in den Ansichten
+            „Projekte“ oder „Präsentation“. Alle Anpassungen erscheinen hier
+            automatisch als abhakbare Checkliste für Jira.
           </p>
           <button
             type="button"
@@ -625,7 +660,7 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
                 className={`rounded-xl border transition-all shadow-sm overflow-hidden ${
                   isDone
                     ? 'bg-emerald-50/35 border-emerald-200'
-                    : conflicts.length > 0
+                    : conflicts.length > 0 || govWarnings.length > 0
                     ? 'bg-white border-amber-300'
                     : 'bg-white border-slate-200'
                 }`}
@@ -766,20 +801,70 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
                         )}
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => onRevertProject(p.id)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-amber-50 hover:border-amber-200 text-slate-600 hover:text-amber-800 text-xs font-semibold transition-colors"
-                        title="Änderungen an diesem Projekt verwerfen"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        Verwerfen
-                      </button>
+                      {p.isWhatIf ? (
+                        onDeleteWhatIfProject && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteWhatIfProject(p.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 bg-white hover:bg-red-50 text-red-700 text-xs font-semibold transition-colors"
+                            title="What-If-Projekt entfernen"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            Entfernen
+                          </button>
+                        )
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onRevertProject(p.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-amber-50 hover:border-amber-200 text-slate-600 hover:text-amber-800 text-xs font-semibold transition-colors"
+                          title="Änderungen an diesem Projekt verwerfen"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          Verwerfen
+                        </button>
+                      )}
                     </div>
                   </div>
 
                   {/* Before -> After Diff Grid */}
                   <div className="mt-4 pl-7 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 text-xs">
+                    {p.isWhatIf && (
+                      <div className="md:col-span-2 xl:col-span-3 rounded-lg border border-fuchsia-200 bg-fuchsia-50/60 p-3 space-y-1.5">
+                        <div className="flex items-center gap-2">
+                          <span className="px-1.5 py-0.5 rounded bg-fuchsia-200/80 text-fuchsia-900 text-[10px] font-bold">
+                            Neu in Simulation
+                          </span>
+                          <span className="font-semibold text-fuchsia-950">
+                            Hypothetisches What-If-Projekt zum Anlegen in Jira
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-slate-700">
+                          <span>
+                            <strong>Layer:</strong>{' '}
+                            {resolveLayerConfig(p.layer, layers).label}
+                          </span>
+                          <span>
+                            <strong>Zeitraum:</strong>{' '}
+                            {p.startDate && p.endDate
+                              ? `${formatDateDE(p.startDate)} – ${formatDateDE(
+                                  p.endDate
+                                )}`
+                              : 'Backlog (ungeplant)'}
+                          </span>
+                          <span>
+                            <strong>Aufwand:</strong> {round1(p.effortDays)} PT
+                          </span>
+                          <span>
+                            <strong>Teams:</strong> {p.teams.join(', ')}
+                          </span>
+                          <span>
+                            <strong>Personen:</strong>{' '}
+                            {formatAssignments(p.assignments, peopleMap)}
+                          </span>
+                        </div>
+                      </div>
+                    )}
                     {datesChanged && (
                       <div className="rounded-lg border border-slate-200 bg-slate-50/80 p-3">
                         <div className="flex items-center justify-between gap-2 mb-1.5">

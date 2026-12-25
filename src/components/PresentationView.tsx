@@ -46,6 +46,7 @@ import {
   aggregateMonthlyLoadsByQuarter,
   getEffectiveTeams,
   getProjectDatesForMode,
+  getProjectEffortDaysForMode,
   getProjectLayerForMode,
   getProjectLeadIdForMode,
   getTeamDepartmentId,
@@ -53,6 +54,7 @@ import {
   round1
 } from '../utils/capacityEngine';
 import { addDaysISO, formatDateDE, isoToUtcMs } from '../utils/dateUtils';
+import { formatPeakPct, formatPt } from '../utils/formatters';
 import { CapacityChart } from './CapacityChart';
 import { KpiCards } from './KpiCards';
 
@@ -253,20 +255,37 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
     };
   }, [dragState !== null, horizonTotalDays, onUpdateDates]);
 
+  const quarterLoads = useMemo(
+    () =>
+      aggregateMonthlyLoadsByQuarter(
+        chartSeries.map((pt) => ({
+          monthKey: pt.monthKey,
+          demand: pt.totalDemand,
+          vacationPt: pt.vacationPt,
+          netCapacity: pt.netCapacity
+        })),
+        months
+      ),
+    [chartSeries, months]
+  );
+
   const visibleProjects = useMemo(() => {
     return projects.filter((p) => {
       const { startDate, endDate, isActive } = getProjectDatesForMode(
         p,
         scenarioView
       );
+      const rowStatus = isOriginalView ? p.originalStatus : p.status;
       if (!startDate || !endDate) return false;
-      if (p.status === 'completed' && !isOriginalView) return false;
+      if (rowStatus === 'completed' && !isOriginalView) return false;
       if (!isActive && !showPaused) return false;
       return true;
     });
   }, [projects, scenarioView, showPaused, isOriginalView]);
 
   const groups: GanttGroup[] = useMemo(() => {
+    const effortFor = (p: Project) =>
+      getProjectEffortDaysForMode(p, scenarioView);
     const sortByStartThenScore = (a: Project, b: Project) => {
       const da = getProjectDatesForMode(a, scenarioView).startDate || '9999-12-31';
       const db = getProjectDatesForMode(b, scenarioView).startDate || '9999-12-31';
@@ -286,7 +305,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
           id: 'all',
           label: 'Alle eingeplanten Initiativen (nach Score)',
           projects: sorted,
-          totalEffort: round1(sorted.reduce((s, p) => s + p.effortDays, 0))
+          totalEffort: round1(sorted.reduce((s, p) => s + effortFor(p), 0))
         }
       ];
     }
@@ -302,7 +321,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
             label: layer.label,
             color: layer.color,
             projects: items,
-            totalEffort: round1(items.reduce((s, p) => s + p.effortDays, 0))
+            totalEffort: round1(items.reduce((s, p) => s + effortFor(p), 0))
           };
         })
         .filter((g) => g.projects.length > 0);
@@ -317,7 +336,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
           label: 'Sonstige',
           color: '#64748b',
           projects: extras,
-          totalEffort: round1(extras.reduce((s, p) => s + p.effortDays, 0))
+          totalEffort: round1(extras.reduce((s, p) => s + effortFor(p), 0))
         });
       }
       return grouped;
@@ -329,7 +348,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
       const map = new Map<string, Project[]>();
 
       visibleProjects.forEach((p) => {
-        const primaryTeam = getEffectiveTeams(p)[0] || 'Allgemein';
+        const primaryTeam = getEffectiveTeams(p, scenarioView)[0] || 'Allgemein';
         const deptId =
           getTeamDepartmentId(primaryTeam, teamCapacities) || '__NONE__';
         const arr = map.get(deptId) || [];
@@ -353,7 +372,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
             label: dept ? dept.name : 'Ohne Abteilung',
             color: dept?.color || '#64748b',
             projects: sorted,
-            totalEffort: round1(sorted.reduce((s, p) => s + p.effortDays, 0))
+            totalEffort: round1(sorted.reduce((s, p) => s + effortFor(p), 0))
           };
         });
     }
@@ -361,7 +380,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
     // grouping === 'team'
     const map = new Map<string, Project[]>();
     visibleProjects.forEach((p) => {
-      const primaryTeam = getEffectiveTeams(p)[0] || 'Allgemein';
+      const primaryTeam = getEffectiveTeams(p, scenarioView)[0] || 'Allgemein';
       const arr = map.get(primaryTeam) || [];
       arr.push(p);
       map.set(primaryTeam, arr);
@@ -375,7 +394,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
           id: teamName,
           label: teamName,
           projects: sorted,
-          totalEffort: round1(sorted.reduce((s, p) => s + p.effortDays, 0))
+          totalEffort: round1(sorted.reduce((s, p) => s + effortFor(p), 0))
         };
       });
   }, [visibleProjects, grouping, scenarioView, layers, departments, teamCapacities]);
@@ -451,7 +470,10 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
         const x1 = bRect.right - containerRect.left - labelColWidth;
         const y1 = bRect.top - containerRect.top + bRect.height / 2;
 
-        const isConflict = targetDates.startDate! < blockerDates.endDate!;
+        const isConflict =
+          targetDates.isActive &&
+          (!blockerDates.isActive ||
+            targetDates.startDate! < blockerDates.endDate!);
         let d: string;
         if (x2 >= x1 + 14) {
           const midX = (x1 + x2) / 2;
@@ -798,15 +820,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                       </span>
                     </div>
                   )}
-                  {aggregateMonthlyLoadsByQuarter(
-                    chartSeries.map((pt) => ({
-                      monthKey: pt.monthKey,
-                      demand: pt.totalDemand,
-                      vacationPt: pt.vacationPt,
-                      netCapacity: pt.netCapacity
-                    })),
-                    months
-                  ).map((q) => {
+                  {quarterLoads.map((q) => {
                     const barFillPct = Math.min(100, q.utilizationPct);
                     const widthPct =
                       months.length > 0
@@ -833,7 +847,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                             className={`h-full rounded-full ${
                               q.isOverloaded
                                 ? 'bg-red-600'
-                                : q.utilizationPct >= 85
+                                : q.utilizationPct >= 80
                                 ? 'bg-amber-500'
                                 : 'bg-emerald-500'
                             }`}
@@ -848,9 +862,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                                 : 'text-slate-600'
                             }`}
                           >
-                            {q.utilizationPct >= 999
-                              ? '>999%'
-                              : `${q.utilizationPct}%`}
+                            {formatPeakPct(q.utilizationPct)}
                           </div>
                           <div className="text-[9px] text-slate-500 mt-0.5 truncate">
                             {Math.round(q.demand)}/{Math.round(q.netCapacity)} PT
@@ -903,7 +915,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                             className={`h-full rounded-full ${
                               pt.isOverloaded
                                 ? 'bg-red-600'
-                                : pt.utilizationPct >= 85
+                                : pt.utilizationPct >= 80
                                 ? 'bg-amber-500'
                                 : 'bg-emerald-500'
                             }`}
@@ -1007,7 +1019,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                         </span>
                       </div>
                       <span className="text-[10px] font-semibold text-slate-500 tabular-nums shrink-0">
-                        {group.projects.length} · {group.totalEffort} PT
+                        {group.projects.length} · {formatPt(group.totalEffort)}
                       </span>
                     </div>
 
@@ -1018,15 +1030,31 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                           style={{ left: `${todayPct}%` }}
                         />
                       )}
-                      {chartSeries.map((pt) => (
-                        <div
-                          key={`grp-${group.id}-${pt.monthKey}`}
-                          className={`border-r last:border-r-0 border-slate-200/60 ${
-                            pt.isOverloaded ? 'bg-red-100/50' : ''
-                          }`}
-                          style={{ width: `${colWidthPct}%` }}
-                        />
-                      ))}
+                      {timeScale === 'quarters'
+                        ? quarterLoads.map((q) => (
+                            <div
+                              key={`grp-${group.id}-${q.quarterKey}`}
+                              className={`border-r last:border-r-0 border-slate-200/60 ${
+                                q.isOverloaded ? 'bg-red-100/50' : ''
+                              }`}
+                              style={{
+                                width: `${
+                                  months.length > 0
+                                    ? (q.monthKeys.length / months.length) * 100
+                                    : 0
+                                }%`
+                              }}
+                            />
+                          ))
+                        : chartSeries.map((pt) => (
+                            <div
+                              key={`grp-${group.id}-${pt.monthKey}`}
+                              className={`border-r last:border-r-0 border-slate-200/60 ${
+                                pt.isOverloaded ? 'bg-red-100/50' : ''
+                              }`}
+                              style={{ width: `${colWidthPct}%` }}
+                            />
+                          ))}
                     </div>
                   </div>
 
@@ -1090,7 +1118,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                             p.deadlineLabel ? ` (${p.deadlineLabel})` : ''
                           }: ${formatDateDE(p.hardDeadline)}`
                         : null,
-                      `Aufwand: ${p.effortDays} PT`,
+                      `Aufwand: ${formatPt(getProjectEffortDaysForMode(p, scenarioView))}`,
                       p.effortProfile && p.effortProfile !== 'linear'
                         ? `Profil: ${
                             p.effortProfile === 'frontloaded'
@@ -1100,7 +1128,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                               : 'Glockenkurve'
                           }`
                         : null,
-                      `Teams: ${getEffectiveTeams(p).join(', ')}`,
+                      `Teams: ${getEffectiveTeams(p, scenarioView).join(', ')}`,
                       leadPerson ? `Projektleiter: ${leadPerson.name}` : null,
                       p.cabDecisionReason?.trim()
                         ? `CAB-Begründung: ${p.cabDecisionReason.trim()}`
@@ -1183,7 +1211,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                                 </span>
                               )}
                               <span className="tabular-nums shrink-0">
-                                {p.effortDays} PT
+                                {formatPt(getProjectEffortDaysForMode(p, scenarioView))}
                               </span>
                               {!isOriginalView && p.shiftMonths !== 0 && (
                                 <span
@@ -1216,11 +1244,15 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                                   className={`px-1 rounded font-bold shrink-0 ${
                                     rowStatus === 'stopped'
                                       ? 'bg-rose-100 text-rose-800'
+                                      : rowStatus === 'completed'
+                                      ? 'bg-slate-200 text-slate-700'
                                       : 'bg-amber-100 text-amber-800'
                                   }`}
                                 >
                                   {rowStatus === 'stopped'
                                     ? 'Gestoppt'
+                                    : rowStatus === 'completed'
+                                    ? 'Abgeschlossen'
                                     : 'Pausiert'}
                                 </span>
                               )}
@@ -1233,6 +1265,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                                   onClick={() => onShiftMonths(p.id, -1)}
                                   className="p-0.5 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-600"
                                   title="1 Monat vorziehen"
+                                  aria-label={`${p.key} 1 Monat vorziehen`}
                                 >
                                   <ChevronLeft className="w-3 h-3" />
                                 </button>
@@ -1241,6 +1274,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                                   onClick={() => onShiftMonths(p.id, 1)}
                                   className="p-0.5 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-600"
                                   title="1 Monat nach hinten schieben"
+                                  aria-label={`${p.key} 1 Monat nach hinten schieben`}
                                 >
                                   <ChevronRight className="w-3 h-3" />
                                 </button>
@@ -1362,17 +1396,34 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
 
                         {/* Timeline Track with Vertical Overload Bands */}
                         <div className="flex-1 relative min-h-[44px]">
-                          {/* Background Month Columns */}
+                          {/* Background Month / Quarter Columns */}
                           <div className="absolute inset-0 flex pointer-events-none">
-                            {chartSeries.map((pt) => (
-                              <div
-                                key={`bg-${p.id}-${pt.monthKey}`}
-                                className={`h-full border-r last:border-r-0 border-slate-100 ${
-                                  pt.isOverloaded ? 'bg-red-50/60' : ''
-                                }`}
-                                style={{ width: `${colWidthPct}%` }}
-                              />
-                            ))}
+                            {timeScale === 'quarters'
+                              ? quarterLoads.map((q) => (
+                                  <div
+                                    key={`bg-${p.id}-${q.quarterKey}`}
+                                    className={`h-full border-r last:border-r-0 border-slate-100 ${
+                                      q.isOverloaded ? 'bg-red-50/60' : ''
+                                    }`}
+                                    style={{
+                                      width: `${
+                                        months.length > 0
+                                          ? (q.monthKeys.length / months.length) *
+                                            100
+                                          : 0
+                                      }%`
+                                    }}
+                                  />
+                                ))
+                              : chartSeries.map((pt) => (
+                                  <div
+                                    key={`bg-${p.id}-${pt.monthKey}`}
+                                    className={`h-full border-r last:border-r-0 border-slate-100 ${
+                                      pt.isOverloaded ? 'bg-red-50/60' : ''
+                                    }`}
+                                    style={{ width: `${colWidthPct}%` }}
+                                  />
+                                ))}
                           </div>
 
                           {/* Today vertical line */}

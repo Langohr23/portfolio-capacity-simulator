@@ -6,7 +6,8 @@ import {
   PortfolioLayer,
   Project,
   ResourceTypeFilter,
-  TeamCapacity
+  TeamCapacity,
+  UNASSIGNED_DEPARTMENT_ID
 } from '../types/portfolio';
 import {
   EffortCalcOptions,
@@ -14,6 +15,7 @@ import {
   cloneAssignment,
   getEffectiveTeams,
   getProjectAssignmentsForMode,
+  getUnassignedProjectEffort,
   isProjectMandatory,
   round1,
   shiftAssignmentsWithProject
@@ -156,15 +158,30 @@ function matchesScopeFilters(
   const assignments = getProjectAssignmentsForMode(project, 'simulated');
 
   if (personFilter !== 'ALL' && personFilter !== 'UNASSIGNED') {
-    return assignments.some((a) => a.personId === personFilter && a.effortDays > 0);
+    if (!assignments.some((a) => a.personId === personFilter && a.effortDays > 0)) {
+      return false;
+    }
+    if (resourceTypeFilter !== 'ALL') {
+      const target = peopleById.get(personFilter);
+      const rType = target?.resourceType === 'external' ? 'external' : 'internal';
+      if (rType !== resourceTypeFilter) return false;
+    }
+    return true;
+  }
+
+  if (personFilter === 'UNASSIGNED') {
+    if (resourceTypeFilter === 'external') return false;
+    if (getUnassignedProjectEffort(project, 'simulated') <= 0.1) return false;
   }
 
   if (teamFilter !== 'ALL') {
-    if (getEffectiveTeams(project).includes(teamFilter)) return true;
-    return assignments.some((a) => {
-      const person = peopleById.get(a.personId);
-      return person?.teamName === teamFilter && a.effortDays > 0;
-    });
+    const teamMatches =
+      getEffectiveTeams(project, 'simulated').includes(teamFilter) ||
+      assignments.some((a) => {
+        const person = peopleById.get(a.personId);
+        return person?.teamName === teamFilter && a.effortDays > 0;
+      });
+    if (!teamMatches) return false;
   }
 
   if (departmentFilter !== 'ALL') {
@@ -172,27 +189,35 @@ function matchesScopeFilters(
     teamCapacities.forEach((t) =>
       teamDeptMap.set(t.teamName, t.departmentId ?? null)
     );
-    const matchesTeam = getEffectiveTeams(project).some(
-      (t) => teamDeptMap.get(t) === departmentFilter
-    );
-    if (matchesTeam) return true;
-    return assignments.some((a) => {
-      const person = peopleById.get(a.personId);
-      if (!person || a.effortDays <= 0) return false;
-      const pDept = person.departmentId ?? teamDeptMap.get(person.teamName) ?? null;
-      return pDept === departmentFilter;
-    });
+    const matchesDept = (deptId: string | null) =>
+      departmentFilter === UNASSIGNED_DEPARTMENT_ID
+        ? deptId === null
+        : deptId === departmentFilter;
+    const deptMatches =
+      getEffectiveTeams(project, 'simulated').some((t) =>
+        matchesDept(teamDeptMap.get(t) ?? null)
+      ) ||
+      assignments.some((a) => {
+        const person = peopleById.get(a.personId);
+        if (!person || a.effortDays <= 0) return false;
+        const pDept =
+          person.departmentId ?? teamDeptMap.get(person.teamName) ?? null;
+        return matchesDept(pDept);
+      });
+    if (!deptMatches) return false;
   }
 
   if (resourceTypeFilter !== 'ALL') {
-    if (assignments.length === 0) {
-      return resourceTypeFilter === 'internal';
-    }
-    return assignments.some((a) => {
-      const person = peopleById.get(a.personId);
-      const rType = person?.resourceType === 'external' ? 'external' : 'internal';
-      return rType === resourceTypeFilter && a.effortDays > 0;
-    });
+    const hasMatchingResource =
+      assignments.some((a) => {
+        const person = peopleById.get(a.personId);
+        const rType =
+          person?.resourceType === 'external' ? 'external' : 'internal';
+        return rType === resourceTypeFilter && a.effortDays > 0;
+      }) ||
+      (resourceTypeFilter === 'internal' &&
+        getUnassignedProjectEffort(project, 'simulated') > 0.1);
+    if (!hasMatchingResource) return false;
   }
 
   return true;
@@ -228,7 +253,7 @@ function applyShiftToProjects(
             p.originalEndDate,
             newStartDate,
             newEndDate
-          ) ?? p.shiftMonths
+          ) ?? 0
         : 0;
       return {
         ...p,
@@ -252,7 +277,7 @@ function applyShiftToProjects(
           p.originalEndDate,
           ch.newStartDate,
           ch.newEndDate
-        ) ?? p.shiftMonths
+        ) ?? 0
       : 0;
     return {
       ...p,

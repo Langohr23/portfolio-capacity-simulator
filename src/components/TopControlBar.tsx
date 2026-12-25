@@ -35,9 +35,11 @@ import { MAX_SCENARIOS } from '../utils/scenarioHelpers';
 import {
   getDepartmentNetCapacity,
   getEffectivePersonDepartmentId,
-  getEffectiveTeamNetCapacity,
+  getNetCapacity,
   getPersonNetCapacity
 } from '../utils/capacityEngine';
+import { makeMonthBucket } from '../utils/dateUtils';
+import { formatPt } from '../utils/formatters';
 
 interface TopControlBarProps {
   activeView: AppView;
@@ -241,9 +243,13 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
     });
   }
   if (horizonStartMonth && onChangeHorizonStartMonth) {
+    const match = /^(\d{4})-(\d{2})$/.exec(horizonStartMonth.trim());
+    const startLabel = match
+      ? makeMonthBucket(Number(match[1]), Number(match[2])).label
+      : horizonStartMonth;
     activeFilterChips.push({
       key: 'startMonth',
-      label: `Start: ${horizonStartMonth}`,
+      label: `Start: ${startLabel}`,
       onRemove: () => onChangeHorizonStartMonth(null)
     });
   }
@@ -472,13 +478,15 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
                         {departments.map((dept) => (
                           <option key={dept.id} value={dept.id}>
                             {dept.name} (
-                            {getDepartmentNetCapacity(
-                              dept.id,
-                              teamCapacities,
-                              people,
-                              selectedResourceType
-                            )}{' '}
-                            PT)
+                            {formatPt(
+                              getDepartmentNetCapacity(
+                                dept.id,
+                                teamCapacities,
+                                people,
+                                selectedResourceType
+                              )
+                            )}
+                            /Mon.)
                           </option>
                         ))}
                         {hasUnassignedDept && (
@@ -504,11 +512,32 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
                         className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-900 focus:outline-none focus:border-blue-500"
                       >
                         <option value="ALL">Alle Teams</option>
-                        {visibleTeams.map((team) => (
-                          <option key={team.teamName} value={team.teamName}>
-                            {team.teamName} ({getEffectiveTeamNetCapacity(team, people)} PT/Mon.)
-                          </option>
-                        ))}
+                        {visibleTeams.map((team) => {
+                          const members = people.filter(
+                            (p) => p.teamName === team.teamName
+                          );
+                          const teamNet =
+                            members.length > 0
+                              ? members
+                                  .filter(
+                                    (p) =>
+                                      selectedResourceType === 'ALL' ||
+                                      getPersonResourceType(p) ===
+                                        selectedResourceType
+                                  )
+                                  .reduce(
+                                    (sum, p) => sum + getPersonNetCapacity(p),
+                                    0
+                                  )
+                              : selectedResourceType === 'external'
+                              ? 0
+                              : getNetCapacity(team);
+                          return (
+                            <option key={team.teamName} value={team.teamName}>
+                              {team.teamName} ({formatPt(teamNet)}/Mon.)
+                            </option>
+                          );
+                        })}
                       </select>
                     </div>
 
@@ -534,7 +563,7 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
                             {getPersonResourceType(person) === 'external'
                               ? ' [Extern]'
                               : ''}{' '}
-                            — {person.teamName} ({getPersonNetCapacity(person)} PT)
+                            — {person.teamName} ({formatPt(getPersonNetCapacity(person))}/Mon.)
                           </option>
                         ))}
                       </select>

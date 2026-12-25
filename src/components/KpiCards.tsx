@@ -7,6 +7,13 @@ import {
   PauseCircle
 } from 'lucide-react';
 import { PortfolioKpis, ScenarioView } from '../types/portfolio';
+import {
+  formatEurDE,
+  formatNumberDE,
+  formatPeakPct,
+  formatPt,
+  formatSignedPt
+} from '../utils/formatters';
 
 interface KpiCardsProps {
   kpis: PortfolioKpis;
@@ -44,8 +51,14 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
     Math.round(
       ((kpis.externalCostEur ?? 0) - (kpis.originalExternalCostEur ?? 0))
     );
-  const fmtEur = (val: number) =>
-    `${new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 }).format(val)} €`;
+  const fmtEur = (val: number) => formatEurDE(val);
+  const displayedPaused = isOriginalView
+    ? kpis.originalPausedProjectsCount ?? 0
+    : kpis.pausedProjectsCount;
+  const displayedStopped = isOriginalView
+    ? kpis.originalStoppedProjectsCount ?? 0
+    : kpis.stoppedProjectsCount;
+  const displayedModified = isOriginalView ? 0 : kpis.modifiedProjectsCount;
 
   const cardPad = compact ? 'p-3' : 'p-4';
   const iconSize = compact ? 'w-7 h-7' : 'w-8 h-8';
@@ -89,10 +102,11 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
           </span>
           <span className="text-xs text-slate-500 tabular-nums">
             Peak{' '}
-            {isOriginalView
-              ? kpis.originalMaxUtilizationPct
-              : kpis.maxUtilizationPct}
-            %
+            {formatPeakPct(
+              isOriginalView
+                ? kpis.originalMaxUtilizationPct
+                : kpis.maxUtilizationPct
+            )}
           </span>
         </div>
         <p className={`${mtSub} text-xs text-slate-500 tabular-nums`}>
@@ -130,7 +144,7 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
               displayedFreeQuarter < 0 ? 'text-red-600' : 'text-slate-900'
             }`}
           >
-            {displayedFreeQuarter > 0 ? `+${displayedFreeQuarter}` : displayedFreeQuarter} PT
+            {formatSignedPt(displayedFreeQuarter, { unit: true })}
           </span>
           <span className="text-xs text-slate-500">{kpis.quarterRangeText}</span>
         </div>
@@ -138,10 +152,10 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
           {isOriginalView
             ? 'Verfügbarer Netto-Puffer im Quartal'
             : quarterDelta === 0
-            ? `Original: ${kpis.originalFreeQuarterCapacityPt} PT`
+            ? `Original: ${formatPt(kpis.originalFreeQuarterCapacityPt)}`
             : quarterDelta > 0
-            ? `+${quarterDelta} PT Entlastung ggü. Original`
-            : `${quarterDelta} PT Mehrbelastung ggü. Original`}
+            ? `${formatSignedPt(quarterDelta, { unit: true })} Entlastung ggü. Original`
+            : `${formatSignedPt(quarterDelta, { unit: true })} Mehrbelastung ggü. Original`}
         </p>
       </div>
 
@@ -157,21 +171,27 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
         </div>
         <div className="flex items-baseline gap-2 flex-wrap">
           <span className={`${valSize} font-bold text-slate-900 tabular-nums`}>
-            {kpis.pausedProjectsCount}
+            {displayedPaused}
           </span>
-          {kpis.stoppedProjectsCount > 0 && (
+          {displayedStopped > 0 && (
             <span className="text-xs font-semibold text-rose-600 tabular-nums">
-              · {kpis.stoppedProjectsCount} gestoppt
+              · {displayedStopped} gestoppt
             </span>
           )}
-          <span className="text-xs text-slate-500 tabular-nums">
-            {kpis.freedEffortPt} PT freigesetzt
-          </span>
+          {!isOriginalView && (
+            <span className="text-xs text-slate-500 tabular-nums">
+              {formatNumberDE(kpis.freedEffortPt)} PT freigesetzt
+            </span>
+          )}
         </div>
         <p className={`${mtSub} text-xs text-slate-500`}>
-          {kpis.pausedProjectsCount === 0 &&
-          kpis.stoppedProjectsCount === 0 &&
-          kpis.freedEffortPt === 0
+          {isOriginalView
+            ? displayedPaused === 0 && displayedStopped === 0
+              ? 'Alle Initiativen im Ausgangsstand aktiv'
+              : 'Status im CSV-Ausgangsstand'
+            : kpis.pausedProjectsCount === 0 &&
+              kpis.stoppedProjectsCount === 0 &&
+              kpis.freedEffortPt === 0
             ? 'Alle eingeplanten Initiativen aktiv'
             : 'Entlastet Kapazität direkt im Chart'}
         </p>
@@ -201,10 +221,10 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
         </div>
         <div className="flex items-baseline gap-2.5">
           <span className={`${valSize} font-bold text-slate-900 tabular-nums`}>
-            {kpis.modifiedProjectsCount}
+            {displayedModified}
           </span>
           <span className="text-xs text-slate-500">
-            Simulierte Anpassungen
+            {isOriginalView ? 'Im Ausgangsstand' : 'Simulierte Anpassungen'}
           </span>
         </div>
         <p className={`${mtSub} text-xs tabular-nums`}>

@@ -181,6 +181,8 @@ function buildPreviewFromInitialQueue(
       if (dep.status !== 'active') return;
       const depDates = workingDates.get(dep.id);
       if (!depDates) return;
+      // Match detectDependencyConflicts semantics: starting on the same day as blocker end is not an overlap conflict
+      if (depDates.startDate >= blockerDates.endDate) return;
 
       const shifted = computeShiftedDates(
         depDates.startDate,

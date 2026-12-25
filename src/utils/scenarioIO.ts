@@ -17,6 +17,7 @@ import {
   ScenarioVariant,
   ScenarioView,
   TeamCapacity,
+  UNASSIGNED_DEPARTMENT_ID,
   isDefaultMandatoryLayerId
 } from '../types/portfolio';
 import {
@@ -624,7 +625,9 @@ export function parseScenarioJson(
   const rawSelectedDept = parsed.selectedDepartmentId;
   const selectedDepartmentId =
     typeof rawSelectedDept === 'string' &&
-    (rawSelectedDept === 'ALL' || knownDepartmentIds.has(rawSelectedDept))
+    (rawSelectedDept === 'ALL' ||
+      rawSelectedDept === UNASSIGNED_DEPARTMENT_ID ||
+      knownDepartmentIds.has(rawSelectedDept))
       ? rawSelectedDept
       : 'ALL';
 

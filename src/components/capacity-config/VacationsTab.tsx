@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarDays, ChevronDown, ChevronRight, Palmtree, Sparkles, Trash2 } from 'lucide-react';
 import { MonthBucket, PersonCapacity } from '../../types/portfolio';
 import {
@@ -9,6 +9,7 @@ import {
   round1
 } from '../../utils/capacityEngine';
 import { getDefaultGermanHolidays } from '../../utils/dateUtils';
+import { formatPt } from '../../utils/formatters';
 
 interface VacationsTabProps {
   draftPeople: PersonCapacity[];
@@ -53,15 +54,10 @@ export const VacationsTab: React.FC<VacationsTabProps> = ({
 }) => {
   const [holidaysOpen, setHolidaysOpen] = useState(false);
   const [holidaysInput, setHolidaysInput] = useState(() => holidays.join('\n'));
-  const [lastSyncedHolidays, setLastSyncedHolidays] = useState(() =>
-    holidays.join('\n')
-  );
 
-  const incomingKey = holidays.join('\n');
-  if (incomingKey !== lastSyncedHolidays) {
-    setLastSyncedHolidays(incomingKey);
-    setHolidaysInput(incomingKey);
-  }
+  useEffect(() => {
+    setHolidaysInput(holidays.join('\n'));
+  }, [holidays]);
 
   const horizonYears = useMemo(
     () => Array.from(new Set(months.map((m) => m.year))).sort((a, b) => a - b),
@@ -71,16 +67,14 @@ export const VacationsTab: React.FC<VacationsTabProps> = ({
   const applyHolidaysText = (raw: string) => {
     setHolidaysInput(raw);
     const parsed = normalizeHolidaysList(raw.split(/[\s,;]+/));
-    setLastSyncedHolidays(parsed.join('\n'));
+    setHolidaysInput(parsed.join('\n'));
     onChangeHolidays?.(parsed);
   };
 
   const handleLoadGermanHolidays = () => {
     const defaults = getDefaultGermanHolidays(horizonYears);
     const merged = normalizeHolidaysList([...holidays, ...defaults]);
-    const joined = merged.join('\n');
-    setHolidaysInput(joined);
-    setLastSyncedHolidays(joined);
+    setHolidaysInput(merged.join('\n'));
     onChangeHolidays?.(merged);
   };
 
@@ -94,7 +88,7 @@ export const VacationsTab: React.FC<VacationsTabProps> = ({
             Urlaubszeitraum eintragen (Mo–Fr automatisch auf Monate verteilt)
           </div>
           <span className="text-[11px] text-sky-800/80">
-            Reduziert die verfügbare Project-Kapazität pro Monat (Minimum 0 PT)
+            Reduziert die verfügbare Projekt-Kapazität pro Monat (Minimum 0 PT)
           </span>
         </div>
 
@@ -107,7 +101,7 @@ export const VacationsTab: React.FC<VacationsTabProps> = ({
               value={vacPersonId || draftPeople[0]?.id || ''}
               onChange={(e) => onChangeVacPersonId(e.target.value)}
               disabled={draftPeople.length === 0}
-              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
+              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-blue-500"
             >
               {draftPeople.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -124,7 +118,7 @@ export const VacationsTab: React.FC<VacationsTabProps> = ({
               type="date"
               value={vacRangeStart}
               onChange={(e) => onChangeVacRangeStart(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
+              className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-blue-500"
             />
           </div>
           <div>
@@ -135,7 +129,7 @@ export const VacationsTab: React.FC<VacationsTabProps> = ({
               type="date"
               value={vacRangeEnd}
               onChange={(e) => onChangeVacRangeEnd(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
+              className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-blue-500"
             />
           </div>
           <button
@@ -230,11 +224,15 @@ export const VacationsTab: React.FC<VacationsTabProps> = ({
                         {person.name}
                       </div>
                       <div className="text-[10px] text-slate-500 tabular-nums">
-                        {person.teamName} · {regNet} PT Project/Mon.
+                        {person.teamName} · {formatPt(regNet)} Projekt/Mon.
                       </div>
                     </td>
                     {months.map((m) => {
                       const vacPt = person.vacations?.[m.key] ?? 0;
+                      const ovr = person.capacityOverrides?.[m.key];
+                      const hasOvr =
+                        ovr !== undefined &&
+                        (ovr.gross !== undefined || ovr.runPct !== undefined);
                       const baseNet = getPersonBaseNetCapacityForMonth(
                         person,
                         m
@@ -243,44 +241,66 @@ export const VacationsTab: React.FC<VacationsTabProps> = ({
                         person,
                         m
                       );
-                      const contractEnded = baseNet <= 0;
+                      const contractEnded = baseNet <= 0 && !hasOvr;
                       return (
                         <td
                           key={m.key}
                           className="py-1.5 px-1 text-center align-middle"
                         >
-                          <input
-                            type="number"
-                            min={0}
-                            max={31}
-                            step={0.5}
-                            disabled={contractEnded}
-                            value={vacPt > 0 ? vacPt : ''}
-                            placeholder="0"
-                            onChange={(e) =>
-                              onSetPersonMonthVacation(
-                                person.id,
-                                m.key,
-                                e.target.value
-                              )
-                            }
-                            className={`w-14 px-1.5 py-1 rounded border text-[11px] font-semibold tabular-nums text-center focus:outline-none focus:ring-1 focus:ring-sky-500 ${
-                              vacPt > 0
-                                ? 'border-sky-300 bg-sky-50 text-sky-900'
-                                : 'border-slate-200 bg-white text-slate-600'
-                            } disabled:bg-slate-100 disabled:text-slate-400`}
-                            title={`${person.name} · ${m.label}: ${vacPt} PT Urlaub → ${availNet} PT verfügbar`}
-                          />
+                          <div className="relative inline-block">
+                            <input
+                              type="number"
+                              min={0}
+                              max={31}
+                              step={0.5}
+                              disabled={contractEnded}
+                              value={vacPt > 0 ? vacPt : ''}
+                              placeholder="0"
+                              onChange={(e) =>
+                                onSetPersonMonthVacation(
+                                  person.id,
+                                  m.key,
+                                  e.target.value
+                                )
+                              }
+                              className={`w-14 px-1.5 py-1 rounded border text-[11px] font-semibold tabular-nums text-center focus:outline-none focus:ring-1 focus:ring-sky-500 ${
+                                hasOvr
+                                  ? 'border-indigo-300 bg-indigo-50/50 text-indigo-900'
+                                  : vacPt > 0
+                                  ? 'border-sky-300 bg-sky-50 text-sky-900'
+                                  : 'border-slate-200 bg-white text-slate-600'
+                              } disabled:bg-slate-100 disabled:text-slate-400`}
+                              title={
+                                contractEnded
+                                  ? `${person.name} · ${m.label}: Nicht verfügbar`
+                                  : `${person.name} · ${m.label}: ${formatPt(
+                                      vacPt
+                                    )} Urlaub → ${formatPt(availNet)} frei${
+                                      hasOvr ? ' (Kapazitäts-Override aktiv)' : ''
+                                    }`
+                              }
+                            />
+                            {hasOvr && (
+                              <span
+                                className="absolute -top-1.5 -right-1.5 px-1 rounded bg-indigo-600 text-white text-[8px] font-bold leading-tight"
+                                title="Monats-Override aktiv (bearbeitbar über Personen-Heatmap → Urlaub)"
+                              >
+                                Ovr.
+                              </span>
+                            )}
+                          </div>
                           <div
                             className={`text-[9px] tabular-nums mt-0.5 ${
                               contractEnded
                                 ? 'text-slate-400'
                                 : vacPt > 0
                                 ? 'text-sky-700 font-semibold'
+                                : hasOvr
+                                ? 'text-indigo-700 font-semibold'
                                 : 'text-slate-400'
                             }`}
                           >
-                            {contractEnded ? '—' : `→ ${availNet} PT`}
+                            {contractEnded ? '—' : `→ ${formatPt(availNet)}`}
                           </div>
                         </td>
                       );
@@ -355,7 +375,7 @@ export const VacationsTab: React.FC<VacationsTabProps> = ({
               </span>
             </span>
             <span className="text-[11px] font-normal text-slate-500">
-              Wirkt sofort in der Werktags-Verteilung (Mo–Fr)
+              Wird mit „Änderungen speichern“ übernommen
             </span>
           </button>
 
@@ -363,7 +383,11 @@ export const VacationsTab: React.FC<VacationsTabProps> = ({
             <div className="px-4 pb-4 pt-2 border-t border-slate-200 space-y-2.5 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-[11px] text-slate-600">
-                  ISO-Daten (`YYYY-MM-DD`), getrennt durch Zeilenumbruch oder Komma.
+                  ISO-Daten (
+                  <code className="font-mono text-[10px] bg-white border border-slate-200 px-1 py-0.5 rounded">
+                    YYYY-MM-DD
+                  </code>
+                  ), getrennt durch Zeilenumbruch oder Komma.
                 </p>
                 <div className="flex items-center gap-2">
                   <button

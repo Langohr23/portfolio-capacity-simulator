@@ -63,7 +63,7 @@ export const EmptyStateLanding: React.FC<EmptyStateLandingProps> = ({
         <div className="text-center mb-10">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-xs font-semibold tracking-wide uppercase mb-4">
             <ShieldCheck className="w-3.5 h-3.5" />
-            100 % Lokal im Browser · Read-Only gegenüber Jira
+            100% Lokal im Browser · Read-Only gegenüber Jira
           </div>
           <h1 className="text-3xl sm:text-4xl font-bold text-slate-900 tracking-tight">
             Portfolio Capacity Simulator
@@ -78,6 +78,15 @@ export const EmptyStateLanding: React.FC<EmptyStateLandingProps> = ({
         {/* Main Card */}
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 sm:p-8">
           <div
+            role="button"
+            tabIndex={0}
+            aria-label="Jira-Structure-CSV oder Szenario-JSON auswählen"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                inputRef.current?.click();
+              }
+            }}
             onDragOver={(e) => {
               e.preventDefault();
               setIsDragging(true);
@@ -176,11 +185,11 @@ export const EmptyStateLanding: React.FC<EmptyStateLandingProps> = ({
           <div className="bg-white rounded-xl border border-slate-200 p-4">
             <div className="flex items-center gap-2.5 text-slate-800 font-semibold text-sm mb-1.5">
               <Sliders className="w-4 h-4 text-violet-600" />
-              2. Run / Project-Kapazitätsmodell
+              2. Run / Projekt-Kapazitätsmodell
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
               Automatische Team-Erkennung mit Brutto-PT und konfigurierbarer
-              Aufteilung in Run (%) und Project (%).
+              Aufteilung in Run (%) und Projekt (%).
             </p>
           </div>
           <div className="bg-white rounded-xl border border-slate-200 p-4">

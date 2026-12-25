@@ -237,10 +237,26 @@ export function buildInitialScenarioState(
   activeScenarioId: string;
   compareScenarioId: string | null;
 } {
-  const baseProjects = loadedProjects.map(createBaseProjectFromProject);
+  const hasLoadedScenarios =
+    Array.isArray(loadedScenarios) && loadedScenarios.length > 0;
+  // Backwards compatibility: older persisted states/exports stored materialized projects
+  // including active scenario's What-If items inside loadedProjects.
+  const leakedWhatIfProjects = hasLoadedScenarios
+    ? loadedProjects.filter((p) => Boolean(p.isWhatIf))
+    : [];
+  const baseProjects = (
+    hasLoadedScenarios
+      ? loadedProjects.filter((p) => !p.isWhatIf)
+      : loadedProjects
+  ).map(createBaseProjectFromProject);
   const validProjectIds = new Set(baseProjects.map((p) => p.id));
 
-  if (Array.isArray(loadedScenarios) && loadedScenarios.length > 0) {
+  if (hasLoadedScenarios && loadedScenarios) {
+    const activeTargetId =
+      loadedActiveId && loadedScenarios.some((s) => s.id === loadedActiveId)
+        ? loadedActiveId
+        : loadedScenarios[0].id;
+
     const normalizedScenarios: ScenarioVariant[] = loadedScenarios
       .slice(0, MAX_SCENARIOS)
       .map((s, idx) => {
@@ -262,8 +278,20 @@ export function buildInitialScenarioState(
               .map((p) => ({ ...p, isWhatIf: true }))
           : [];
         const addedIds = new Set(addedProjects.map((p) => p.id));
+        const scId = s.id || `scenario-${idx + 1}`;
+        if (
+          leakedWhatIfProjects.length > 0 &&
+          (scId === activeTargetId || s.id === activeTargetId)
+        ) {
+          leakedWhatIfProjects.forEach((wi) => {
+            if (!addedIds.has(wi.id)) {
+              addedProjects.push({ ...wi, isWhatIf: true });
+              addedIds.add(wi.id);
+            }
+          });
+        }
         return {
-          id: s.id || `scenario-${idx + 1}`,
+          id: scId,
           name: s.name?.trim() || `Szenario ${idx + 1}`,
           ...(description ? { description } : {}),
           color: s.color || SCENARIO_COLORS[idx % SCENARIO_COLORS.length],

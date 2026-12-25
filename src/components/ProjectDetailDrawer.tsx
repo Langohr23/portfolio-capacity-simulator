@@ -52,6 +52,7 @@ import {
   formatDateDE,
   getMonthsBetweenIso
 } from '../utils/dateUtils';
+import { formatPeakPct, formatPt } from '../utils/formatters';
 
 interface DraftAssignmentDetail {
   effortProfile: '' | EffortProfile;
@@ -205,14 +206,36 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
   const [draftRequiredSkills, setDraftRequiredSkills] = useState<string[]>([]);
   const [skillInput, setSkillInput] = useState('');
 
-  // Reset full draft when opening a project
+  // Track revert/reset changes so local drafts never stay stale after reverting
+  const [draftResetTick, setDraftResetTick] = useState(0);
+
+  // Reset full draft when opening a project or switching Read-Only/Original vs Simulated
   useEffect(() => {
     if (isOpen && project) {
       setActiveTab(initialTab);
 
+      const srcAssignments = readOnly
+        ? project.originalAssignments || []
+        : project.assignments || [];
+      const srcTeams = readOnly
+        ? project.originalTeams && project.originalTeams.length > 0
+          ? project.originalTeams
+          : project.teams
+        : project.teams;
+      const srcLeadId = readOnly
+        ? project.originalProjectLeadId ?? null
+        : project.projectLeadId ?? null;
+      const srcLayer = readOnly ? project.originalLayer : project.layer;
+      const srcStart = readOnly
+        ? project.originalStartDate || ''
+        : project.startDate || '';
+      const srcEnd = readOnly
+        ? project.originalEndDate || ''
+        : project.endDate || '';
+
       const next: Record<string, number> = {};
       const nextDetails: Record<string, DraftAssignmentDetail> = {};
-      (project.assignments || []).forEach((a) => {
+      srcAssignments.forEach((a) => {
         const monthly = normalizeMonthlyEffortMap(a.monthlyEffort);
         const hasManual = Object.keys(monthly).length > 0;
         const manualSum = hasManual
@@ -233,22 +256,20 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
       setDraftMap(next);
       setDraftDetails(nextDetails);
       setExpandedFineIds(new Set());
-      setDraftTeams(
-        project.teams.length > 0 ? [...project.teams] : ['Allgemein']
-      );
-      setDraftProjectLeadId(project.projectLeadId ?? null);
+      setDraftTeams(srcTeams.length > 0 ? [...srcTeams] : ['Allgemein']);
+      setDraftProjectLeadId(srcLeadId);
       setSearchQuery('');
       setAdjustProjectEffort(false);
       setShowAddForm(false);
       setNewName('');
-      setNewTeam(project.teams[0] || teams[0]?.teamName || 'Allgemein');
+      setNewTeam(srcTeams[0] || teams[0]?.teamName || 'Allgemein');
       setNewSkills('');
       setNewGross(20);
       setNewType('internal');
       setNewVendor('');
       setNewContractEnd('');
 
-      setDraftLayer(project.layer);
+      setDraftLayer(srcLayer);
       setDraftMandatoryOverride(
         project.isMandatoryOverride === true
           ? 'mandatory'
@@ -259,35 +280,45 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
       setDraftHardDeadline(project.hardDeadline || '');
       setDraftDeadlineLabel(project.deadlineLabel || '');
       setDraftExclusiveGroup(project.exclusiveGroup || '');
-      setDraftCabReason(project.cabDecisionReason || '');
-      setDraftEffortProfile(project.effortProfile ?? 'linear');
+      setDraftCabReason(readOnly ? '' : project.cabDecisionReason || '');
+      setDraftEffortProfile(readOnly ? 'linear' : project.effortProfile ?? 'linear');
       setDraftRequiredSkills([...(project.requiredSkills ?? [])]);
       setSkillInput('');
 
-      setSchedStart(project.startDate || '');
-      setSchedEnd(project.endDate || '');
+      setSchedStart(srcStart);
+      setSchedEnd(srcEnd);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, project?.id, initialTab]);
+  }, [isOpen, project?.id, initialTab, readOnly, draftResetTick]);
 
   // Keep schedule inputs in sync when live actions update dates (e.g. -1M / +1M / revert)
   useEffect(() => {
     if (isOpen && project) {
-      setSchedStart(project.startDate || '');
-      setSchedEnd(project.endDate || '');
+      setSchedStart(
+        (readOnly ? project.originalStartDate : project.startDate) || ''
+      );
+      setSchedEnd((readOnly ? project.originalEndDate : project.endDate) || '');
     }
-  }, [isOpen, project?.startDate, project?.endDate]);
+  }, [
+    isOpen,
+    readOnly,
+    project?.startDate,
+    project?.endDate,
+    project?.originalStartDate,
+    project?.originalEndDate
+  ]);
 
   // Close on Escape
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         onClose();
       }
     };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, onClose]);
 
   const summaryByPersonId = useMemo(() => {
@@ -392,18 +423,26 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
 
   if (!isOpen || !project) return null;
 
-  const activeLayerCfg = resolveLayerConfig(draftLayer || project.layer, layers);
+  const displayLayerId = readOnly ? project.originalLayer : project.layer;
+  const displayEffortDays = readOnly
+    ? project.originalEffortDays ?? project.effortDays
+    : project.effortDays;
+  const displayStatus = readOnly ? project.originalStatus : project.status;
+  const displayStartDate = readOnly ? project.originalStartDate : project.startDate;
+  const displayEndDate = readOnly ? project.originalEndDate : project.endDate;
+
+  const activeLayerCfg = resolveLayerConfig(draftLayer || displayLayerId, layers);
   const origLayerCfg = resolveLayerConfig(project.originalLayer, layers);
-  const layerDiffers = (draftLayer || project.layer) !== project.originalLayer;
-  const diffPt = round1(project.effortDays - assignedTotal);
+  const layerDiffers = (draftLayer || displayLayerId) !== project.originalLayer;
+  const diffPt = round1(displayEffortDays - assignedTotal);
   const isBalanced = Math.abs(diffPt) <= 0.1;
-  const modified = isProjectModified(project);
-  const isCompleted = project.status === 'completed';
-  const isScheduled = Boolean(project.startDate && project.endDate);
+  const modified = !readOnly && isProjectModified(project);
+  const isCompleted = displayStatus === 'completed';
+  const isScheduled = Boolean(displayStartDate && displayEndDate);
   const schedValid = Boolean(schedStart && schedEnd && schedEnd >= schedStart);
   const schedChanged =
-    schedStart !== (project.startDate || '') ||
-    schedEnd !== (project.endDate || '');
+    schedStart !== (displayStartDate || '') ||
+    schedEnd !== (displayEndDate || '');
 
   const availableTeams = Array.from(
     new Set([...teams.map((t) => t.teamName), ...draftTeams])
@@ -713,6 +752,9 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
         .map((s) => s.trim())
         .filter(Boolean)
     });
+    if (!readOnly && !isCompleted && schedChanged && schedValid) {
+      onUpdateDates(project.id, schedStart, schedEnd);
+    }
     onClose();
   };
 
@@ -751,7 +793,7 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
                   {activeLayerCfg.shortLabel}
                 </span>
                 <span className="text-xs font-semibold text-slate-600 tabular-nums">
-                  {project.effortDays} PT
+                  {formatPt(displayEffortDays)}
                 </span>
                 {readOnly && (
                   <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
@@ -775,9 +817,11 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
           </div>
 
           {/* 3 Tabs */}
-          <div className="flex items-center gap-1 -mb-px">
+          <div role="tablist" aria-label="Projekt-Bereiche" className="flex items-center gap-1 -mb-px">
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'resources'}
               onClick={() => setActiveTab('resources')}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border-b-2 transition-colors ${
                 activeTab === 'resources'
@@ -800,6 +844,8 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
 
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'governance'}
               onClick={() => setActiveTab('governance')}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border-b-2 transition-colors ${
                 activeTab === 'governance'
@@ -813,7 +859,7 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
                 <span
                   className={`w-2 h-2 rounded-full ${
                     governanceWarnings.length > 0
-                      ? 'bg-rose-500'
+                      ? 'bg-red-500'
                       : 'bg-blue-500'
                   }`}
                 />
@@ -822,6 +868,8 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
 
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'schedule'}
               onClick={() => setActiveTab('schedule')}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border-b-2 transition-colors ${
                 activeTab === 'schedule'
@@ -859,7 +907,7 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
                     ) : (
                       <AlertCircle className="w-3.5 h-3.5" />
                     )}
-                    Zugewiesen: {assignedTotal} / {project.effortDays} PT
+                    Zugewiesen: {formatPt(assignedTotal, { unit: false })} / {formatPt(displayEffortDays)}
                     {!isBalanced && (
                       <span>
                         ({diffPt > 0 ? `${diffPt} PT offen` : `+${Math.abs(diffPt)} PT mehr`})
@@ -1063,6 +1111,8 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
                       </datalist>
                       <button
                         type="button"
+                        aria-label="Skill hinzufügen"
+                        title="Skill hinzufügen"
                         onClick={() => {
                           const trimmed = skillInput.trim();
                           if (
@@ -1324,7 +1374,7 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
                                       : 'bg-emerald-50 text-emerald-700'
                                   }`}
                                 >
-                                  Peak {peak >= 999 ? '>999%' : `${peak}%`}
+                                  Peak {formatPeakPct(peak)}
                                 </span>
                               )}
                               {matchedSkills.length > 0 && (
@@ -1819,7 +1869,7 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
                       { id: 'completed', label: 'Abgeschlossen', activeCls: 'bg-slate-700 text-white border-slate-700' }
                     ] as const
                   ).map((item) => {
-                    const isCurrent = project.status === item.id;
+                    const isCurrent = displayStatus === item.id;
                     return (
                       <button
                         key={item.id}
@@ -2035,14 +2085,17 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
                       Ins Backlog verschieben
                     </button>
                   )}
-                  {modified && (
+                  {modified && !project.isWhatIf && (
                     <button
                       type="button"
-                      onClick={() => onRevertProject(project.id)}
+                      onClick={() => {
+                        onRevertProject(project.id);
+                        setDraftResetTick((t) => t + 1);
+                      }}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-amber-50 hover:border-amber-200 hover:text-amber-800 text-slate-700 font-semibold"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
-                      Auf CSV-Original zurücksetzen
+                      Auf Original zurücksetzen
                     </button>
                   )}
                 </div>
@@ -2055,7 +2108,7 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
         <div className="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2.5 shrink-0">
           <span className="text-[11px] text-slate-500">
             {activeTab === 'schedule'
-              ? 'Status & Termine wirken sofort · Aufwandsprofil über „Änderungen speichern“ übernehmen.'
+              ? 'Status wirkt sofort · Zeitraum & Aufwandsprofil werden beim Speichern übernommen.'
               : 'Ressourcen, Layer, Skill-Bedarf & CAB-Details werden gemeinsam gespeichert.'}
           </span>
           <div className="flex items-center gap-2">

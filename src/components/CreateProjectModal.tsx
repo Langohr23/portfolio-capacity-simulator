@@ -237,7 +237,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
       isMandatoryOverride: duplicateFrom?.isMandatoryOverride ?? null,
       hardDeadline: hardDeadline.trim() || null,
       deadlineLabel: deadlineLabel.trim(),
-      exclusiveGroup: duplicateFrom?.exclusiveGroup ?? null,
+      exclusiveGroup: null,
       cabDecisionReason: '',
       isOverrideDecision: false,
       isWhatIf: true
@@ -543,7 +543,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
                 htmlFor="whatif-deadline-label"
                 className="block font-semibold text-slate-700 mb-1"
               >
-                Frist-Grund (opt.)
+                Frist-Label (opt.)
               </label>
               <input
                 id="whatif-deadline-label"
@@ -556,14 +556,18 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
             </div>
           </div>
 
-          {duplicateFrom && (duplicateFrom.assignments?.length ?? 0) > 0 && (
+          {duplicateFrom && (
             <p className="text-[11px] text-slate-600 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2">
-              Hinweis: {duplicateFrom.assignments.length} bestehende Personenzuweisung(en) werden mitkopiert und können anschließend im Detail-Panel angepasst werden.
+              Hinweis: Beim Duplizieren werden{' '}
+              {(duplicateFrom.assignments?.length ?? 0) > 0
+                ? `${duplicateFrom.assignments.length} Personenzuweisung(en), `
+                : ''}
+              Projektleitung, Aufwandsprofil, Skills und Abhängigkeiten übernommen; eine eventuelle Entweder-oder-Gruppe wird zur Konfliktvermeidung geleert.
             </p>
           )}
 
           {error && (
-            <p className="font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+            <p className="font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
               {error}
             </p>
           )}

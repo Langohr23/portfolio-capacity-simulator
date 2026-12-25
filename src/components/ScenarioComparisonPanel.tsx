@@ -9,6 +9,12 @@ import {
 } from 'lucide-react';
 import { PortfolioKpis, ScenarioVariant } from '../types/portfolio';
 import { MAX_SCENARIOS } from '../utils/scenarioHelpers';
+import {
+  formatEurDE,
+  formatPeakPct,
+  formatPt,
+  formatSignedPt
+} from '../utils/formatters';
 
 export interface ScenarioComparisonRow {
   id: string;
@@ -50,12 +56,7 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
 
   const canClone = scenarios.length < MAX_SCENARIOS;
   const showExternalBudget = rows.some((r) => r.kpis.hasExternalDayRates);
-  const fmtEur = (val: number) =>
-    new Intl.NumberFormat('de-DE', {
-      style: 'currency',
-      currency: 'EUR',
-      maximumFractionDigits: 0
-    }).format(val);
+  const fmtEur = (val: number) => formatEurDE(val);
 
   return (
     <section
@@ -192,7 +193,9 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
                       >
                         {overloaded} Mon.
                       </span>{' '}
-                      <span className="text-slate-500">({peak}%)</span>
+                      <span className="text-slate-500">
+                        ({formatPeakPct(peak)})
+                      </span>
                     </td>
 
                     <td
@@ -200,7 +203,7 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
                         freeQ < 0 ? 'text-red-600' : 'text-slate-800'
                       }`}
                     >
-                      {freeQ > 0 ? `+${freeQ}` : freeQ} PT
+                      {formatSignedPt(freeQ, { unit: true })}
                     </td>
 
                     <td className="py-2.5 px-3 text-right tabular-nums text-slate-700">
@@ -211,7 +214,7 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
                           {row.kpis.pausedProjectsCount} /{' '}
                           {row.kpis.stoppedProjectsCount}{' '}
                           <span className="text-slate-400">
-                            ({row.kpis.freedEffortPt} PT)
+                            ({formatPt(row.kpis.freedEffortPt)})
                           </span>
                         </>
                       )}
@@ -324,6 +327,7 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
                               onClick={() => onCloneScenario(row.id)}
                               className="p-1 rounded border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30 text-slate-500"
                               title="Klonen"
+                              aria-label={`Variante ${row.name} klonen`}
                             >
                               <Copy className="w-3 h-3" />
                             </button>
@@ -333,6 +337,7 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
                                 onClick={() => onDeleteScenario(row.id)}
                                 className="p-1 rounded border border-slate-200 bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600"
                                 title="Variante löschen"
+                                aria-label={`Variante ${row.name} löschen`}
                               >
                                 <Trash2 className="w-3 h-3" />
                               </button>

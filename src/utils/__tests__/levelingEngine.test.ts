@@ -245,4 +245,59 @@ describe('levelingEngine', () => {
 
     expect(res.proposals.find((p) => p.key === 'BLK-2')).toBeUndefined();
   });
+
+  it('combines teamFilter and resourceTypeFilter with logical AND', () => {
+    const people = [
+      {
+        id: 'ext-a',
+        name: 'Ext A',
+        teamName: 'Team A',
+        skills: [],
+        grossCapacityPerMonth: 10,
+        runPct: 0,
+        resourceType: 'external' as const
+      },
+      {
+        id: 'int-a',
+        name: 'Int A',
+        teamName: 'Team A',
+        skills: [],
+        grossCapacityPerMonth: 10,
+        runPct: 0,
+        resourceType: 'internal' as const
+      }
+    ];
+    const projects: Project[] = [
+      makeProject({
+        id: 'ext-only',
+        key: 'EXT-1',
+        score: 10,
+        effortDays: 10,
+        assignments: [{ personId: 'ext-a', effortDays: 10 }],
+        originalAssignments: [{ personId: 'ext-a', effortDays: 10 }]
+      }),
+      makeProject({
+        id: 'int-1',
+        key: 'INT-1',
+        score: 80,
+        effortDays: 12,
+        assignments: [{ personId: 'int-a', effortDays: 12 }],
+        originalAssignments: [{ personId: 'int-a', effortDays: 12 }]
+      })
+    ];
+
+    const res = computeAutoLevelingProposals({
+      projects,
+      teamCapacities: teams,
+      people,
+      months,
+      layers: DEFAULT_LAYERS,
+      teamFilter: 'Team A',
+      resourceTypeFilter: 'internal'
+    });
+
+    // External-only project must NOT be touched when filtering internal resources in Team A
+    expect(res.proposals.find((p) => p.key === 'EXT-1')).toBeUndefined();
+    expect(res.proposals.find((p) => p.key === 'INT-1')).toBeDefined();
+  });
 });

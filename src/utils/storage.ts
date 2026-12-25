@@ -280,6 +280,7 @@ export function clearPersistedState(): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
     window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem('portfolio_csv_assignee_role_v1');
   } catch {
     // Ignore
   }

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_DEPARTMENTS, DEFAULT_LAYERS } from '../../types/portfolio';
+import { mergeImportedCapacities } from '../capacityIO';
 import { SCENARIO_FORMAT, parseScenarioJson } from '../scenarioIO';
 import {
   STORAGE_KEY,
@@ -291,5 +292,66 @@ describe('storage & scenarioIO', () => {
 
     const result = parseScenarioJson(raw);
     expect(result.ok).toBe(false);
+  });
+
+  it('preserves startDate, dayRate and capacityOverrides in mergeImportedCapacities', () => {
+    const merged = mergeImportedCapacities({
+      currentDepartments: DEFAULT_DEPARTMENTS,
+      currentTeams: [
+        {
+          teamName: 'Team A',
+          departmentId: 'dept-applications',
+          grossCapacityPerMonth: 20,
+          runPct: 40
+        }
+      ],
+      currentPeople: [
+        {
+          id: 'p1',
+          name: 'Alex',
+          teamName: 'Team A',
+          skills: ['Cloud'],
+          grossCapacityPerMonth: 20,
+          runPct: 40
+        }
+      ],
+      assignedPersonIds: ['p1'],
+      referencedTeamNames: ['Team A'],
+      importedDepartments: DEFAULT_DEPARTMENTS,
+      importedTeams: [
+        {
+          teamName: 'Team A',
+          departmentId: 'dept-applications',
+          grossCapacityPerMonth: 20,
+          runPct: 40
+        }
+      ],
+      importedPeople: [
+        {
+          id: 'imp-p1',
+          name: 'Alex',
+          teamName: 'Team A',
+          skills: ['Cloud', 'K8s'],
+          grossCapacityPerMonth: 20,
+          runPct: 10,
+          resourceType: 'external',
+          startDate: '2027-02-01',
+          contractEndDate: '2027-12-31',
+          dayRate: 1200,
+          capacityOverrides: { '2027-03': { gross: 16, runPct: 20 } },
+          vacations: { '2027-04': 5 }
+        }
+      ],
+      mode: 'merge'
+    });
+
+    const alex = merged.people.find((p) => p.id === 'p1');
+    expect(alex?.startDate).toBe('2027-02-01');
+    expect(alex?.contractEndDate).toBe('2027-12-31');
+    expect(alex?.dayRate).toBe(1200);
+    expect(alex?.capacityOverrides).toEqual({
+      '2027-03': { gross: 16, runPct: 20 }
+    });
+    expect(alex?.vacations).toEqual({ '2027-04': 5 });
   });
 });

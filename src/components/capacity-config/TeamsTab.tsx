@@ -49,15 +49,25 @@ export const TeamsTab: React.FC<TeamsTabProps> = ({
               <th className="py-2.5 px-3 min-w-[165px]">Abteilung</th>
               <th className="py-2.5 px-3 w-32">Brutto (PT/Mon.)</th>
               <th className="py-2.5 px-3 w-28">Run %</th>
-              <th className="py-2.5 px-3 w-28">Project %</th>
+              <th className="py-2.5 px-3 w-28">Projekt %</th>
               <th className="py-2.5 px-4 w-36 text-right">
-                Project (PT/Mon.)
+                Projekt (PT/Mon.)
               </th>
               <th className="py-2.5 px-3 w-12"></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {draftTeams.map((team) => {
+            {draftTeams.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={7}
+                  className="py-8 text-center text-slate-500 text-xs"
+                >
+                  Noch keine Teams angelegt. Ergänzen Sie unten ein Team.
+                </td>
+              </tr>
+            ) : (
+            draftTeams.map((team) => {
               const members = draftPeople.filter(
                 (p) => p.teamName === team.teamName
               );
@@ -129,12 +139,12 @@ export const TeamsTab: React.FC<TeamsTabProps> = ({
                         style={{
                           width: `${projectPct}%`
                         }}
-                        title={`Project: ${projectPct} %`}
+                        title={`Projekt: ${projectPct}%`}
                       />
                       <div
                         className="bg-slate-400"
                         style={{ width: `${totalDedPct}%` }}
-                        title={`Run: ${totalDedPct} %`}
+                        title={`Run: ${totalDedPct}%`}
                       />
                     </div>
                   </td>
@@ -146,9 +156,9 @@ export const TeamsTab: React.FC<TeamsTabProps> = ({
                           departmentId: e.target.value || null
                         })
                       }
-                      className="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
+                      className="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-blue-500"
                     >
-                      <option value="">— Ohne Abteilung —</option>
+                      <option value="">Ohne Abteilung</option>
                       {draftDepartments.map((d) => (
                         <option key={d.id} value={d.id}>
                           {d.name}
@@ -189,7 +199,7 @@ export const TeamsTab: React.FC<TeamsTabProps> = ({
                       <span className="text-xs font-semibold text-slate-600 tabular-nums">
                         {totalDedPct}%{' '}
                         <span className="text-[10px] font-normal text-slate-400">
-                          (je Pers.)
+                          (Ø)
                         </span>
                       </span>
                     ) : (
@@ -208,8 +218,8 @@ export const TeamsTab: React.FC<TeamsTabProps> = ({
                             runPct
                           });
                         }}
-                        className="w-20 px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-900 tabular-nums"
-                        title="Run-Anteil in % (ergänzt sich mit Project % auf 100 %)"
+                        className="w-20 px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-900 tabular-nums focus:outline-none focus:border-blue-500"
+                        title="Run-Anteil in % (ergänzt sich mit Projekt % auf 100%)"
                       />
                     )}
                   </td>
@@ -218,7 +228,7 @@ export const TeamsTab: React.FC<TeamsTabProps> = ({
                       <span className="text-xs font-semibold text-blue-700 tabular-nums">
                         {projectPct}%{' '}
                         <span className="text-[10px] font-normal text-slate-400">
-                          (je Pers.)
+                          (Ø)
                         </span>
                       </span>
                     ) : (
@@ -237,8 +247,8 @@ export const TeamsTab: React.FC<TeamsTabProps> = ({
                             runPct: Math.max(0, 100 - nextProjectPct)
                           });
                         }}
-                        className="w-20 px-2.5 py-1.5 rounded-lg border border-blue-300 bg-blue-50/40 text-xs font-semibold text-blue-900 tabular-nums"
-                        title="Project-Anteil in % (ergänzt sich mit Run % auf 100 %)"
+                        className="w-20 px-2.5 py-1.5 rounded-lg border border-blue-300 bg-blue-50/40 text-xs font-semibold text-blue-900 tabular-nums focus:outline-none focus:border-blue-500"
+                        title="Projekt-Anteil in % (ergänzt sich mit Run % auf 100%)"
                       />
                     )}
                   </td>
@@ -258,13 +268,15 @@ export const TeamsTab: React.FC<TeamsTabProps> = ({
                           : 'text-slate-400 hover:text-red-600 hover:bg-red-50'
                       }`}
                       title={deleteTitle}
+                      aria-label={`Team ${team.teamName} entfernen`}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </td>
                 </tr>
               );
-            })}
+            })
+            )}
           </tbody>
         </table>
       </div>
@@ -278,7 +290,7 @@ export const TeamsTab: React.FC<TeamsTabProps> = ({
           onKeyDown={(e) => {
             if (e.key === 'Enter') onAddTeam();
           }}
-          placeholder="Neues Team oder Engpass-Rolle hinzufügen (z.B. Mobile Apps)..."
+          placeholder="Neues Team oder Engpass-Rolle hinzufügen (z. B. Mobile Apps)..."
           className="flex-1 min-w-[220px] px-3 py-2 rounded-lg border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
         />
         <select

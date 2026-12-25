@@ -134,7 +134,7 @@ export const ScenarioMetaModal: React.FC<ScenarioMetaModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
+      <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-3">
           <div className="flex items-start gap-2.5">
             <div
@@ -176,7 +176,7 @@ export const ScenarioMetaModal: React.FC<ScenarioMetaModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+        <form onSubmit={handleSubmit} className="p-5 overflow-y-auto flex-1 space-y-4">
           {mode === 'create' && (
             <div>
               <label

@@ -118,14 +118,29 @@ export function parseLocaleNumber(raw: string | number | null | undefined): numb
       cleaned = cleaned.replace(/,/g, '');
     }
   } else if (hasComma) {
-    // e.g. "120,5" or "1,200"
     const parts = cleaned.split(',');
-    if (parts.length === 2 && parts[1].length === 3 && parts[0].length >= 1) {
-      // Ambiguous thousands separator like "1,200" vs decimal "1,250" -> if >3 digits or <=2 decimals treat accordingly;
-      // In Jira DE exports decimals are usually 1-2 digits; assume comma is decimal unless exact 3-digit integer > 0 with no decimal context
-      cleaned = cleaned.replace(',', '.');
+    if (parts.length > 2) {
+      // Multiple commas -> thousands separators (e.g. "1,200,000")
+      cleaned = cleaned.replace(/,/g, '');
+    } else if (
+      parts.length === 2 &&
+      parts[1].length === 3 &&
+      parts[0].replace(/^-/, '').length >= 1 &&
+      parts[0].replace(/^-/, '').length <= 3
+    ) {
+      // Ambiguous single comma with 3 trailing digits (e.g. "1,200"): treat as decimal only if leading is 0
+      cleaned =
+        parts[0].replace(/^-/, '') === '0'
+          ? cleaned.replace(',', '.')
+          : cleaned.replace(/,/g, '');
     } else {
       cleaned = cleaned.replace(',', '.');
+    }
+  } else if (hasDot) {
+    const parts = cleaned.split('.');
+    if (parts.length > 2) {
+      // Multiple dots -> German thousands separators (e.g. "1.200.000")
+      cleaned = cleaned.replace(/\./g, '');
     }
   }
 
@@ -777,6 +792,27 @@ export function buildProjectsFromCsv(
   const peopleByName = new Map<string, PersonCapacity>();
   const discoveredTeamNames = new Set<string>();
   const projects: Project[] = [];
+
+  // Pre-scan all included rows for team names so existing people keep their home team
+  // regardless of row order in the CSV.
+  rows.forEach((row) => {
+    if (mapping.issueType && options.allowedIssueTypes) {
+      const rowType = (row[mapping.issueType] || '').trim() || '(Leer)';
+      if (!options.allowedIssueTypes.includes(rowType)) return;
+    }
+    const rawTeam = mapping.team ? (row[mapping.team] || '').trim() : '';
+    let teams = rawTeam
+      ? rawTeam
+          .split(/[,;/]+/)
+          .map((t) => t.trim())
+          .filter(Boolean)
+      : ['Allgemein'];
+    if (teams.length === 0) teams = ['Allgemein'];
+    if (options.multiTeamStrategy === 'first' && teams.length > 1) {
+      teams = [teams[0]];
+    }
+    teams.forEach((t) => discoveredTeamNames.add(t));
+  });
 
   rows.forEach((row, index) => {
     if (mapping.issueType && options.allowedIssueTypes) {

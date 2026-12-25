@@ -28,6 +28,8 @@ import {
 } from '../capacityEngine';
 import {
   computeProjectMonthlyShares,
+  distributeVacationRangeByMonth,
+  generateMonthHorizon,
   getDefaultGermanHolidays,
   groupMonthsByQuarter,
   makeMonthBucket
@@ -692,5 +694,24 @@ describe('capacityEngine', () => {
         [{ personId: 'p1', effortDays: 15, monthlyEffort: { '2027-02': 15 } }]
       )
     ).toBe(false);
+  });
+
+  it('generates valid 1-based month horizons starting in January and excludes holidays from vacation ranges', () => {
+    const janHorizon = generateMonthHorizon(2027, 1, 12);
+    expect(janHorizon).toHaveLength(12);
+    expect(janHorizon[0].key).toBe('2027-01');
+    expect(janHorizon[11].key).toBe('2027-12');
+
+    const withHolidays = distributeVacationRangeByMonth(
+      '2026-12-24',
+      '2026-12-27',
+      ['2026-12-25']
+    );
+    const withoutHolidays = distributeVacationRangeByMonth(
+      '2026-12-24',
+      '2026-12-27'
+    );
+    expect(withoutHolidays['2026-12']).toBe(2); // Thu 24, Fri 25
+    expect(withHolidays['2026-12']).toBe(1); // Only Thu 24 when Fri 25 is a holiday
   });
 });

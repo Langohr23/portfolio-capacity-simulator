@@ -49,9 +49,14 @@ export function extractJsonPayload(rawText: string): string {
   const trimmed = (rawText || '').trim();
   if (!trimmed) return '';
 
-  const fencedJsonMatch = trimmed.match(/```(?:json|JSON)?\s*([\s\S]*?)```/);
-  if (fencedJsonMatch && fencedJsonMatch[1]) {
-    return fencedJsonMatch[1].trim();
+  const typedJsonMatch = trimmed.match(/```(?:json|JSON)\s*([\s\S]*?)```/);
+  if (typedJsonMatch && typedJsonMatch[1]) {
+    return typedJsonMatch[1].trim();
+  }
+
+  const genericFenceMatch = trimmed.match(/```\s*([\s\S]*?)```/);
+  if (genericFenceMatch && genericFenceMatch[1]) {
+    return genericFenceMatch[1].trim();
   }
 
   return trimmed;
@@ -193,6 +198,13 @@ export function parseAiPatchJson(
       newStatus = 'active';
     } else if (rawStatus) {
       newStatus = rawStatus as ProjectStatus;
+    }
+
+    if (Boolean(newStartDate) !== Boolean(newEndDate)) {
+      errors.push(
+        `${project.key}: Start- und Enddatum müssen entweder beide gesetzt oder beide leer sein.`
+      );
+      return;
     }
 
     if (newStartDate && newEndDate && newEndDate < newStartDate) {

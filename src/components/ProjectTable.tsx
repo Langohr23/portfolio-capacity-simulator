@@ -49,6 +49,7 @@ import {
   getEffectiveTeams,
   getProjectAssignmentsForMode,
   getProjectDatesForMode,
+  getProjectEffortDaysForMode,
   getProjectEffortForFilter,
   getProjectLayerForMode,
   getProjectLeadIdForMode,
@@ -63,6 +64,7 @@ import {
   formatDateShortDE,
   isoToUtcMs
 } from '../utils/dateUtils';
+import { formatPt } from '../utils/formatters';
 
 import { ProjectDrawerTab } from './ProjectDetailDrawer';
 
@@ -242,9 +244,12 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
         const leadId = getProjectLeadIdForMode(p, scenarioView);
         const leadPerson = leadId ? peopleById.get(leadId) : undefined;
         const leadText = leadPerson ? `${leadPerson.name} PL Projektleiter` : '';
-        const hay = `${p.key} ${p.title} ${p.teams.join(' ')} ${p.layer} ${assignedNamesAndSkills} ${leadText}`.toLowerCase();
+        const modeTeams = getEffectiveTeams(p, scenarioView).join(' ');
+        const modeLayer = getProjectLayerForMode(p, scenarioView);
+        const hay = `${p.key} ${p.title} ${modeTeams} ${modeLayer} ${assignedNamesAndSkills} ${leadText}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
+      const rowStatus = scenarioView === 'original' ? p.originalStatus : p.status;
       if (quickFilter === 'modified' && !isProjectModified(p)) return false;
       if (
         quickFilter === 'conflicts' &&
@@ -253,9 +258,9 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
       ) {
         return false;
       }
-      if (quickFilter === 'paused' && p.status !== 'paused') return false;
-      if (quickFilter === 'stopped' && p.status !== 'stopped') return false;
-      if (quickFilter === 'completed' && p.status !== 'completed') return false;
+      if (quickFilter === 'paused' && rowStatus !== 'paused') return false;
+      if (quickFilter === 'stopped' && rowStatus !== 'stopped') return false;
+      if (quickFilter === 'completed' && rowStatus !== 'completed') return false;
       return true;
     });
 
@@ -324,14 +329,15 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
     let stopped = 0;
     let completed = 0;
     for (const p of projects) {
+      const rowStatus = scenarioView === 'original' ? p.originalStatus : p.status;
       if (isProjectModified(p)) modified++;
       if (conflictsMap.has(p.id) || governanceWarningsMap.has(p.id)) conflicts++;
-      if (p.status === 'paused') paused++;
-      if (p.status === 'stopped') stopped++;
-      if (p.status === 'completed') completed++;
+      if (rowStatus === 'paused') paused++;
+      if (rowStatus === 'stopped') stopped++;
+      if (rowStatus === 'completed') completed++;
     }
     return { modified, conflicts, paused, stopped, completed };
-  }, [projects, conflictsMap, governanceWarningsMap]);
+  }, [projects, conflictsMap, governanceWarningsMap, scenarioView]);
 
   const computeBarStyle = (
     startIso: string | null,
@@ -430,7 +436,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                 title="Alle abhängigen Projekte mit Terminkonflikt automatisch nachziehen (Vorschau)"
               >
                 <GitBranch className="w-3.5 h-3.5" />
-                Kaskade auflösen
+                Konflikte auflösen
               </button>
             )}
           {/* Search */}
@@ -498,7 +504,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                 <button
                   type="button"
                   onClick={() => handleSort('key')}
-                  className="inline-flex items-center gap-1 hover:text-slate-800"
+                  className="inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-800"
                 >
                   Projekt / Layer {renderSortIcon('key')}
                 </button>
@@ -508,7 +514,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                 <button
                   type="button"
                   onClick={() => handleSort('score')}
-                  className="inline-flex items-center gap-1 hover:text-slate-800"
+                  className="inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-800"
                 >
                   Priorität {renderSortIcon('score')}
                 </button>
@@ -517,7 +523,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                 <button
                   type="button"
                   onClick={() => handleSort('effort')}
-                  className="inline-flex items-center gap-1 hover:text-slate-800"
+                  className="inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-800"
                 >
                   Aufwand {renderSortIcon('effort')}
                 </button>
@@ -530,7 +536,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                 <button
                   type="button"
                   onClick={() => handleSort('startDate')}
-                  className="inline-flex items-center gap-1 hover:text-slate-800"
+                  className="inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-800"
                 >
                   Zeitraum &amp; Zeit-Shift {renderSortIcon('startDate')}
                 </button>
@@ -575,8 +581,12 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                       return ((dMs - horizonStartMs) / horizonSpanMs) * 100;
                     })()
                   : null;
-                const modified = isProjectModified(p);
-                const effectiveTeams = getEffectiveTeams(p);
+                const modified = !isOriginalView && isProjectModified(p);
+                const effectiveTeams = getEffectiveTeams(p, scenarioView);
+                const displayEffortDays = getProjectEffortDaysForMode(
+                  p,
+                  scenarioView
+                );
                 const assignments = getProjectAssignmentsForMode(p, scenarioView).filter(
                   (a) => a.effortDays > 0
                 );
@@ -699,7 +709,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                             >
                               {p.title}
                             </button>
-                            {p.cabDecisionReason?.trim() && (
+                            {!isOriginalView && p.cabDecisionReason?.trim() && (
                               <button
                                 type="button"
                                 onClick={() =>
@@ -759,7 +769,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                                 Pflicht
                               </span>
                             )}
-                            {p.isOverrideDecision && (
+                            {!isOriginalView && p.isOverrideDecision && (
                               <span
                                 className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded"
                                 title={
@@ -1095,7 +1105,9 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                                             : ''
                                         }${
                                           person.contractEndDate
-                                            ? ` · Vertrag bis ${person.contractEndDate}`
+                                            ? ` · Vertrag bis ${formatDateDE(
+                                                person.contractEndDate
+                                              )}`
                                             : ''
                                         }`
                                       : undefined
@@ -1216,29 +1228,31 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                     {/* Effort */}
                     <td className={`${cellPy} px-3 align-top text-right tabular-nums`}>
                       <div className="font-semibold text-slate-900">
-                        {p.effortDays} PT
+                        {formatPt(displayEffortDays)}
                       </div>
-                      {p.effortProfile && p.effortProfile !== 'linear' && (
-                        <div className="mt-0.5 flex justify-end">
-                          <span
-                            className="inline-flex items-center px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-700 text-[9px] font-semibold"
-                            title="Nicht-lineares Aufwandsprofil"
-                          >
-                            {p.effortProfile === 'frontloaded'
-                              ? 'Frontloaded'
-                              : p.effortProfile === 'backloaded'
-                              ? 'Backloaded'
-                              : 'Glocke'}
-                          </span>
-                        </div>
-                      )}
+                      {!isOriginalView &&
+                        p.effortProfile &&
+                        p.effortProfile !== 'linear' && (
+                          <div className="mt-0.5 flex justify-end">
+                            <span
+                              className="inline-flex items-center px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-700 text-[9px] font-semibold"
+                              title="Nicht-lineares Aufwandsprofil"
+                            >
+                              {p.effortProfile === 'frontloaded'
+                                ? 'Frontloaded'
+                                : p.effortProfile === 'backloaded'
+                                ? 'Backloaded'
+                                : 'Glockenkurve'}
+                            </span>
+                          </div>
+                        )}
                       {(selectedDepartmentId !== 'ALL' ||
                         selectedTeam !== 'ALL' ||
                         selectedPersonId !== 'ALL' ||
                         selectedResourceType !== 'ALL') &&
-                        Math.abs(filteredEffort - p.effortDays) > 0.1 && (
+                        Math.abs(filteredEffort - displayEffortDays) > 0.1 && (
                           <div className="text-[10px] text-blue-700 font-medium">
-                            Anteil: {filteredEffort} PT
+                            Anteil: {formatPt(filteredEffort)}
                           </div>
                         )}
                     </td>
@@ -1477,7 +1491,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                               </button>
                               {openMenuProjectId === p.id && (
                                 <div
-                                  className={`absolute right-0 w-52 rounded-xl border border-slate-200 bg-white shadow-xl py-1 z-30 text-xs ${
+                                  className={`absolute right-0 w-52 rounded-xl border border-slate-200 bg-white shadow-xl py-1 z-40 text-xs ${
                                     rowIndex >= filteredAndSorted.length - 2 &&
                                     filteredAndSorted.length > 2
                                       ? 'bottom-full mb-1'

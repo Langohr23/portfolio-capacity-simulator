@@ -3,7 +3,9 @@ import {
   CalendarPlus,
   ChevronDown,
   ChevronUp,
+  Flag,
   Inbox,
+  Lock,
   Plus,
   Sliders,
   Trash2,
@@ -17,10 +19,25 @@ import {
   PortfolioLayer,
   Project,
   getLayerBadgeStyle,
+  getPersonResourceType,
   resolveLayerConfig
 } from '../types/portfolio';
-import { round1 } from '../utils/capacityEngine';
-import { addMonthsISO, daysInMonth, diffDaysInclusive } from '../utils/dateUtils';
+import {
+  getEffectiveTeams,
+  getProjectAssignmentsForMode,
+  getProjectEffortDaysForMode,
+  getProjectLayerForMode,
+  getProjectLeadIdForMode,
+  isProjectMandatory,
+  round1
+} from '../utils/capacityEngine';
+import {
+  addMonthsISO,
+  daysInMonth,
+  diffDaysInclusive,
+  formatDateDE
+} from '../utils/dateUtils';
+import { formatPt } from '../utils/formatters';
 import { ProjectDrawerTab } from './ProjectDetailDrawer';
 
 interface UnscheduledBacklogProps {
@@ -28,6 +45,7 @@ interface UnscheduledBacklogProps {
   layers: LayerConfig[];
   people: PersonCapacity[];
   months: MonthBucket[];
+  readOnly?: boolean;
   onScheduleProject: (projectId: string, startIso: string, endIso: string) => void;
   onOpenProjectDrawer: (project: Project, tab?: ProjectDrawerTab) => void;
   onChangeLayer?: (projectId: string, layer: PortfolioLayer) => void;
@@ -41,6 +59,7 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
   layers,
   people,
   months,
+  readOnly = false,
   onScheduleProject,
   onOpenProjectDrawer,
   onChangeLayer,
@@ -75,7 +94,7 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
         <p className="text-xs text-slate-500 mt-1">
           Projekte ohne Start-/Enddatum oder über „Ins Backlog“ verschobene Themen erscheinen hier zum Einplanen.
         </p>
-        {onOpenCreateProject && (
+        {!readOnly && onOpenCreateProject && (
           <button
             type="button"
             onClick={onOpenCreateProject}
@@ -161,15 +180,16 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-bold text-slate-900">
-                Unscheduled / Backlog ({projects.length})
+                Backlog ({projects.length})
               </h3>
               <p className="text-xs text-slate-600">
-                Projekte ohne gültiges Start-/Enddatum — per Klick direkt in den
-                Simulations-Horizont einplanen.
+                {readOnly
+                  ? 'Original-Ausgangsstand (schreibgeschützt) — zum Einplanen in eine Simulations-Variante wechseln.'
+                  : 'Projekte ohne gültiges Start-/Enddatum — per Klick direkt in den Simulations-Horizont einplanen.'}
               </p>
             </div>
           </div>
-          {onOpenCreateProject && (
+          {!readOnly && onOpenCreateProject && (
             <button
               type="button"
               onClick={onOpenCreateProject}
@@ -211,18 +231,29 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
       {isExpanded && (
         <div className="divide-y divide-slate-100">
           {projects.map((p) => {
-            const layerCfg = resolveLayerConfig(p.layer, layers);
-            const isScheduling = activeProjectId === p.id;
+            const mode = readOnly ? 'original' : 'simulated';
+            const layerCfg = resolveLayerConfig(
+              getProjectLayerForMode(p, mode),
+              layers
+            );
+            const effTeams = getEffectiveTeams(p, mode);
+            const effortDays = getProjectEffortDaysForMode(p, mode);
+            const leadId = getProjectLeadIdForMode(p, mode);
+            const assignments = getProjectAssignmentsForMode(p, mode).filter(
+              (a) => a.effortDays > 0
+            );
+            const mandatory = isProjectMandatory(p, layers, mode);
+            const isScheduling = !readOnly && activeProjectId === p.id;
             const customDays =
               isScheduling && isDateRangeValid
                 ? diffDaysInclusive(draftStartIso, draftEndIso)
                 : 0;
             const monthlyPt =
               customDays > 0
-                ? round1(p.effortDays / Math.max(0.25, customDays / 30.4375))
+                ? round1(effortDays / Math.max(0.25, customDays / 30.4375))
                 : durationMonths > 0
-                ? Math.round((p.effortDays / durationMonths) * 10) / 10
-                : p.effortDays;
+                ? Math.round((effortDays / durationMonths) * 10) / 10
+                : effortDays;
 
             return (
               <div
@@ -238,10 +269,15 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
                       What-If
                     </span>
                   )}
-                  <span className="text-sm font-semibold text-slate-900 truncate">
+                  <button
+                    type="button"
+                    onClick={() => onOpenProjectDrawer(p, 'resources')}
+                    className="text-sm font-semibold text-slate-900 hover:text-blue-700 truncate text-left transition-colors"
+                    title="Details im Seitenpanel öffnen"
+                  >
                     {p.title}
-                  </span>
-                  {onChangeLayer ? (
+                  </button>
+                  {!readOnly && onChangeLayer ? (
                     <select
                       aria-label={`Portfolio-Layer für ${p.key}`}
                       value={layerCfg.id}
@@ -276,33 +312,60 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
                       {layerCfg.shortLabel}
                     </span>
                   )}
+                  {mandatory && (
+                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-semibold">
+                      <Lock className="w-2.5 h-2.5" />
+                      Pflicht
+                    </span>
+                  )}
+                  {p.hardDeadline && (
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold tabular-nums">
+                      <Flag className="w-2.5 h-2.5" />
+                      {p.deadlineLabel ? `${p.deadlineLabel}: ` : 'Frist: '}
+                      {formatDateDE(p.hardDeadline)}
+                    </span>
+                  )}
                   <span className="text-xs text-slate-500">
-                    {p.teams.join(', ')}
+                    {effTeams.join(', ')}
                   </span>
                   <span className="text-xs font-semibold text-slate-700 tabular-nums">
-                    {p.effortDays} PT
+                    {formatPt(effortDays)}
                   </span>
                   {p.score !== null && (
                     <span className="text-xs text-slate-500 tabular-nums">
                       Score {p.score}
                     </span>
                   )}
-                  {p.projectLeadId && (
+                  {leadId && (
                     <span className="inline-flex items-center gap-1 text-[11px] bg-sky-50 text-sky-800 border border-sky-200 px-2 py-0.5 rounded-md font-semibold">
                       <UserCheck className="w-3 h-3" />
-                      PL: {peopleById.get(p.projectLeadId)?.name || p.projectLeadId}
+                      PL: {peopleById.get(leadId)?.name || leadId}
                     </span>
                   )}
-                  {(p.assignments || []).filter((a) => a.effortDays > 0).length > 0 ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-md font-medium">
-                      <User className="w-3 h-3" />
-                      {(p.assignments || [])
-                        .filter((a) => a.effortDays > 0)
-                        .map((a) => {
-                          const name = peopleById.get(a.personId)?.name || a.personId;
-                          return `${name} (${round1(a.effortDays)} PT)`;
-                        })
-                        .join(', ')}
+                  {assignments.length > 0 ? (
+                    <span className="inline-flex items-center gap-1 flex-wrap text-[11px] bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-md font-medium">
+                      <User className="w-3 h-3 shrink-0" />
+                      {assignments.map((a, idx) => {
+                        const person = peopleById.get(a.personId);
+                        const name = person?.name || a.personId;
+                        const isExt =
+                          person && getPersonResourceType(person) === 'external';
+                        return (
+                          <span
+                            key={`${a.personId}-${idx}`}
+                            className="inline-flex items-center gap-1"
+                          >
+                            {idx > 0 && ', '}
+                            {name}
+                            {isExt && (
+                              <span className="px-1 py-0 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">
+                                Extern
+                              </span>
+                            )}{' '}
+                            ({formatPt(a.effortDays)})
+                          </span>
+                        );
+                      })}
                     </span>
                   ) : (
                     <span className="text-[11px] bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-md font-medium">
@@ -317,24 +380,30 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
                       type="button"
                       onClick={() => onOpenProjectDrawer(p, 'resources')}
                       className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
-                      title="Ressourcen, Governance/CAB & Termine im Seitenpanel bearbeiten"
+                      title={
+                        readOnly
+                          ? 'Originaldaten im Seitenpanel ansehen'
+                          : 'Ressourcen, Governance/CAB & Termine im Seitenpanel bearbeiten'
+                      }
                     >
                       <Sliders className="w-3.5 h-3.5 text-slate-500" />
-                      Details &amp; Personen
+                      {readOnly ? 'Details ansehen' : 'Details & Personen'}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => openScheduler(p)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors"
-                    >
-                      <CalendarPlus className="w-3.5 h-3.5" />
-                      Einplanen
-                    </button>
-                    {p.isWhatIf && onDeleteWhatIfProject && (
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        onClick={() => openScheduler(p)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors"
+                      >
+                        <CalendarPlus className="w-3.5 h-3.5" />
+                        Einplanen
+                      </button>
+                    )}
+                    {!readOnly && p.isWhatIf && onDeleteWhatIfProject && (
                       <button
                         type="button"
                         onClick={() => onDeleteWhatIfProject(p.id)}
-                        className="p-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 transition-colors"
+                        className="p-1.5 rounded-lg border border-red-200 bg-white hover:bg-red-50 text-red-600 transition-colors"
                         title="What-If-Projekt löschen"
                         aria-label={`What-If-Projekt ${p.key} löschen`}
                       >
@@ -343,7 +412,16 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
                     )}
                   </div>
                 ) : (
-                  <div className="flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg p-2">
+                  <div
+                    className="flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg p-2"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        setActiveProjectId(null);
+                      } else if (e.key === 'Enter' && isDateRangeValid) {
+                        confirmSchedule(p.id);
+                      }
+                    }}
+                  >
                     <label className="text-xs text-slate-600 font-medium">
                       Start:
                       <select
@@ -351,6 +429,7 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
                         onChange={(e) => handleStartMonthChange(e.target.value)}
                         className="ml-1.5 px-2 py-1 rounded border border-slate-300 bg-white text-xs font-semibold text-slate-800"
                       >
+                        <option value="">Manuell</option>
                         {months.map((m) => (
                           <option key={m.key} value={m.key}>
                             {m.label}
@@ -367,6 +446,7 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
                         }
                         className="ml-1.5 px-2 py-1 rounded border border-slate-300 bg-white text-xs font-semibold text-slate-800"
                       >
+                        <option value={0}>Manuell</option>
                         {[1, 2, 3, 4, 5, 6, 9, 12].map((d) => (
                           <option key={d} value={d}>
                             {d} {d === 1 ? 'Monat' : 'Monate'}
@@ -379,7 +459,11 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
                       <input
                         type="date"
                         value={draftStartIso}
-                        onChange={(e) => setDraftStartIso(e.target.value)}
+                        onChange={(e) => {
+                          setDraftStartIso(e.target.value);
+                          setSelectedStartKey('');
+                          setDurationMonths(0);
+                        }}
                         className="ml-1.5 px-2 py-1 rounded border border-slate-300 bg-white text-xs font-semibold text-slate-800"
                       />
                     </label>
@@ -388,7 +472,11 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
                       <input
                         type="date"
                         value={draftEndIso}
-                        onChange={(e) => setDraftEndIso(e.target.value)}
+                        onChange={(e) => {
+                          setDraftEndIso(e.target.value);
+                          setSelectedStartKey('');
+                          setDurationMonths(0);
+                        }}
                         className="ml-1.5 px-2 py-1 rounded border border-slate-300 bg-white text-xs font-semibold text-slate-800"
                       />
                     </label>
@@ -398,7 +486,7 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
                       </span>
                     ) : (
                       <span className="text-xs text-slate-500 tabular-nums px-1">
-                        {customDays} Tg. · ≈ {monthlyPt} PT/Mon.
+                        {customDays} Tage · ≈ {formatPt(monthlyPt)}/Mon.
                       </span>
                     )}
                     <button

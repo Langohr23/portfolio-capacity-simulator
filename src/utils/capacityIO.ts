@@ -11,6 +11,7 @@ import {
 } from '../types/portfolio';
 import {
   normalizeCapacityOverridesMap,
+  normalizeHolidaysList,
   normalizeVacationsMap,
   round1
 } from './capacityEngine';
@@ -31,6 +32,7 @@ export interface CapacityPresetSnapshot {
   departments: Department[];
   teamCapacities: TeamCapacity[];
   people: PersonCapacity[];
+  holidays?: string[];
 }
 
 export interface ParsedCapacitiesData {
@@ -40,6 +42,7 @@ export interface ParsedCapacitiesData {
   departments: Department[];
   teamCapacities: TeamCapacity[];
   people: PersonCapacity[];
+  holidays?: string[];
 }
 
 export type CapacitiesParseResult =
@@ -113,8 +116,10 @@ export function exportCapacitiesJson(
   departments: Department[],
   teamCapacities: TeamCapacity[],
   people: PersonCapacity[],
-  layers: LayerConfig[] = DEFAULT_LAYERS
+  layers: LayerConfig[] = DEFAULT_LAYERS,
+  holidays: string[] = []
 ): string {
+  const normalizedHolidays = normalizeHolidaysList(holidays);
   const snapshot: CapacityPresetSnapshot = {
     format: CAPACITY_FORMAT,
     version: 7,
@@ -158,7 +163,8 @@ export function exportCapacitiesJson(
           : null,
       vacations: normalizeVacationsMap(p.vacations),
       capacityOverrides: normalizeCapacityOverridesMap(p.capacityOverrides)
-    }))
+    })),
+    ...(normalizedHolidays.length > 0 ? { holidays: normalizedHolidays } : {})
   };
 
   const json = JSON.stringify(snapshot, null, 2);
@@ -421,6 +427,10 @@ export function parseCapacitiesJson(rawText: string): CapacitiesParseResult {
     }
   }
 
+  const normalizedHolidays = Array.isArray(parsed.holidays)
+    ? normalizeHolidaysList(parsed.holidays)
+    : undefined;
+
   return {
     ok: true,
     data: {
@@ -429,7 +439,8 @@ export function parseCapacitiesJson(rawText: string): CapacitiesParseResult {
       layers: normalizedLayers,
       departments: normalizedDepartments,
       teamCapacities: normalizedTeams,
-      people: normalizedPeople
+      people: normalizedPeople,
+      ...(normalizedHolidays !== undefined ? { holidays: normalizedHolidays } : {})
     }
   };
 }
@@ -570,8 +581,14 @@ export function mergeImportedCapacities(params: {
         runPct: imp.runPct,
         resourceType: imp.resourceType === 'external' ? 'external' : 'internal',
         vendor: imp.vendor || '',
+        startDate: imp.startDate ?? null,
         contractEndDate: imp.contractEndDate ?? null,
-        vacations: normalizeVacationsMap(imp.vacations)
+        dayRate:
+          typeof imp.dayRate === 'number' && isFinite(imp.dayRate) && imp.dayRate > 0
+            ? imp.dayRate
+            : null,
+        vacations: normalizeVacationsMap(imp.vacations),
+        capacityOverrides: normalizeCapacityOverridesMap(imp.capacityOverrides)
       });
     } else {
       addedPeopleCount += 1;
@@ -586,8 +603,14 @@ export function mergeImportedCapacities(params: {
         runPct: imp.runPct,
         resourceType: imp.resourceType === 'external' ? 'external' : 'internal',
         vendor: imp.vendor || '',
+        startDate: imp.startDate ?? null,
         contractEndDate: imp.contractEndDate ?? null,
-        vacations: normalizeVacationsMap(imp.vacations)
+        dayRate:
+          typeof imp.dayRate === 'number' && isFinite(imp.dayRate) && imp.dayRate > 0
+            ? imp.dayRate
+            : null,
+        vacations: normalizeVacationsMap(imp.vacations),
+        capacityOverrides: normalizeCapacityOverridesMap(imp.capacityOverrides)
       });
     }
   });
@@ -599,14 +622,16 @@ export function mergeImportedCapacities(params: {
       resultPeopleById.set(curr.id, {
         ...curr,
         skills: [...curr.skills],
-        vacations: normalizeVacationsMap(curr.vacations)
+        vacations: normalizeVacationsMap(curr.vacations),
+        capacityOverrides: normalizeCapacityOverridesMap(curr.capacityOverrides)
       });
     } else if (assignedSet.has(curr.id)) {
       preservedReferencedCount += 1;
       resultPeopleById.set(curr.id, {
         ...curr,
         skills: [...curr.skills],
-        vacations: normalizeVacationsMap(curr.vacations)
+        vacations: normalizeVacationsMap(curr.vacations),
+        capacityOverrides: normalizeCapacityOverridesMap(curr.capacityOverrides)
       });
     }
   });

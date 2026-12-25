@@ -342,18 +342,26 @@ export function computeProjectMonthlyShares(params: {
 }
 
 /**
- * Splits a vacation date range [startIso, endIso] into Mon-Fri working days
- * per affected calendar month (YYYY-MM -> workdays). Omits months with 0 workdays.
+ * Splits a vacation date range [startIso, endIso] into working days (Mo–Fr,
+ * excluding optional holidays) per affected calendar month (YYYY-MM -> workdays).
+ * Omits months with 0 workdays.
  */
 export function distributeVacationRangeByMonth(
   startIso: string,
-  endIso: string
+  endIso: string,
+  holidays?: Set<string> | string[]
 ): Record<string, number> {
   const startParts = parseIsoParts(startIso);
   const endParts = parseIsoParts(endIso);
   if (!startParts || !endParts || endIso < startIso) {
     return {};
   }
+  const holidaySet =
+    holidays instanceof Set
+      ? holidays
+      : Array.isArray(holidays)
+      ? new Set(holidays)
+      : undefined;
   const result: Record<string, number> = {};
   let year = startParts.year;
   let month = startParts.month;
@@ -363,7 +371,10 @@ export function distributeVacationRangeByMonth(
     const monthEnd = toIsoDate(year, month, daysInMonth(year, month));
     const overlapStart = startIso > monthStart ? startIso : monthStart;
     const overlapEnd = endIso < monthEnd ? endIso : monthEnd;
-    const workdays = countWeekdaysInclusive(overlapStart, overlapEnd);
+    const workdays =
+      holidaySet && holidaySet.size > 0
+        ? countWorkdaysInclusive(overlapStart, overlapEnd, holidaySet)
+        : countWeekdaysInclusive(overlapStart, overlapEnd);
     if (workdays > 0) {
       const monthKey = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`;
       result[monthKey] = workdays;
@@ -431,7 +442,7 @@ export function generateMonthHorizon(
   for (let i = 0; i < count; i++) {
     const totalMonths = startMonth - 1 + i;
     const year = startYear + Math.floor(totalMonths / 12);
-    const month = (totalMonths % 12) + 1;
+    const month = (((totalMonths % 12) + 12) % 12) + 1;
     buckets.push(makeMonthBucket(year, month));
   }
   return buckets;

@@ -91,9 +91,9 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
               </th>
               <th className="py-2.5 px-2 w-24">Brutto PT</th>
               <th className="py-2.5 px-2 w-24">Run %</th>
-              <th className="py-2.5 px-2 w-24">Project %</th>
+              <th className="py-2.5 px-2 w-24">Projekt %</th>
               <th className="py-2.5 px-3 w-28 text-right">
-                Project / Mon.
+                Projekt / Mon.
               </th>
               <th className="py-2.5 px-2 w-10"></th>
             </tr>
@@ -105,7 +105,7 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
                   colSpan={9}
                   className="py-8 text-center text-slate-500 text-xs"
                 >
-                  Noch keine Einzelpersonen angelegt. Fügen Sie unten eine Person hinzu (z.B. 20 Brutto-PT für Vollzeit).
+                  Noch keine Einzelpersonen angelegt. Fügen Sie unten eine Person hinzu (z. B. 20 Brutto-PT für Vollzeit).
                 </td>
               </tr>
             ) : (
@@ -399,6 +399,7 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
                             ? 'Person ist noch Projekten zugewiesen'
                             : 'Person entfernen'
                         }
+                        aria-label={`Person ${person.name} entfernen`}
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>

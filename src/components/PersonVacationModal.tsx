@@ -14,11 +14,13 @@ import {
   round1
 } from '../utils/capacityEngine';
 import { distributeVacationRangeByMonth } from '../utils/dateUtils';
+import { formatPt } from '../utils/formatters';
 
 interface PersonVacationModalProps {
   isOpen: boolean;
   person: PersonCapacity | null;
   months: MonthBucket[];
+  holidays?: string[];
   onClose: () => void;
   onSave: (
     personId: string,
@@ -31,6 +33,7 @@ export const PersonVacationModal: React.FC<PersonVacationModalProps> = ({
   isOpen,
   person,
   months,
+  holidays,
   onClose,
   onSave
 }) => {
@@ -54,6 +57,18 @@ export const PersonVacationModal: React.FC<PersonVacationModalProps> = ({
     setRangeEnd('');
   }, [isOpen, person]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   const monthLabelByKey = useMemo(() => {
     const map = new Map<string, string>();
     months.forEach((m) => map.set(m.key, m.label));
@@ -62,8 +77,8 @@ export const PersonVacationModal: React.FC<PersonVacationModalProps> = ({
 
   const rangePreview = useMemo(() => {
     if (!rangeStart || !rangeEnd || rangeEnd < rangeStart) return {};
-    return distributeVacationRangeByMonth(rangeStart, rangeEnd);
-  }, [rangeStart, rangeEnd]);
+    return distributeVacationRangeByMonth(rangeStart, rangeEnd, holidays);
+  }, [rangeStart, rangeEnd, holidays]);
 
   const rangeEntries = useMemo(
     () => Object.entries(rangePreview).sort(([a], [b]) => a.localeCompare(b)),
@@ -161,12 +176,14 @@ export const PersonVacationModal: React.FC<PersonVacationModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4"
-      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="person-vacation-modal-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div
-        className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-3 bg-slate-50/70">
           <div className="flex items-start gap-2.5">
@@ -174,13 +191,16 @@ export const PersonVacationModal: React.FC<PersonVacationModalProps> = ({
               <Palmtree className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-slate-900">
+              <h3
+                id="person-vacation-modal-title"
+                className="text-base font-bold text-slate-900"
+              >
                 Urlaube &amp; Kapazitäts-Overrides — {person.name}
               </h3>
               <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                {person.teamName} · Reguläre Project-Kapazität:{' '}
+                {person.teamName} · Reguläre Projekt-Kapazität:{' '}
                 <span className="font-semibold text-slate-700">
-                  {baseMonthlyNet} PT/Mon.
+                  {formatPt(baseMonthlyNet)}/Mon.
                 </span>
               </p>
             </div>
@@ -190,6 +210,7 @@ export const PersonVacationModal: React.FC<PersonVacationModalProps> = ({
             onClick={onClose}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70"
             title="Schließen"
+            aria-label="Schließen"
           >
             <X className="w-4 h-4" />
           </button>
@@ -257,7 +278,7 @@ export const PersonVacationModal: React.FC<PersonVacationModalProps> = ({
               </div>
             )}
             {rangeStart && rangeEnd && rangeEnd < rangeStart && (
-              <p className="text-[11px] text-rose-700 font-medium">
+              <p className="text-[11px] text-red-700 font-medium">
                 Das Enddatum muss nach oder am Startdatum liegen.
               </p>
             )}
@@ -435,7 +456,7 @@ export const PersonVacationModal: React.FC<PersonVacationModalProps> = ({
             <button
               type="button"
               onClick={handleConfirmSave}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold shadow-sm"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-sm"
             >
               <Check className="w-3.5 h-3.5" />
               Speichern

@@ -8,7 +8,8 @@ import {
   Palmtree,
   RotateCcw,
   Sliders,
-  Users
+  Users,
+  UsersRound
 } from 'lucide-react';
 import {
   DEFAULT_LAYERS,
@@ -25,10 +26,12 @@ import {
   getNetCapacity,
   getPersonNetCapacity,
   normalizeCapacityOverridesMap,
+  normalizeHolidaysList,
   normalizeVacationsMap,
   round1
 } from '../utils/capacityEngine';
 import { distributeVacationRangeByMonth } from '../utils/dateUtils';
+import { formatNumberDE, formatPt } from '../utils/formatters';
 import { DepartmentsTab } from './capacity-config/DepartmentsTab';
 import { LayersTab } from './capacity-config/LayersTab';
 import { PeopleTab } from './capacity-config/PeopleTab';
@@ -85,6 +88,9 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   const [draftDepartments, setDraftDepartments] = useState<Department[]>([]);
   const [draftTeams, setDraftTeams] = useState<TeamDraftItem[]>([]);
   const [draftPeople, setDraftPeople] = useState<PersonCapacity[]>([]);
+  const [draftHolidays, setDraftHolidays] = useState<string[]>(() =>
+    normalizeHolidaysList(holidays)
+  );
   const [skillsTextMap, setSkillsTextMap] = useState<Record<string, string>>(
     {}
   );
@@ -140,6 +146,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
     setDraftDepartments(copiedDepts);
     setDraftTeams(copiedTeams);
     setDraftPeople(copiedPeople);
+    setDraftHolidays(normalizeHolidaysList(holidays));
 
     const sMap: Record<string, string> = {};
     copiedPeople.forEach((p) => {
@@ -177,7 +184,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   useEffect(() => {
     resetDraftFromProps();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layers, departments, teams, people]);
+  }, [layers, departments, teams, people, holidays]);
 
   const draftCapacitySplit = useMemo(() => {
     let internalPt = 0;
@@ -362,7 +369,11 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   const handleDeleteDepartment = (id: string) => {
     setValidationError(null);
     setIsDirty(true);
-    setDraftDepartments((prev) => prev.filter((d) => d.id !== id));
+    const remainingDepts = draftDepartments.filter((d) => d.id !== id);
+    setDraftDepartments(remainingDepts);
+    if (newTeamDepartmentId === id) {
+      setNewTeamDepartmentId(remainingDepts[0]?.id || '');
+    }
     setDraftTeams((prev) =>
       prev.map((t) => (t.departmentId === id ? { ...t, departmentId: null } : t))
     );
@@ -403,10 +414,16 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   const handleDeleteTeam = (keyId: string) => {
     setValidationError(null);
     setIsDirty(true);
-    setDraftTeams((prev) => prev.filter((t) => t.keyId !== keyId));
+    const target = draftTeams.find((t) => t.keyId === keyId);
+    const remaining = draftTeams.filter((t) => t.keyId !== keyId);
+    setDraftTeams(remaining);
+    if (target && newPersonTeam === target.teamName) {
+      setNewPersonTeam(remaining[0]?.teamName || '');
+    }
   };
 
   const updatePerson = (id: string, patch: Partial<PersonCapacity>) => {
+    setValidationError(null);
     setIsDirty(true);
     setDraftPeople((prev) =>
       prev.map((item) => (item.id === id ? { ...item, ...patch } : item))
@@ -414,6 +431,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   };
 
   const handleSkillsChange = (id: string, text: string) => {
+    setValidationError(null);
     setIsDirty(true);
     setSkillsTextMap((prev) => ({ ...prev, [id]: text }));
     const parsedSkills = text
@@ -454,6 +472,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
       vacations: {}
     };
 
+    setValidationError(null);
     setIsDirty(true);
     setDraftPeople((prev) => [...prev, newPerson]);
     setSkillsTextMap((prev) => ({ ...prev, [id]: skills.join(', ') }));
@@ -487,8 +506,13 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   };
 
   const handleDeletePerson = (id: string) => {
+    setValidationError(null);
     setIsDirty(true);
-    setDraftPeople((prev) => prev.filter((p) => p.id !== id));
+    const remaining = draftPeople.filter((p) => p.id !== id);
+    setDraftPeople(remaining);
+    if (vacPersonId === id) {
+      setVacPersonId(remaining[0]?.id || '');
+    }
   };
 
   const buildSyncedDraft = () => {
@@ -631,9 +655,30 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
       }
     }
 
+    const seenPersonNames = new Set<string>();
+    for (const p of draftPeople) {
+      const trimmed = p.name.trim();
+      if (!trimmed) {
+        setValidationError('Personennamen dürfen nicht leer sein.');
+        setActiveTab('people');
+        return;
+      }
+      const low = trimmed.toLowerCase();
+      if (seenPersonNames.has(low)) {
+        setValidationError(`Doppelter Personenname: „${trimmed}“`);
+        setActiveTab('people');
+        return;
+      }
+      seenPersonNames.add(low);
+    }
+
     const { syncedLayers, syncedDepts, syncedTeams, syncedPeople } =
       buildSyncedDraft();
+    setValidationError(null);
     setIsDirty(false);
+    if (onChangeHolidays) {
+      onChangeHolidays(normalizeHolidaysList(draftHolidays));
+    }
     onSave(syncedDepts, syncedTeams, syncedPeople, teamRenames, syncedLayers);
   };
 
@@ -660,8 +705,8 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
 
   const vacRangePreview = useMemo(() => {
     if (!vacRangeStart || !vacRangeEnd || vacRangeEnd < vacRangeStart) return {};
-    return distributeVacationRangeByMonth(vacRangeStart, vacRangeEnd);
-  }, [vacRangeStart, vacRangeEnd]);
+    return distributeVacationRangeByMonth(vacRangeStart, vacRangeEnd, draftHolidays);
+  }, [vacRangeStart, vacRangeEnd, draftHolidays]);
 
   const vacRangeEntries = useMemo(
     () => Object.entries(vacRangePreview).sort(([a], [b]) => a.localeCompare(b)),
@@ -679,6 +724,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
     rawVal: string
   ) => {
     const parsed = parseFloat(rawVal);
+    setValidationError(null);
     setIsDirty(true);
     setDraftPeople((prev) =>
       prev.map((p) => {
@@ -697,6 +743,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   const handleApplyVacRange = (mode: 'add' | 'set') => {
     const targetId = vacPersonId || draftPeople[0]?.id;
     if (!targetId || vacRangeEntries.length === 0) return;
+    setValidationError(null);
     setIsDirty(true);
     setDraftPeople((prev) =>
       prev.map((p) => {
@@ -739,11 +786,11 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                 Organisation &amp; Kapazitäten
               </h2>
               <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-xs font-semibold tabular-nums">
-                Gesamt: {draftCapacitySplit.total} PT Project/Mon.
+                Gesamt: {formatPt(draftCapacitySplit.total)} Projekt/Mon.
                 {draftCapacitySplit.externalCount > 0 && (
                   <span className="ml-1.5 font-normal text-blue-800/80">
-                    ({draftCapacitySplit.internalPt} Intern ·{' '}
-                    {draftCapacitySplit.externalPt} Extern)
+                    ({formatNumberDE(draftCapacitySplit.internalPt)} Intern ·{' '}
+                    {formatNumberDE(draftCapacitySplit.externalPt)} Extern)
                   </span>
                 )}
               </span>
@@ -754,7 +801,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
               )}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Abteilungen, Teams, Personen &amp; Projekt-Layer · Project-Kapazität = Brutto-PT × Project %
+              Abteilungen, Teams, Personen, Urlaube &amp; Projekt-Layer · Projekt-Kapazität = Brutto-PT × Projekt %
             </p>
           </div>
         </div>
@@ -782,7 +829,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <Sliders className="w-3.5 h-3.5" />
+              <UsersRound className="w-3.5 h-3.5" />
               Teams ({draftTeams.length})
             </button>
             <button
@@ -830,11 +877,21 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
 
           <button
             type="button"
-            onClick={onBackToProjects}
+            onClick={() => {
+              if (
+                isDirty &&
+                !window.confirm(
+                  'Es liegen ungespeicherte Änderungen vor. Wirklich ohne Speichern zurück zu Projekten wechseln?'
+                )
+              ) {
+                return;
+              }
+              onBackToProjects();
+            }}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5 text-slate-500" />
-            Zur Projektansicht
+            Zurück zu Projekten
           </button>
         </div>
       </div>
@@ -881,8 +938,16 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
           <VacationsTab
             draftPeople={draftPeople}
             months={months}
-            holidays={holidays}
-            onChangeHolidays={onChangeHolidays}
+            holidays={draftHolidays}
+            onChangeHolidays={
+              onChangeHolidays
+                ? (nextHolidays) => {
+                    setValidationError(null);
+                    setIsDirty(true);
+                    setDraftHolidays(normalizeHolidaysList(nextHolidays));
+                  }
+                : undefined
+            }
             vacPersonId={vacPersonId}
             vacRangeStart={vacRangeStart}
             vacRangeEnd={vacRangeEnd}
@@ -973,8 +1038,9 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
           </button>
           <button
             type="button"
+            disabled={!isDirty}
             onClick={handleSaveAll}
-            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition-colors"
+            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-sm transition-colors"
           >
             <Check className="w-3.5 h-3.5" />
             Änderungen speichern

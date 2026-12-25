@@ -80,6 +80,7 @@ import {
   detectGovernanceWarnings,
   getEffectiveTeams,
   getProjectAssignmentsForMode,
+  getProjectDatesForMode,
   getProjectEffortForFilter,
   getProjectLayerForMode,
   getProjectLeadIdForMode,
@@ -240,8 +241,10 @@ export function App() {
     duplicateFrom?: Project | null;
   }>({ open: false, duplicateFrom: null });
   const [bottleneckDrilldown, setBottleneckDrilldown] = useState<{
-    kind: 'all' | 'department' | 'team' | 'person';
+    kind: 'all' | 'department' | 'team' | 'person' | 'unassigned';
     id?: string;
+    teamFilter?: string;
+    departmentFilter?: string;
     label: string;
     monthKey: string;
   } | null>(null);
@@ -285,6 +288,7 @@ export function App() {
       activeView === 'presentation' ||
       activeView === 'changes') &&
     !csvModalOpen &&
+    !projectDrawer &&
     !pendingCabGuard &&
     !pendingCascade &&
     !vacationModalPersonId &&
@@ -419,7 +423,7 @@ export function App() {
         horizonMonths,
         horizonStartMonth: horizonStartMonth || undefined,
         holidays,
-        projects,
+        projects: baseProjects,
         layers,
         departments,
         teamCapacities,
@@ -432,7 +436,6 @@ export function App() {
     }
   }, [
     baseProjects,
-    projects,
     layers,
     departments,
     teamCapacities,
@@ -474,8 +477,8 @@ export function App() {
     const match = /^(\d{4})-(\d{2})$/.exec((horizonStartMonth || '').trim());
     if (match) {
       const y = Number(match[1]);
-      const m = Number(match[2]) - 1;
-      if (isFinite(y) && y >= 2000 && y <= 2100 && m >= 0 && m <= 11) {
+      const m = Number(match[2]);
+      if (isFinite(y) && y >= 2000 && y <= 2100 && m >= 1 && m <= 12) {
         return generateMonthHorizon(y, m, horizonMonths);
       }
     }
@@ -543,6 +546,7 @@ export function App() {
     setIsDemo(false);
     setHorizonStartMonth('');
     setHolidays([]);
+    setJiraBaseUrl('');
     resetAllFilters();
     setScenarioView('simulated');
     setActiveView('projects');
@@ -1303,32 +1307,28 @@ export function App() {
   };
 
   const handleRevertProject = (projectId: string) => {
-    const target = projects.find((p) => p.id === projectId);
+    const baseProject = baseProjects.find((p) => p.id === projectId);
+    if (!baseProject) return;
     commitProjectChange(
-      `${target?.key || 'Projekt'} zurückgesetzt`,
+      `${baseProject.key} zurückgesetzt`,
       (prev) =>
         prev.map((p) =>
           p.id === projectId
             ? {
-              ...p,
-              startDate: p.originalStartDate,
-              endDate: p.originalEndDate,
-              status: p.originalStatus,
-              layer: p.originalLayer,
-              teams: p.originalTeams ? [...p.originalTeams] : p.teams,
-              effortDays:
-                p.originalEffortDays !== undefined
-                  ? p.originalEffortDays
-                  : p.effortDays,
-              effortProfile: 'linear',
-              shiftMonths: 0,
-              multiTeamMode: 'split',
-              pinnedTeam: undefined,
-              assignments: (p.originalAssignments || []).map(cloneAssignment),
-              projectLeadId: p.originalProjectLeadId ?? null,
-              cabDecisionReason: '',
-              isOverrideDecision: false
-            }
+                ...baseProject,
+                teams: [...baseProject.teams],
+                originalTeams: baseProject.originalTeams
+                  ? [...baseProject.originalTeams]
+                  : [...baseProject.teams],
+                assignments: (baseProject.assignments || []).map(cloneAssignment),
+                originalAssignments: (baseProject.originalAssignments || []).map(
+                  cloneAssignment
+                ),
+                dependencies: [...baseProject.dependencies],
+                requiredSkills: baseProject.requiredSkills
+                  ? [...baseProject.requiredSkills]
+                  : undefined
+              }
             : p
         ),
       [projectId]
@@ -1395,33 +1395,20 @@ export function App() {
   };
 
   const handleResetSimulation = () => {
-    commitProjectChange(
-      'Simulation zurückgesetzt',
-      (prev) =>
-        prev
-          .filter((p) => !p.isWhatIf)
-          .map((p) => ({
-            ...p,
-            startDate: p.originalStartDate,
-            endDate: p.originalEndDate,
-            status: p.originalStatus,
-            layer: p.originalLayer,
-            teams: p.originalTeams ? [...p.originalTeams] : p.teams,
-            effortDays:
-              p.originalEffortDays !== undefined
-                ? p.originalEffortDays
-                : p.effortDays,
-            effortProfile: 'linear',
-            shiftMonths: 0,
-            multiTeamMode: 'split',
-            pinnedTeam: undefined,
-            assignments: (p.originalAssignments || []).map(cloneAssignment),
-            projectLeadId: p.originalProjectLeadId ?? null,
-            cabDecisionReason: '',
-            isOverrideDecision: false
-          })),
-      'ALL'
-    );
+    const targetId = activeScenario?.id ?? activeScenarioId;
+    commitHistory('Simulation zurückgesetzt', (prev) => ({
+      ...prev,
+      scenarios: prev.scenarios.map((sc) =>
+        sc.id === targetId
+          ? {
+              ...sc,
+              overrides: {},
+              addedProjects: undefined,
+              appliedChangeIds: []
+            }
+          : sc
+      )
+    }));
     setScenarioView('simulated');
   };
 
@@ -1653,7 +1640,8 @@ export function App() {
       departments,
       teamCapacities,
       people,
-      layers
+      layers,
+      holidays
     );
     setNotification({
       type: 'success',
@@ -1666,15 +1654,29 @@ export function App() {
     importedTeams: TeamCapacity[],
     importedPeople: PersonCapacity[],
     importedLayers: LayerConfig[] | undefined,
+    importedHolidays: string[] | undefined,
     mode: CapacityImportMode,
     fileName: string
   ) => {
-    const referencedTeamNames = Array.from(
-      new Set(projects.flatMap((p) => p.teams))
-    );
-    const referencedLayerIds = Array.from(
-      new Set(projects.flatMap((p) => [p.layer, p.originalLayer]))
-    );
+    const referencedTeamSet = new Set<string>();
+    const referencedLayerSet = new Set<string>();
+    const collectRefs = (p: Project) => {
+      p.teams.forEach((t) => referencedTeamSet.add(t));
+      (p.originalTeams || []).forEach((t) => referencedTeamSet.add(t));
+      referencedLayerSet.add(p.layer);
+      referencedLayerSet.add(p.originalLayer);
+    };
+    baseProjects.forEach(collectRefs);
+    scenarios.forEach((sc) => {
+      Object.values(sc.overrides).forEach((patch) => {
+        if (patch.teams) patch.teams.forEach((t) => referencedTeamSet.add(t));
+        if (patch.pinnedTeam) referencedTeamSet.add(patch.pinnedTeam);
+        if (patch.layer) referencedLayerSet.add(patch.layer);
+      });
+      (sc.addedProjects || []).forEach(collectRefs);
+    });
+    const referencedTeamNames = Array.from(referencedTeamSet);
+    const referencedLayerIds = Array.from(referencedLayerSet);
     const merged = mergeImportedCapacities({
       currentLayers: layers,
       referencedLayerIds,
@@ -1694,6 +1696,9 @@ export function App() {
     setDepartments(merged.departments);
     setTeamCapacities(merged.teams);
     setPeople(merged.people);
+    if (importedHolidays !== undefined) {
+      setHolidays(normalizeHolidaysList(importedHolidays));
+    }
 
     if (
       selectedLayer !== 'ALL' &&
@@ -1741,7 +1746,7 @@ export function App() {
       horizonMonths,
       horizonStartMonth: horizonStartMonth || undefined,
       holidays,
-      projects,
+      projects: baseProjects,
       layers,
       departments,
       teamCapacities,
@@ -1803,9 +1808,7 @@ export function App() {
       selectedLayer: loaded.selectedLayer ?? 'ALL'
     });
     setScenarioView(loaded.scenarioView ?? 'simulated');
-    if (loaded.jiraBaseUrl) {
-      setJiraBaseUrl(loaded.jiraBaseUrl);
-    }
+    setJiraBaseUrl(loaded.jiraBaseUrl ?? '');
     setCsvModalOpen(false);
     setPendingCsvFile(null);
     setActiveView('projects');
@@ -1828,110 +1831,114 @@ export function App() {
     return modifiedProjects.filter((p) => !appliedSet.has(p.id)).length;
   }, [modifiedProjects, appliedChangeIds]);
 
-  // Filter projects for table & backlog according to selected Team, Person and Layer
-  const filteredProjects = useMemo(() => {
-    return projects.filter((p) => {
-      if (
-        selectedLayer !== 'ALL' &&
-        getProjectLayerForMode(p, scenarioView) !== selectedLayer
-      ) {
-        return false;
-      }
-
-      if (selectedPersonId !== 'ALL' && selectedPersonId !== 'UNASSIGNED') {
-        const isAssigned = getProjectAssignmentsForMode(p, scenarioView).some(
-          (a) => a.personId === selectedPersonId && a.effortDays > 0
-        );
-        const isLead =
-          getProjectLeadIdForMode(p, scenarioView) === selectedPersonId;
-        return isAssigned || isLead;
-      }
-
-      if (selectedPersonId === 'UNASSIGNED') {
-        if (selectedResourceType === 'external') return false;
-        const unassigned = getUnassignedProjectEffort(p, scenarioView);
-        if (unassigned <= 0.1) return false;
-        if (selectedTeam !== 'ALL') {
-          return getEffectiveTeams(p).includes(selectedTeam);
+  const filterProjectsForScope = useCallback(
+    (sourceProjects: Project[], mode: ScenarioView) =>
+      sourceProjects.filter((p) => {
+        if (
+          selectedLayer !== 'ALL' &&
+          getProjectLayerForMode(p, mode) !== selectedLayer
+        ) {
+          return false;
         }
-        if (selectedDepartmentId !== 'ALL') {
+
+        if (selectedPersonId !== 'ALL' && selectedPersonId !== 'UNASSIGNED') {
+          const isAssigned = getProjectAssignmentsForMode(p, mode).some(
+            (a) => a.personId === selectedPersonId && a.effortDays > 0
+          );
+          const isLead = getProjectLeadIdForMode(p, mode) === selectedPersonId;
+          return isAssigned || isLead;
+        }
+
+        if (selectedPersonId === 'UNASSIGNED') {
+          if (selectedResourceType === 'external') return false;
+          const unassigned = getUnassignedProjectEffort(p, mode);
+          if (unassigned <= 0.1) return false;
+          if (selectedTeam !== 'ALL') {
+            return getEffectiveTeams(p, mode).includes(selectedTeam);
+          }
+          if (selectedDepartmentId !== 'ALL') {
+            return (
+              getProjectEffortForFilter(
+                p,
+                people,
+                'ALL',
+                'UNASSIGNED',
+                mode,
+                selectedResourceType,
+                selectedDepartmentId,
+                teamCapacities
+              ) > 0.1
+            );
+          }
+          return true;
+        }
+
+        if (selectedTeam !== 'ALL') {
+          const matchesTeam =
+            getProjectEffortForFilter(
+              p,
+              people,
+              selectedTeam,
+              'ALL',
+              mode,
+              selectedResourceType,
+              selectedDepartmentId,
+              teamCapacities
+            ) > 0 ||
+            (selectedResourceType === 'ALL' &&
+              selectedDepartmentId === 'ALL' &&
+              getEffectiveTeams(p, mode).includes(selectedTeam));
+          return matchesTeam;
+        }
+
+        if (selectedResourceType !== 'ALL' || selectedDepartmentId !== 'ALL') {
           return (
             getProjectEffortForFilter(
               p,
               people,
               'ALL',
-              'UNASSIGNED',
-              scenarioView,
+              'ALL',
+              mode,
               selectedResourceType,
               selectedDepartmentId,
               teamCapacities
-            ) > 0.1
+            ) > 0
           );
         }
         return true;
-      }
+      }),
+    [
+      teamCapacities,
+      people,
+      selectedDepartmentId,
+      selectedTeam,
+      selectedPersonId,
+      selectedResourceType,
+      selectedLayer
+    ]
+  );
 
-      if (selectedTeam !== 'ALL') {
-        const matchesTeam =
-          getProjectEffortForFilter(
-            p,
-            people,
-            selectedTeam,
-            'ALL',
-            scenarioView,
-            selectedResourceType,
-            selectedDepartmentId,
-            teamCapacities
-          ) > 0 ||
-          (selectedResourceType === 'ALL' &&
-            selectedDepartmentId === 'ALL' &&
-            getEffectiveTeams(p).includes(selectedTeam));
-        return matchesTeam;
-      }
-
-      if (selectedResourceType !== 'ALL' || selectedDepartmentId !== 'ALL') {
-        return (
-          getProjectEffortForFilter(
-            p,
-            people,
-            'ALL',
-            'ALL',
-            scenarioView,
-            selectedResourceType,
-            selectedDepartmentId,
-            teamCapacities
-          ) > 0
-        );
-      }
-      return true;
-    });
-  }, [
-    projects,
-    teamCapacities,
-    people,
-    selectedDepartmentId,
-    selectedTeam,
-    selectedPersonId,
-    selectedResourceType,
-    selectedLayer,
-    scenarioView
-  ]);
+  // Filter projects for table & backlog according to selected Team, Person and Layer
+  const filteredProjects = useMemo(
+    () => filterProjectsForScope(projects, scenarioView),
+    [filterProjectsForScope, projects, scenarioView]
+  );
 
   const unscheduledProjects = useMemo(() => {
-    return filteredProjects.filter(
-      (p) =>
-        (!p.startDate || !p.endDate) &&
-        p.status !== 'completed' &&
-        !(scenarioView === 'original' && p.isWhatIf)
-    );
+    return filteredProjects.filter((p) => {
+      if (scenarioView === 'original' && p.isWhatIf) return false;
+      const dates = getProjectDatesForMode(p, scenarioView);
+      const status = scenarioView === 'original' ? p.originalStatus : p.status;
+      return (!dates.startDate || !dates.endDate) && status !== 'completed';
+    });
   }, [filteredProjects, scenarioView]);
 
   const scheduledProjects = useMemo(() => {
-    return filteredProjects.filter(
-      (p) =>
-        Boolean(p.startDate && p.endDate) &&
-        !(scenarioView === 'original' && p.isWhatIf)
-    );
+    return filteredProjects.filter((p) => {
+      if (scenarioView === 'original' && p.isWhatIf) return false;
+      const dates = getProjectDatesForMode(p, scenarioView);
+      return Boolean(dates.startDate && dates.endDate);
+    });
   }, [filteredProjects, scenarioView]);
 
   const simulatedSeries = useMemo(
@@ -2225,11 +2232,78 @@ export function App() {
     ]
   );
 
+  const simulatedAllSeries = useMemo(
+    () =>
+      calculateMonthlySeries(
+        projects,
+        teamCapacities,
+        months,
+        'ALL',
+        'ALL',
+        'simulated',
+        people,
+        'ALL',
+        'ALL',
+        'ALL',
+        layers,
+        calcOptions
+      ),
+    [projects, teamCapacities, months, people, layers, calcOptions]
+  );
+
+  const originalAllSeries = useMemo(
+    () =>
+      calculateMonthlySeries(
+        projects,
+        teamCapacities,
+        months,
+        'ALL',
+        'ALL',
+        'original',
+        people,
+        'ALL',
+        'ALL',
+        'ALL',
+        layers,
+        calcOptions
+      ),
+    [projects, teamCapacities, months, people, layers, calcOptions]
+  );
+
+  const simulatedAllKpis = useMemo(
+    () =>
+      computeKpis(
+        simulatedAllSeries,
+        originalAllSeries,
+        projects,
+        simulatedConflictsMap,
+        months,
+        people,
+        'ALL',
+        'ALL',
+        'ALL',
+        'ALL',
+        teamCapacities,
+        simulatedGovernanceWarningsMap
+      ),
+    [
+      simulatedAllSeries,
+      originalAllSeries,
+      projects,
+      simulatedConflictsMap,
+      months,
+      people,
+      teamCapacities,
+      simulatedGovernanceWarningsMap
+    ]
+  );
+
   const scenarioComparisonRows = useMemo<ScenarioComparisonRow[]>(() => {
+    const filteredBase = filterProjectsForScope(baseProjects, 'original');
     const originalConflicts = detectDependencyConflicts(baseProjects, 'original');
     const originalGov = detectGovernanceWarnings(baseProjects, 'original');
     const baseOrigBudget = calculateExternalBudgetSummary({
-      projects: baseProjects,
+      projects: filteredBase,
       people,
       months,
       mode: 'original',
@@ -2252,7 +2326,7 @@ export function App() {
       kpis: computeKpis(
         originalSeries,
         originalSeries,
-        baseProjects,
+        filteredBase,
         originalConflicts,
         months,
         people,
@@ -2273,6 +2347,7 @@ export function App() {
 
     const variantRows: ScenarioComparisonRow[] = scenarios.map((sc) => {
       const scProjects = materializeProjectsForScenario(baseProjects, sc);
+      const filteredScProjects = filterProjectsForScope(scProjects, 'simulated');
       const scSeries = calculateMonthlySeries(
         scProjects,
         teamCapacities,
@@ -2290,7 +2365,7 @@ export function App() {
       const scConflicts = detectDependencyConflicts(scProjects, 'simulated');
       const scGov = detectGovernanceWarnings(scProjects, 'simulated');
       const scBudget = calculateExternalBudgetSummary({
-        projects: scProjects,
+        projects: filteredScProjects,
         people,
         months,
         mode: 'simulated',
@@ -2305,7 +2380,7 @@ export function App() {
       const scKpis = computeKpis(
         scSeries,
         originalSeries,
-        scProjects,
+        filteredScProjects,
         scConflicts,
         months,
         people,
@@ -2322,7 +2397,7 @@ export function App() {
             scBudget.hasExternalDayRates || baseOrigBudget.hasExternalDayRates
         }
       );
-      const overridesCount = scProjects.filter(
+      const overridesCount = filteredScProjects.filter(
         (p) => p.isOverrideDecision
       ).length;
       return {
@@ -2340,6 +2415,7 @@ export function App() {
     return [originalRow, ...variantRows];
   }, [
     baseProjects,
+    filterProjectsForScope,
     scenarios,
     activeScenario?.id,
     compareScenario?.id,
@@ -2481,6 +2557,23 @@ export function App() {
     [projects, people, months, teamCapacities, calcOptions]
   );
 
+  const allPersonOriginalSummaries = useMemo(
+    () =>
+      calculatePersonLoadSummaries(
+        projects,
+        people,
+        months,
+        'ALL',
+        'original',
+        'ALL',
+        'ALL',
+        'ALL',
+        teamCapacities,
+        calcOptions
+      ),
+    [projects, people, months, teamCapacities, calcOptions]
+  );
+
   const skillGapSummaries = useMemo(
     () =>
       calculateSkillGapSummaries(
@@ -2489,9 +2582,28 @@ export function App() {
         months,
         selectedLayer,
         scenarioView,
-        calcOptions
+        calcOptions,
+        {
+          teamFilter: selectedTeam,
+          personFilter: selectedPersonId,
+          resourceTypeFilter: selectedResourceType,
+          departmentFilter: selectedDepartmentId,
+          teamCapacities
+        }
       ),
-    [projects, people, months, selectedLayer, scenarioView, calcOptions]
+    [
+      projects,
+      people,
+      months,
+      selectedLayer,
+      scenarioView,
+      calcOptions,
+      selectedTeam,
+      selectedPersonId,
+      selectedResourceType,
+      selectedDepartmentId,
+      teamCapacities
+    ]
   );
 
   const skillRiskCount = useMemo(
@@ -2514,7 +2626,7 @@ export function App() {
       ) {
         return false;
       }
-      if (selectedTeam !== 'ALL' && !getEffectiveTeams(p).includes(selectedTeam)) {
+      if (selectedTeam !== 'ALL' && !getEffectiveTeams(p, scenarioView).includes(selectedTeam)) {
         return false;
       }
       if (selectedDepartmentId !== 'ALL') {
@@ -2546,25 +2658,68 @@ export function App() {
 
   const projectCountByTeam = useMemo(() => {
     const counts: Record<string, number> = {};
-    projects.forEach((p) => {
-      p.teams.forEach((t) => {
-        counts[t] = (counts[t] || 0) + 1;
+    const seenByTeam = new Map<string, Set<string>>();
+    const addProjectTeam = (team: string, projectId: string) => {
+      let set = seenByTeam.get(team);
+      if (!set) {
+        set = new Set();
+        seenByTeam.set(team, set);
+      }
+      set.add(projectId);
+    };
+    baseProjects.forEach((p) => {
+      p.teams.forEach((t) => addProjectTeam(t, p.id));
+      (p.originalTeams || []).forEach((t) => addProjectTeam(t, p.id));
+    });
+    scenarios.forEach((sc) => {
+      Object.entries(sc.overrides).forEach(([pid, patch]) => {
+        (patch.teams || []).forEach((t) => addProjectTeam(t, pid));
+        if (patch.pinnedTeam) addProjectTeam(patch.pinnedTeam, pid);
+      });
+      (sc.addedProjects || []).forEach((p) => {
+        p.teams.forEach((t) => addProjectTeam(t, p.id));
+        (p.originalTeams || []).forEach((t) => addProjectTeam(t, p.id));
       });
     });
+    seenByTeam.forEach((set, team) => {
+      counts[team] = set.size;
+    });
     return counts;
-  }, [projects]);
+  }, [baseProjects, scenarios]);
 
   const projectCountByLayer = useMemo(() => {
     const counts: Record<string, number> = {};
-    projects.forEach((p) => {
-      counts[p.layer] = (counts[p.layer] || 0) + 1;
+    const seenByLayer = new Map<string, Set<string>>();
+    const addProjectLayer = (layerId: string, projectId: string) => {
+      let set = seenByLayer.get(layerId);
+      if (!set) {
+        set = new Set();
+        seenByLayer.set(layerId, set);
+      }
+      set.add(projectId);
+    };
+    baseProjects.forEach((p) => {
+      addProjectLayer(p.layer, p.id);
+      addProjectLayer(p.originalLayer, p.id);
+    });
+    scenarios.forEach((sc) => {
+      Object.entries(sc.overrides).forEach(([pid, patch]) => {
+        if (patch.layer) addProjectLayer(patch.layer, pid);
+      });
+      (sc.addedProjects || []).forEach((p) => {
+        addProjectLayer(p.layer, p.id);
+        addProjectLayer(p.originalLayer, p.id);
+      });
+    });
+    seenByLayer.forEach((set, layerId) => {
+      counts[layerId] = set.size;
     });
     return counts;
-  }, [projects]);
+  }, [baseProjects, scenarios]);
 
   const assignedPersonIds = useMemo(() => {
     const set = new Set<string>();
-    projects.forEach((p) => {
+    const collectProjectPeople = (p: Project) => {
       (p.assignments || []).forEach((a) => {
         if (a.effortDays > 0) set.add(a.personId);
       });
@@ -2573,9 +2728,19 @@ export function App() {
       });
       if (p.projectLeadId) set.add(p.projectLeadId);
       if (p.originalProjectLeadId) set.add(p.originalProjectLeadId);
+    };
+    baseProjects.forEach(collectProjectPeople);
+    scenarios.forEach((sc) => {
+      Object.values(sc.overrides).forEach((patch) => {
+        (patch.assignments || []).forEach((a) => {
+          if (a.effortDays > 0) set.add(a.personId);
+        });
+        if (patch.projectLeadId) set.add(patch.projectLeadId);
+      });
+      (sc.addedProjects || []).forEach(collectProjectPeople);
     });
     return Array.from(set);
-  }, [projects]);
+  }, [baseProjects, scenarios]);
 
   const drawerProject = useMemo(
     () =>
@@ -2641,6 +2806,8 @@ export function App() {
       scope: {
         kind: bottleneckDrilldown.kind,
         id: bottleneckDrilldown.id,
+        teamFilter: bottleneckDrilldown.teamFilter,
+        departmentFilter: bottleneckDrilldown.departmentFilter,
         label: bottleneckDrilldown.label
       },
       layerFilter: selectedLayer,
@@ -2817,12 +2984,13 @@ export function App() {
                       onDeleteWhatIfProject={handleDeleteWhatIfProject}
                       embedded
                     />
-                  ) : scenarioView === 'simulated' ? (
+                  ) : (
                     <UnscheduledBacklog
                       projects={unscheduledProjects}
                       layers={layers}
                       people={people}
                       months={months}
+                      readOnly={scenarioView === 'original'}
                       onScheduleProject={handleScheduleFromBacklog}
                       onOpenProjectDrawer={handleOpenProjectDrawer}
                       onChangeLayer={handleChangeProjectLayer}
@@ -2835,10 +3003,6 @@ export function App() {
                       onDeleteWhatIfProject={handleDeleteWhatIfProject}
                       embedded
                     />
-                  ) : (
-                    <div className="px-5 py-10 text-center bg-slate-50/50 text-xs text-slate-500">
-                      Einplanen aus dem Backlog ist im Modus „Simuliertes Szenario“ verfügbar.
-                    </div>
                   )}
                 </section>
 
@@ -2855,9 +3019,19 @@ export function App() {
                   collapsible
                   onOpenAutoLevel={() => setAutoLevelModalOpen(true)}
                   onSelectMonth={(monthKey) => {
-                    if (
-                      selectedPersonId !== 'ALL' &&
-                      selectedPersonId !== 'UNASSIGNED'
+                    if (selectedPersonId === 'UNASSIGNED') {
+                      setBottleneckDrilldown({
+                        kind: 'unassigned',
+                        teamFilter: selectedTeam !== 'ALL' ? selectedTeam : undefined,
+                        departmentFilter:
+                          selectedDepartmentId !== 'ALL'
+                            ? selectedDepartmentId
+                            : undefined,
+                        label: chartScopeLabel,
+                        monthKey
+                      });
+                    } else if (
+                      selectedPersonId !== 'ALL'
                     ) {
                       const p = people.find((item) => item.id === selectedPersonId);
                       setBottleneckDrilldown({
@@ -3138,7 +3312,7 @@ export function App() {
                 people={people}
                 datasetName={datasetName}
                 scenarioName={activeScenario?.name}
-                kpis={kpis}
+                kpis={simulatedAllKpis}
                 conflictsMap={simulatedConflictsMap}
                 governanceWarningsMap={simulatedGovernanceWarningsMap}
                 appliedChangeIds={appliedChangeIds}
@@ -3148,6 +3322,7 @@ export function App() {
                 onMarkAllApplied={handleMarkAllApplied}
                 onClearApplied={handleClearApplied}
                 onRevertProject={handleRevertProject}
+                onDeleteWhatIfProject={handleDeleteWhatIfProject}
                 onEditCabNote={handleOpenCabNote}
                 onExportCsv={() =>
                   exportDecisionListCsv(
@@ -3235,6 +3410,7 @@ export function App() {
             : null
         }
         months={months}
+        holidays={holidays}
         onClose={() => setVacationModalPersonId(null)}
         onSave={handleSavePersonVacations}
       />
@@ -3263,7 +3439,11 @@ export function App() {
         layers={layers}
         people={people}
         teams={teamCapacities}
-        personSummaries={allPersonSimulatedSummaries}
+        personSummaries={
+          scenarioView === 'original'
+            ? allPersonOriginalSummaries
+            : allPersonSimulatedSummaries
+        }
         existingExclusiveGroups={existingExclusiveGroups}
         conflicts={
           drawerProject ? conflictsMap.get(drawerProject.id) || [] : []

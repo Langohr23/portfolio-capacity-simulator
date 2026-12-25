@@ -46,139 +46,143 @@ export const DEMO_TEAMS: TeamCapacity[] = [
   }
 ];
 
-function demoContractEnd(offsetMonths: number): string {
-  const { year, month } = getCurrentMonthStart();
-  const baseFirst = toIsoDate(year, month, 1);
-  const shifted = addMonthsISO(baseFirst, offsetMonths);
-  const [ey, em] = shifted.split('-').map(Number);
-  return toIsoDate(ey, em, daysInMonth(ey, em));
+function createDemoPeople(baseYear: number, baseMonth: number): PersonCapacity[] {
+  const baseFirst = toIsoDate(baseYear, baseMonth, 1);
+  const monthKey = (offsetMonths: number): string =>
+    addMonthsISO(baseFirst, offsetMonths).slice(0, 7);
+  const contractEnd = (offsetMonths: number): string => {
+    const shifted = addMonthsISO(baseFirst, offsetMonths);
+    const [ey, em] = shifted.split('-').map(Number);
+    return toIsoDate(ey, em, daysInMonth(ey, em));
+  };
+
+  return [
+    {
+      id: 'p-anna-weber',
+      name: 'Anna Weber',
+      teamName: 'Security Engineering',
+      skills: ['NIS2', 'KRITIS', 'Compliance'],
+      grossCapacityPerMonth: 20,
+      runPct: 40,
+      resourceType: 'internal',
+      vacations: {
+        [monthKey(3)]: 10,
+        [monthKey(7)]: 5
+      }
+    },
+    {
+      id: 'p-lukas-klein',
+      name: 'Lukas Klein',
+      teamName: 'Security Engineering',
+      skills: ['IAM', 'Zero-Trust', 'Vault'],
+      grossCapacityPerMonth: 20,
+      runPct: 40,
+      resourceType: 'internal',
+      vacations: {
+        [monthKey(4)]: 8,
+        [monthKey(8)]: 4
+      }
+    },
+    {
+      id: 'p-miriam-koch',
+      name: 'Miriam Koch',
+      teamName: 'Security Engineering',
+      skills: ['SIEM', 'SOC', 'SOAR'],
+      grossCapacityPerMonth: 18,
+      runPct: 40,
+      resourceType: 'internal',
+      vacations: {}
+    },
+    {
+      id: 'p-jonas-becker',
+      name: 'Jonas Becker',
+      teamName: 'Cloud & Platform',
+      skills: ['Kubernetes', 'AWS', 'Landing Zone'],
+      grossCapacityPerMonth: 20,
+      runPct: 40,
+      resourceType: 'internal',
+      vacations: {
+        [monthKey(2)]: 10
+      }
+    },
+    {
+      id: 'p-elena-wagner',
+      name: 'Elena Wagner',
+      teamName: 'Cloud & Platform',
+      skills: ['Terraform', 'FinOps', 'CI/CD'],
+      grossCapacityPerMonth: 20,
+      runPct: 40,
+      resourceType: 'internal',
+      vacations: {}
+    },
+    {
+      id: 'p-timo-schulz',
+      name: 'Timo Schulz',
+      teamName: 'Cloud & Platform',
+      skills: ['Identity', 'Networking', 'SSO'],
+      grossCapacityPerMonth: 18,
+      runPct: 10,
+      resourceType: 'external',
+      vendor: 'SecConsult GmbH',
+      dayRate: 1150,
+      contractEndDate: contractEnd(3),
+      vacations: {}
+    },
+    {
+      id: 'p-stefan-hoffmann',
+      name: 'Stefan Hoffmann',
+      teamName: 'Core ERP & Integration',
+      skills: ['SAP S/4HANA', 'ABAP', 'Interfaces'],
+      grossCapacityPerMonth: 20,
+      runPct: 40,
+      resourceType: 'internal',
+      vacations: {
+        [monthKey(5)]: 10,
+        [monthKey(9)]: 5
+      }
+    },
+    {
+      id: 'p-katrin-bauer',
+      name: 'Katrin Bauer',
+      teamName: 'Core ERP & Integration',
+      skills: ['Middleware', 'API Gateway', 'B2B'],
+      grossCapacityPerMonth: 20,
+      runPct: 10,
+      resourceType: 'external',
+      vendor: 'ERP Partners AG',
+      dayRate: 1250,
+      contractEndDate: contractEnd(5),
+      vacations: {}
+    },
+    {
+      id: 'p-markus-neumann',
+      name: 'Dr. Markus Neumann',
+      teamName: 'Data & AI Engineering',
+      skills: ['Data Mesh', 'Governance', 'BI'],
+      grossCapacityPerMonth: 20,
+      runPct: 40,
+      resourceType: 'internal',
+      vacations: {
+        [monthKey(3)]: 6
+      }
+    },
+    {
+      id: 'p-sophie-richter',
+      name: 'Sophie Richter',
+      teamName: 'Data & AI Engineering',
+      skills: ['GenAI', 'MLOps', 'Fraud'],
+      grossCapacityPerMonth: 18,
+      runPct: 40,
+      resourceType: 'internal',
+      vacations: {}
+    }
+  ];
 }
 
-function demoMonthKey(offsetMonths: number): string {
+export const DEMO_PEOPLE: PersonCapacity[] = (() => {
   const { year, month } = getCurrentMonthStart();
-  const baseFirst = toIsoDate(year, month, 1);
-  return addMonthsISO(baseFirst, offsetMonths).slice(0, 7);
-}
-
-export const DEMO_PEOPLE: PersonCapacity[] = [
-  {
-    id: 'p-anna-weber',
-    name: 'Anna Weber',
-    teamName: 'Security Engineering',
-    skills: ['NIS2', 'KRITIS', 'Compliance'],
-    grossCapacityPerMonth: 20,
-    runPct: 40,
-    resourceType: 'internal',
-    vacations: {
-      [demoMonthKey(3)]: 10,
-      [demoMonthKey(7)]: 5
-    }
-  },
-  {
-    id: 'p-lukas-klein',
-    name: 'Lukas Klein',
-    teamName: 'Security Engineering',
-    skills: ['IAM', 'Zero-Trust', 'Vault'],
-    grossCapacityPerMonth: 20,
-    runPct: 40,
-    resourceType: 'internal',
-    vacations: {
-      [demoMonthKey(4)]: 8,
-      [demoMonthKey(8)]: 4
-    }
-  },
-  {
-    id: 'p-miriam-koch',
-    name: 'Miriam Koch',
-    teamName: 'Security Engineering',
-    skills: ['SIEM', 'SOC', 'SOAR'],
-    grossCapacityPerMonth: 18,
-    runPct: 40,
-    resourceType: 'internal',
-    vacations: {}
-  },
-  {
-    id: 'p-jonas-becker',
-    name: 'Jonas Becker',
-    teamName: 'Cloud & Platform',
-    skills: ['Kubernetes', 'AWS', 'Landing Zone'],
-    grossCapacityPerMonth: 20,
-    runPct: 40,
-    resourceType: 'internal',
-    vacations: {
-      [demoMonthKey(2)]: 10
-    }
-  },
-  {
-    id: 'p-elena-wagner',
-    name: 'Elena Wagner',
-    teamName: 'Cloud & Platform',
-    skills: ['Terraform', 'FinOps', 'CI/CD'],
-    grossCapacityPerMonth: 20,
-    runPct: 40,
-    resourceType: 'internal',
-    vacations: {}
-  },
-  {
-    id: 'p-timo-schulz',
-    name: 'Timo Schulz',
-    teamName: 'Cloud & Platform',
-    skills: ['Identity', 'Networking', 'SSO'],
-    grossCapacityPerMonth: 18,
-    runPct: 10,
-    resourceType: 'external',
-    vendor: 'SecConsult GmbH',
-    contractEndDate: demoContractEnd(3),
-    vacations: {}
-  },
-  {
-    id: 'p-stefan-hoffmann',
-    name: 'Stefan Hoffmann',
-    teamName: 'Core ERP & Integration',
-    skills: ['SAP S/4HANA', 'ABAP', 'Interfaces'],
-    grossCapacityPerMonth: 20,
-    runPct: 40,
-    resourceType: 'internal',
-    vacations: {
-      [demoMonthKey(5)]: 10,
-      [demoMonthKey(9)]: 5
-    }
-  },
-  {
-    id: 'p-katrin-bauer',
-    name: 'Katrin Bauer',
-    teamName: 'Core ERP & Integration',
-    skills: ['Middleware', 'API Gateway', 'B2B'],
-    grossCapacityPerMonth: 20,
-    runPct: 10,
-    resourceType: 'external',
-    vendor: 'ERP Partners AG',
-    contractEndDate: demoContractEnd(5),
-    vacations: {}
-  },
-  {
-    id: 'p-markus-neumann',
-    name: 'Dr. Markus Neumann',
-    teamName: 'Data & AI Engineering',
-    skills: ['Data Mesh', 'Governance', 'BI'],
-    grossCapacityPerMonth: 20,
-    runPct: 40,
-    resourceType: 'internal',
-    vacations: {
-      [demoMonthKey(3)]: 6
-    }
-  },
-  {
-    id: 'p-sophie-richter',
-    name: 'Sophie Richter',
-    teamName: 'Data & AI Engineering',
-    skills: ['GenAI', 'MLOps', 'Fraud'],
-    grossCapacityPerMonth: 18,
-    runPct: 40,
-    resourceType: 'internal',
-    vacations: {}
-  }
-];
+  return createDemoPeople(year, month);
+})();
 
 function monthRange(
   baseYear: number,
@@ -225,7 +229,11 @@ export function createDemoPortfolio(): {
     extras: Partial<
       Pick<
         Project,
-        'hardDeadline' | 'deadlineLabel' | 'exclusiveGroup' | 'isMandatoryOverride'
+        | 'hardDeadline'
+        | 'deadlineLabel'
+        | 'exclusiveGroup'
+        | 'isMandatoryOverride'
+        | 'requiredSkills'
       >
     > = {}
   ): Project => {
@@ -260,6 +268,9 @@ export function createDemoPortfolio(): {
       hardDeadline: extras.hardDeadline ?? null,
       deadlineLabel: extras.deadlineLabel ?? '',
       exclusiveGroup: extras.exclusiveGroup ?? null,
+      ...(extras.requiredSkills
+        ? { requiredSkills: [...extras.requiredSkills] }
+        : {}),
       cabDecisionReason: '',
       isOverrideDecision: false
     };
@@ -280,7 +291,11 @@ export function createDemoPortfolio(): {
     extras: Partial<
       Pick<
         Project,
-        'hardDeadline' | 'deadlineLabel' | 'exclusiveGroup' | 'isMandatoryOverride'
+        | 'hardDeadline'
+        | 'deadlineLabel'
+        | 'exclusiveGroup'
+        | 'isMandatoryOverride'
+        | 'requiredSkills'
       >
     > = {}
   ): Project => ({
@@ -313,6 +328,9 @@ export function createDemoPortfolio(): {
     hardDeadline: extras.hardDeadline ?? null,
     deadlineLabel: extras.deadlineLabel ?? '',
     exclusiveGroup: extras.exclusiveGroup ?? null,
+    ...(extras.requiredSkills
+      ? { requiredSkills: [...extras.requiredSkills] }
+      : {}),
     cabDecisionReason: '',
     isOverrideDecision: false
   });
@@ -337,7 +355,8 @@ export function createDemoPortfolio(): {
       'p-anna-weber',
       {
         hardDeadline: monthRange(year, month, 3, 3).end,
-        deadlineLabel: 'NIS2-Frist'
+        deadlineLabel: 'NIS2-Frist',
+        requiredSkills: ['NIS2', 'SIEM']
       }
     ),
     makeScheduled(
@@ -356,7 +375,8 @@ export function createDemoPortfolio(): {
         { personId: 'p-lukas-klein', effortDays: 95 },
         { personId: 'p-timo-schulz', effortDays: 70 }
       ],
-      'p-lukas-klein'
+      'p-lukas-klein',
+      { requiredSkills: ['IAM', 'SSO'] }
     ),
     makeScheduled(
       'demo-3',
@@ -388,7 +408,8 @@ export function createDemoPortfolio(): {
         { personId: 'p-jonas-becker', effortDays: 100 },
         { personId: 'p-elena-wagner', effortDays: 60 }
       ],
-      'p-jonas-becker'
+      'p-jonas-becker',
+      { requiredSkills: ['Kubernetes', 'Terraform'] }
     ),
     makeScheduled(
       'demo-5',
@@ -406,7 +427,8 @@ export function createDemoPortfolio(): {
         { personId: 'p-stefan-hoffmann', effortDays: 120 },
         { personId: 'p-katrin-bauer', effortDays: 45 }
       ],
-      'p-stefan-hoffmann'
+      'p-stefan-hoffmann',
+      { requiredSkills: ['SAP S/4HANA', 'Middleware'] }
     ),
     makeScheduled(
       'demo-6',
@@ -478,7 +500,7 @@ export function createDemoPortfolio(): {
       [],
       [{ personId: 'p-sophie-richter', effortDays: 85 }],
       null,
-      { exclusiveGroup: 'KI-Fokus' }
+      { exclusiveGroup: 'KI-Fokus', requiredSkills: ['GenAI', 'MLOps'] }
     ),
     makeScheduled(
       'demo-10',
@@ -557,7 +579,7 @@ export function createDemoPortfolio(): {
       ['DAT-401'],
       [{ personId: 'p-markus-neumann', effortDays: 70 }],
       'p-markus-neumann',
-      { exclusiveGroup: 'KI-Fokus' }
+      { exclusiveGroup: 'KI-Fokus', requiredSkills: ['GenAI', 'MLOps'] }
     ),
     makeUnscheduled(
       'demo-15',
@@ -578,10 +600,6 @@ export function createDemoPortfolio(): {
     layers: DEFAULT_LAYERS.map((l) => ({ ...l })),
     departments: DEMO_DEPARTMENTS.map((d) => ({ ...d })),
     teams: DEMO_TEAMS.map((t) => ({ ...t })),
-    people: DEMO_PEOPLE.map((p) => ({
-      ...p,
-      skills: [...p.skills],
-      vacations: p.vacations ? { ...p.vacations } : {}
-    }))
+    people: createDemoPeople(year, month)
   };
 }

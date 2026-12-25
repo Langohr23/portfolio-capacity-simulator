@@ -1,5 +1,9 @@
 import { Project, ScenarioVariant } from '../types/portfolio';
-import { areAssignmentsEqual, areTeamsEqual } from './capacityEngine';
+import {
+  areAssignmentsEqual,
+  areTeamsEqual,
+  cloneAssignment
+} from './capacityEngine';
 
 export type CsvImportMode = 'merge' | 'replace';
 
@@ -199,8 +203,8 @@ export function mergeCsvProjects(params: {
       (existing.originalAssignments?.length ?? 0) > 0;
 
     const mergedOrigAssignments = keepExistingAssignments
-      ? existing.originalAssignments.map((a) => ({ ...a }))
-      : incoming.originalAssignments.map((a) => ({ ...a }));
+      ? existing.originalAssignments.map(cloneAssignment)
+      : incoming.originalAssignments.map(cloneAssignment);
 
     if (
       !keepExistingAssignments &&
@@ -225,9 +229,49 @@ export function mergeCsvProjects(params: {
       ? existing.originalProjectLeadId ?? null
       : incoming.originalProjectLeadId ?? null;
 
+    if (
+      (existing.originalProjectLeadId ?? null) !== (mergedOrigLeadId ?? null)
+    ) {
+      changedFields.push({
+        field: 'Projektleiter',
+        before: existing.originalProjectLeadId ? 'zugewiesen' : '—',
+        after: mergedOrigLeadId ? 'zugewiesen' : '—'
+      });
+    }
+
     const mergedHardDeadline = options.preserveGovernanceMetadata
       ? incoming.hardDeadline ?? existing.hardDeadline ?? null
       : incoming.hardDeadline ?? null;
+
+    if ((existing.hardDeadline ?? null) !== (mergedHardDeadline ?? null)) {
+      changedFields.push({
+        field: 'Harte Frist',
+        before: existing.hardDeadline ?? '—',
+        after: mergedHardDeadline ?? '—'
+      });
+    }
+
+    const normSkills = (list?: string[]) =>
+      Array.from(
+        new Set((list || []).map((s) => s.trim()).filter(Boolean))
+      ).sort();
+    const existingSkills = normSkills(existing.requiredSkills);
+    const incomingSkills = normSkills(incoming.requiredSkills);
+    const mergedRequiredSkills =
+      incomingSkills.length > 0
+        ? incomingSkills
+        : options.preserveGovernanceMetadata
+        ? existingSkills
+        : [];
+    if (
+      JSON.stringify(existingSkills) !== JSON.stringify(mergedRequiredSkills)
+    ) {
+      changedFields.push({
+        field: 'Benötigte Skills',
+        before: existingSkills.join(', ') || '—',
+        after: mergedRequiredSkills.join(', ') || '—'
+      });
+    }
 
     const mergedMandatoryOverride = options.preserveGovernanceMetadata
       ? existing.isMandatoryOverride ?? null
@@ -253,7 +297,7 @@ export function mergeCsvProjects(params: {
       multiTeamMode: 'split',
       pinnedTeam: undefined,
       originalAssignments: mergedOrigAssignments,
-      assignments: mergedOrigAssignments.map((a) => ({ ...a })),
+      assignments: mergedOrigAssignments.map(cloneAssignment),
       originalProjectLeadId: mergedOrigLeadId,
       projectLeadId: mergedOrigLeadId,
       originalStartDate: incoming.originalStartDate,
@@ -264,6 +308,8 @@ export function mergeCsvProjects(params: {
       effortDays: incomingEffort,
       score: incoming.score,
       dependencies: [...incoming.dependencies],
+      requiredSkills:
+        mergedRequiredSkills.length > 0 ? mergedRequiredSkills : undefined,
       originalStatus: incoming.originalStatus,
       status: incoming.originalStatus,
       shiftMonths: 0,

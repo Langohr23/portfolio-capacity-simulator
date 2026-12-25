@@ -554,7 +554,9 @@ export function buildAnonymizedPlanExport(
   );
 
   // Reduced project planning entries (strictly without person names/IDs or PL)
-  const exportedProjects: AnonymizedProjectEntry[] = projects.map((project) => {
+  const scopedProjects =
+    mode === 'original' ? projects.filter((p) => !p.isWhatIf) : projects;
+  const exportedProjects: AnonymizedProjectEntry[] = scopedProjects.map((project) => {
     const dates = getProjectDatesForMode(project, mode);
     const rawStatus = getProjectStatusForMode(project, mode);
     const status: AnonymizedProjectStatus =
@@ -901,7 +903,7 @@ export function buildAnonymizedAiPrompt(
     '1. Kurzdiagnose der größten Engpassmonate (Gesamt, Abteilungen, Teams, Urlaubseffekte).',
     '2. Konkrete Maßnahmenliste (Projekt-Key, Aktion: verschieben/pausieren/rebalancen, neuer Zeitraum, Begründung, betroffenes Team).',
     '3. Offene Risiken (Verletzung von `hardDeadline`, `dependencies`, `exclusiveGroup`, `skillPools`).',
-    '4. Optional am Ende einen kompakten JSON-Vorschlag im Format `[{ "key": "...", "startDate": "YYYY-MM-DD", "endDate": "YYYY-MM-DD", "status": "active|paused", "reason": "..." }]` (direkt wieder importierbar unter Daten → KI-Vorschlag importieren).',
+    '4. Optional am Ende einen kompakten JSON-Vorschlag im Format `[{ "key": "...", "startDate": "YYYY-MM-DD", "endDate": "YYYY-MM-DD", "status": "active|paused", "reason": "..." }]` (direkt wieder importierbar unter Import / Export → KI-Vorschlag importieren).',
     '',
     'Datenbasis (JSON):',
     '```json',

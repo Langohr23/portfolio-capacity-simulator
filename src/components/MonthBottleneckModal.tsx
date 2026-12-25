@@ -19,6 +19,7 @@ import {
 } from '../types/portfolio';
 import { round1 } from '../utils/capacityEngine';
 import { formatDateShortDE } from '../utils/dateUtils';
+import { formatPeakPct, formatPt } from '../utils/formatters';
 import { ProjectDrawerTab } from './ProjectDetailDrawer';
 
 interface MonthBottleneckModalProps {
@@ -93,15 +94,13 @@ export const MonthBottleneckModal: React.FC<MonthBottleneckModalProps> = ({
                 {breakdown.isOverloaded && (
                   <AlertTriangle className="w-3 h-3" />
                 )}
-                {breakdown.utilizationPct >= 999
-                  ? '>999%'
-                  : `${breakdown.utilizationPct}%`}{' '}
+                {formatPeakPct(breakdown.utilizationPct)}{' '}
                 Auslastung
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
               Beitragende aktive Projekte sortiert nach Monatsaufwand (
-              {isOriginal ? 'Original CSV-Stand' : 'Simuliertes Szenario'}).
+              {isOriginal ? 'Original' : 'Simuliertes Szenario'}).
             </p>
           </div>
           <button
@@ -119,17 +118,17 @@ export const MonthBottleneckModal: React.FC<MonthBottleneckModalProps> = ({
           <div className="rounded-lg bg-white border border-slate-200 px-3 py-2">
             <div className="text-[11px] text-slate-500">Gesamtbedarf</div>
             <div className="text-sm font-bold text-slate-900">
-              {breakdown.totalDemand} PT
+              {formatPt(breakdown.totalDemand)}
             </div>
           </div>
           <div className="rounded-lg bg-white border border-slate-200 px-3 py-2">
-            <div className="text-[11px] text-slate-500">Project-Kapazität</div>
+            <div className="text-[11px] text-slate-500">Projekt-Kapazität</div>
             <div className="text-sm font-bold text-slate-900">
-              {breakdown.netCapacity} PT
+              {formatPt(breakdown.netCapacity)}
             </div>
             {breakdown.vacationPt > 0 && (
               <div className="text-[10px] text-sky-700 font-semibold">
-                Normal: {breakdown.baseNetCapacity} PT
+                Normal: {formatPt(breakdown.baseNetCapacity)}
               </div>
             )}
           </div>
@@ -143,7 +142,9 @@ export const MonthBottleneckModal: React.FC<MonthBottleneckModalProps> = ({
                 breakdown.vacationPt > 0 ? 'text-sky-700' : 'text-slate-400'
               }`}
             >
-              {breakdown.vacationPt > 0 ? `−${breakdown.vacationPt} PT` : '0 PT'}
+              {breakdown.vacationPt > 0
+                ? `−${formatPt(breakdown.vacationPt)}`
+                : '0 PT'}
             </div>
           </div>
           <div

@@ -67,17 +67,34 @@ export function selectDepartmentFilter(
 export function selectTeamFilter(
   state: PortfolioFilterState,
   team: string,
-  people: PersonCapacity[]
+  people: PersonCapacity[],
+  teamCapacities: TeamCapacity[] = []
 ): PortfolioFilterState {
   let nextPersonId = state.selectedPersonId;
-  if (team !== 'ALL' && nextPersonId !== 'ALL' && nextPersonId !== 'UNASSIGNED') {
-    const p = people.find((item) => item.id === nextPersonId);
-    if (p && p.teamName !== team) {
-      nextPersonId = 'ALL';
+  let nextDepartmentId = state.selectedDepartmentId;
+  if (team !== 'ALL') {
+    if (nextDepartmentId !== 'ALL' && teamCapacities.length > 0) {
+      const t = teamCapacities.find((item) => item.teamName === team);
+      if (t) {
+        const matchesDept =
+          nextDepartmentId === UNASSIGNED_DEPARTMENT_ID
+            ? !t.departmentId
+            : t.departmentId === nextDepartmentId;
+        if (!matchesDept) {
+          nextDepartmentId = 'ALL';
+        }
+      }
+    }
+    if (nextPersonId !== 'ALL' && nextPersonId !== 'UNASSIGNED') {
+      const p = people.find((item) => item.id === nextPersonId);
+      if (p && p.teamName !== team) {
+        nextPersonId = 'ALL';
+      }
     }
   }
   return {
     ...state,
+    selectedDepartmentId: nextDepartmentId,
     selectedTeam: team,
     selectedPersonId: nextPersonId
   };
@@ -86,19 +103,48 @@ export function selectTeamFilter(
 export function selectPersonFilter(
   state: PortfolioFilterState,
   personId: string,
-  people: PersonCapacity[]
+  people: PersonCapacity[],
+  teamCapacities: TeamCapacity[] = []
 ): PortfolioFilterState {
   let nextTeam = state.selectedTeam;
-  if (personId !== 'ALL' && personId !== 'UNASSIGNED' && nextTeam !== 'ALL') {
+  let nextDepartmentId = state.selectedDepartmentId;
+  let nextResourceType = state.selectedResourceType;
+
+  if (personId === 'UNASSIGNED') {
+    if (nextResourceType === 'external') {
+      nextResourceType = 'ALL';
+    }
+  } else if (personId !== 'ALL') {
     const p = people.find((item) => item.id === personId);
-    if (p && p.teamName !== nextTeam) {
-      nextTeam = 'ALL';
+    if (p) {
+      if (nextTeam !== 'ALL' && p.teamName !== nextTeam) {
+        nextTeam = 'ALL';
+      }
+      if (nextDepartmentId !== 'ALL' && teamCapacities.length > 0) {
+        const effDept = getEffectivePersonDepartmentId(p, teamCapacities);
+        const matchesDept =
+          nextDepartmentId === UNASSIGNED_DEPARTMENT_ID
+            ? effDept === null
+            : effDept === nextDepartmentId;
+        if (!matchesDept) {
+          nextDepartmentId = 'ALL';
+        }
+      }
+      if (
+        nextResourceType !== 'ALL' &&
+        getPersonResourceType(p) !== nextResourceType
+      ) {
+        nextResourceType = 'ALL';
+      }
     }
   }
+
   return {
     ...state,
+    selectedDepartmentId: nextDepartmentId,
     selectedPersonId: personId,
-    selectedTeam: nextTeam
+    selectedTeam: nextTeam,
+    selectedResourceType: nextResourceType
   };
 }
 
@@ -141,16 +187,20 @@ export function usePortfolioFilters(
 
   const handleSelectTeam = useCallback(
     (team: string) => {
-      setFilters((prev) => selectTeamFilter(prev, team, people));
+      setFilters((prev) =>
+        selectTeamFilter(prev, team, people, teamCapacities)
+      );
     },
-    [people]
+    [people, teamCapacities]
   );
 
   const handleSelectPerson = useCallback(
     (personId: string) => {
-      setFilters((prev) => selectPersonFilter(prev, personId, people));
+      setFilters((prev) =>
+        selectPersonFilter(prev, personId, people, teamCapacities)
+      );
     },
-    [people]
+    [people, teamCapacities]
   );
 
   const handleSelectResourceType = useCallback(

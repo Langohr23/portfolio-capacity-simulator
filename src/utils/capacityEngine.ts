@@ -162,7 +162,8 @@ export function getPersonVacationPtForMonth(
  */
 export function getPersonBaseNetCapacityForMonth(
   person: PersonCapacity,
-  monthBucket: MonthBucket
+  monthBucket: MonthBucket,
+  holidays?: Set<string>
 ): number {
   const ov = person.capacityOverrides?.[monthBucket.key];
   const gross =
@@ -198,10 +199,11 @@ export function getPersonBaseNetCapacityForMonth(
 
   const totalWorkdays = countWorkdaysInclusive(
     monthBucket.startIso,
-    monthBucket.endIso
+    monthBucket.endIso,
+    holidays
   );
   if (totalWorkdays > 0) {
-    const activeWorkdays = countWorkdaysInclusive(effStart, effEnd);
+    const activeWorkdays = countWorkdaysInclusive(effStart, effEnd, holidays);
     if (activeWorkdays <= 0) return 0;
     return round1(baseNet * (activeWorkdays / totalWorkdays));
   }
@@ -209,6 +211,133 @@ export function getPersonBaseNetCapacityForMonth(
   const activeDays = diffDaysInclusive(effStart, effEnd);
   if (totalDays <= 0 || activeDays <= 0) return 0;
   return round1(baseNet * (activeDays / totalDays));
+}
+
+export function getScopedBaseNetCapacityForMonth(
+  teamCapacities: TeamCapacity[],
+  teamFilter: string,
+  monthBucket: MonthBucket,
+  people: PersonCapacity[] = [],
+  personFilter: string = 'ALL',
+  resourceTypeFilter: ResourceTypeFilter = 'ALL',
+  departmentFilter: string = 'ALL',
+  holidays?: Set<string>
+): number {
+  const matchesResource = (p: PersonCapacity) =>
+    resourceTypeFilter === 'ALL' ||
+    getPersonResourceType(p) === resourceTypeFilter;
+
+  if (personFilter !== 'ALL' && personFilter !== 'UNASSIGNED') {
+    const person = people.find((p) => p.id === personFilter);
+    if (!person || !matchesResource(person)) return 0;
+    if (
+      departmentFilter !== 'ALL' &&
+      !matchesDepartment(
+        getEffectivePersonDepartmentId(person, teamCapacities),
+        departmentFilter
+      )
+    ) {
+      return 0;
+    }
+    return getPersonBaseNetCapacityForMonth(person, monthBucket, holidays);
+  }
+
+  if (teamFilter === 'ALL') {
+    if (departmentFilter !== 'ALL') {
+      const peopleCap = people
+        .filter(
+          (p) =>
+            matchesResource(p) &&
+            matchesDepartment(
+              getEffectivePersonDepartmentId(p, teamCapacities),
+              departmentFilter
+            )
+        )
+        .reduce(
+          (sum, p) =>
+            sum + getPersonBaseNetCapacityForMonth(p, monthBucket, holidays),
+          0
+        );
+
+      const emptyTeamsCap =
+        resourceTypeFilter === 'external'
+          ? 0
+          : teamCapacities
+              .filter(
+                (team) =>
+                  matchesDepartment(team.departmentId ?? null, departmentFilter) &&
+                  !people.some((p) => p.teamName === team.teamName)
+              )
+              .reduce((sum, team) => sum + getNetCapacity(team), 0);
+
+      return round1(peopleCap + emptyTeamsCap);
+    }
+
+    const knownTeams = new Set(teamCapacities.map((t) => t.teamName));
+    const teamSum = teamCapacities.reduce((sum, team) => {
+      const members = people.filter((p) => p.teamName === team.teamName);
+      if (members.length > 0) {
+        return (
+          sum +
+          members
+            .filter(matchesResource)
+            .reduce(
+              (s, p) =>
+                s + getPersonBaseNetCapacityForMonth(p, monthBucket, holidays),
+              0
+            )
+        );
+      }
+      return resourceTypeFilter === 'external'
+        ? sum
+        : sum + getNetCapacity(team);
+    }, 0);
+    const orphanPeopleSum = people
+      .filter((p) => !knownTeams.has(p.teamName) && matchesResource(p))
+      .reduce(
+        (sum, p) =>
+          sum + getPersonBaseNetCapacityForMonth(p, monthBucket, holidays),
+        0
+      );
+    return round1(teamSum + orphanPeopleSum);
+  }
+
+  const teamMembers = people.filter((p) => {
+    if (p.teamName !== teamFilter) return false;
+    if (
+      departmentFilter !== 'ALL' &&
+      !matchesDepartment(
+        getEffectivePersonDepartmentId(p, teamCapacities),
+        departmentFilter
+      )
+    ) {
+      return false;
+    }
+    return true;
+  });
+  if (people.some((p) => p.teamName === teamFilter)) {
+    return round1(
+      teamMembers
+        .filter(matchesResource)
+        .reduce(
+          (sum, p) =>
+            sum + getPersonBaseNetCapacityForMonth(p, monthBucket, holidays),
+          0
+        )
+    );
+  }
+  if (resourceTypeFilter === 'external') {
+    return 0;
+  }
+  const found = teamCapacities.find((t) => t.teamName === teamFilter);
+  if (!found) return 0;
+  if (
+    departmentFilter !== 'ALL' &&
+    !matchesDepartment(found.departmentId ?? null, departmentFilter)
+  ) {
+    return 0;
+  }
+  return getNetCapacity(found);
 }
 
 /**
@@ -413,7 +542,15 @@ export function getEffectiveTeamNetCapacity(
   return getNetCapacity(team);
 }
 
-export function getEffectiveTeams(project: Project): string[] {
+export function getEffectiveTeams(
+  project: Project,
+  mode: ScenarioView = 'simulated'
+): string[] {
+  if (mode === 'original') {
+    return Array.isArray(project.originalTeams) && project.originalTeams.length > 0
+      ? project.originalTeams
+      : project.teams;
+  }
   if (
     project.multiTeamMode === 'single' &&
     project.pinnedTeam &&
@@ -542,6 +679,15 @@ export function getAssignedEffortSum(assignments: ProjectAssignment[]): number {
   );
 }
 
+export function getProjectEffortDaysForMode(
+  project: Project,
+  mode: ScenarioView
+): number {
+  return mode === 'original'
+    ? project.originalEffortDays ?? project.effortDays
+    : project.effortDays;
+}
+
 export function getUnassignedProjectEffort(
   project: Project,
   mode: ScenarioView
@@ -549,7 +695,7 @@ export function getUnassignedProjectEffort(
   const assigned = getAssignedEffortSum(
     getProjectAssignmentsForMode(project, mode)
   );
-  return Math.max(0, round1(project.effortDays - assigned));
+  return Math.max(0, round1(getProjectEffortDaysForMode(project, mode) - assigned));
 }
 
 const VALID_EFFORT_PROFILES = new Set<string>([
@@ -867,13 +1013,15 @@ export function areAssignmentsEqual(
 
 export function getProjectEffortForTeamFilter(
   project: Project,
-  teamFilter: string
+  teamFilter: string,
+  mode: ScenarioView = 'simulated'
 ): number {
-  if (project.effortDays <= 0) return 0;
-  if (teamFilter === 'ALL') return project.effortDays;
-  const effectiveTeams = getEffectiveTeams(project);
+  const effortDays = getProjectEffortDaysForMode(project, mode);
+  if (effortDays <= 0) return 0;
+  if (teamFilter === 'ALL') return effortDays;
+  const effectiveTeams = getEffectiveTeams(project, mode);
   if (!effectiveTeams.includes(teamFilter)) return 0;
-  return project.effortDays / effectiveTeams.length;
+  return effortDays / effectiveTeams.length;
 }
 
 export function getProjectEffortForFilter(
@@ -888,6 +1036,7 @@ export function getProjectEffortForFilter(
 ): number {
   const assignments = getProjectAssignmentsForMode(project, mode);
   const assignedSum = getAssignedEffortSum(assignments);
+  const baseEffort = getProjectEffortDaysForMode(project, mode);
 
   if (personFilter !== 'ALL' && personFilter !== 'UNASSIGNED') {
     const target = people.find((p) => p.id === personFilter);
@@ -917,10 +1066,10 @@ export function getProjectEffortForFilter(
 
   if (personFilter === 'UNASSIGNED') {
     if (resourceTypeFilter === 'external') return 0;
-    const unassigned = Math.max(0, round1(project.effortDays - assignedSum));
+    const unassigned = Math.max(0, round1(baseEffort - assignedSum));
     if (unassigned <= 0) return 0;
     if (teamFilter !== 'ALL') {
-      const effTeams = getEffectiveTeams(project);
+      const effTeams = getEffectiveTeams(project, mode);
       if (!effTeams.includes(teamFilter)) return 0;
       if (
         departmentFilter !== 'ALL' &&
@@ -934,7 +1083,7 @@ export function getProjectEffortForFilter(
       return round1(unassigned / effTeams.length);
     }
     if (departmentFilter !== 'ALL') {
-      const effTeams = getEffectiveTeams(project);
+      const effTeams = getEffectiveTeams(project, mode);
       const matchingCount = effTeams.filter((t) =>
         matchesDepartment(getTeamDepartmentId(t, teamCapacities), departmentFilter)
       ).length;
@@ -976,9 +1125,9 @@ export function getProjectEffortForFilter(
 
     // Unassigned project effort counts toward internal pool & the project's team department(s)
     if (resourceTypeFilter !== 'external') {
-      const unassigned = Math.max(0, round1(project.effortDays - assignedSum));
+      const unassigned = Math.max(0, round1(baseEffort - assignedSum));
       if (unassigned > 0) {
-        const effTeams = getEffectiveTeams(project);
+        const effTeams = getEffectiveTeams(project, mode);
         const matchingTeams = effTeams.filter((t) => {
           if (teamFilter !== 'ALL' && t !== teamFilter) return false;
           if (
@@ -1001,7 +1150,7 @@ export function getProjectEffortForFilter(
   }
 
   if (teamFilter === 'ALL') {
-    return Math.max(project.effortDays, assignedSum);
+    return Math.max(baseEffort, assignedSum);
   }
 
   if (assignments.length > 0) {
@@ -1015,9 +1164,9 @@ export function getProjectEffortForFilter(
       }
     }
 
-    const unassigned = Math.max(0, round1(project.effortDays - assignedSum));
+    const unassigned = Math.max(0, round1(baseEffort - assignedSum));
     if (unassigned > 0) {
-      const effTeams = getEffectiveTeams(project);
+      const effTeams = getEffectiveTeams(project, mode);
       if (effTeams.includes(teamFilter)) {
         total += unassigned / effTeams.length;
       }
@@ -1025,7 +1174,7 @@ export function getProjectEffortForFilter(
     return round1(total);
   }
 
-  return getProjectEffortForTeamFilter(project, teamFilter);
+  return getProjectEffortForTeamFilter(project, teamFilter, mode);
 }
 
 /**
@@ -1135,7 +1284,7 @@ export function computeProjectMonthlySharesForFilter(params: {
     const unassigned = Math.max(0, round1(baseEffort - assignedSum));
     if (unassigned <= 0) return shares;
     if (teamFilter !== 'ALL') {
-      const effTeams = getEffectiveTeams(project);
+      const effTeams = getEffectiveTeams(project, mode);
       if (!effTeams.includes(teamFilter)) return shares;
       if (
         departmentFilter !== 'ALL' &&
@@ -1150,7 +1299,7 @@ export function computeProjectMonthlySharesForFilter(params: {
       return shares;
     }
     if (departmentFilter !== 'ALL') {
-      const effTeams = getEffectiveTeams(project);
+      const effTeams = getEffectiveTeams(project, mode);
       const matchingCount = effTeams.filter((t) =>
         matchesDepartment(getTeamDepartmentId(t, teamCapacities), departmentFilter)
       ).length;
@@ -1199,7 +1348,7 @@ export function computeProjectMonthlySharesForFilter(params: {
     if (resourceTypeFilter !== 'external') {
       const unassigned = Math.max(0, round1(baseEffort - assignedSum));
       if (unassigned > 0) {
-        const effTeams = getEffectiveTeams(project);
+        const effTeams = getEffectiveTeams(project, mode);
         const matchingTeams = effTeams.filter((t) => {
           if (teamFilter !== 'ALL' && t !== teamFilter) return false;
           if (
@@ -1259,7 +1408,7 @@ export function computeProjectMonthlySharesForFilter(params: {
     }
     const unassigned = Math.max(0, round1(baseEffort - assignedSum));
     if (unassigned > 0) {
-      const effTeams = getEffectiveTeams(project);
+      const effTeams = getEffectiveTeams(project, mode);
       if (effTeams.includes(teamFilter)) {
         addUnassigned(unassigned / effTeams.length);
       }
@@ -2331,8 +2480,10 @@ export function calculateTeamLoadSummaries(
 }
 
 export interface MonthBreakdownScope {
-  kind: 'all' | 'department' | 'team' | 'person';
+  kind: 'all' | 'department' | 'team' | 'person' | 'unassigned';
   id?: string;
+  teamFilter?: string;
+  departmentFilter?: string;
   label: string;
 }
 
@@ -2361,9 +2512,23 @@ export function calculateMonthProjectBreakdown(params: {
   const holidaysSet = toHolidaysSet(calcOptions?.holidays);
 
   const departmentFilter =
-    scope.kind === 'department' && scope.id ? scope.id : 'ALL';
-  const teamFilter = scope.kind === 'team' && scope.id ? scope.id : 'ALL';
-  const personFilter = scope.kind === 'person' && scope.id ? scope.id : 'ALL';
+    scope.kind === 'department' && scope.id
+      ? scope.id
+      : scope.kind === 'unassigned' && scope.departmentFilter
+      ? scope.departmentFilter
+      : 'ALL';
+  const teamFilter =
+    scope.kind === 'team' && scope.id
+      ? scope.id
+      : scope.kind === 'unassigned' && scope.teamFilter
+      ? scope.teamFilter
+      : 'ALL';
+  const personFilter =
+    scope.kind === 'person' && scope.id
+      ? scope.id
+      : scope.kind === 'unassigned'
+      ? 'UNASSIGNED'
+      : 'ALL';
 
   const netCapacity = getTeamNetCapacityForMonth(
     teamCapacities,
@@ -2383,13 +2548,24 @@ export function calculateMonthProjectBreakdown(params: {
     resourceTypeFilter,
     departmentFilter
   );
-  const baseNetCapacity = round1(netCapacity + vacationPt);
+  const baseNetCapacity = getScopedBaseNetCapacityForMonth(
+    teamCapacities,
+    teamFilter,
+    monthBucket,
+    people,
+    personFilter,
+    resourceTypeFilter,
+    departmentFilter,
+    holidaysSet
+  );
 
   const rawItems: Array<{
     project: Project;
+    rawShare: number;
     monthEffortPt: number;
     totalApplicableEffortPt: number;
   }> = [];
+  let rawDemandSum = 0;
 
   for (const project of projects) {
     if (
@@ -2413,6 +2589,9 @@ export function calculateMonthProjectBreakdown(params: {
       teamCapacities,
       holidays: holidaysSet
     })[0];
+    if (share <= 0) continue;
+    rawDemandSum += share;
+
     const monthEffortPt = round1(share);
     if (monthEffortPt <= 0) continue;
 
@@ -2429,21 +2608,20 @@ export function calculateMonthProjectBreakdown(params: {
 
     rawItems.push({
       project,
+      rawShare: share,
       monthEffortPt,
       totalApplicableEffortPt: round1(Math.max(monthEffortPt, applicableEffort))
     });
   }
 
   rawItems.sort((a, b) => {
-    if (b.monthEffortPt !== a.monthEffortPt) {
-      return b.monthEffortPt - a.monthEffortPt;
+    if (b.rawShare !== a.rawShare) {
+      return b.rawShare - a.rawShare;
     }
     return (b.project.score ?? 0) - (a.project.score ?? 0);
   });
 
-  const totalDemand = round1(
-    rawItems.reduce((sum, item) => sum + item.monthEffortPt, 0)
-  );
+  const totalDemand = round1(rawDemandSum);
   const utilizationPct =
     netCapacity > 0
       ? Math.round((totalDemand / netCapacity) * 100)
@@ -2455,7 +2633,9 @@ export function calculateMonthProjectBreakdown(params: {
   const overloadDelta = isOverloaded ? round1(totalDemand - netCapacity) : 0;
 
   const items: MonthProjectBreakdownItem[] = rawItems.map((item) => ({
-    ...item,
+    project: item.project,
+    monthEffortPt: item.monthEffortPt,
+    totalApplicableEffortPt: item.totalApplicableEffortPt,
     shareOfDemandPct:
       totalDemand > 0 ? round1((item.monthEffortPt / totalDemand) * 100) : 0,
     shareOfCapacityPct:
@@ -2546,9 +2726,48 @@ export function calculateSkillGapSummaries(
   months: MonthBucket[],
   layerFilter: PortfolioLayer | 'ALL',
   mode: ScenarioView,
-  calcOptions?: EffortCalcOptions
+  calcOptions?: EffortCalcOptions,
+  filters?: {
+    teamFilter?: string;
+    personFilter?: string;
+    resourceTypeFilter?: ResourceTypeFilter;
+    departmentFilter?: string;
+    teamCapacities?: TeamCapacity[];
+  }
 ): SkillGapSummary[] {
   const holidaysSet = toHolidaysSet(calcOptions?.holidays);
+  const teamFilter = filters?.teamFilter ?? 'ALL';
+  const personFilter = filters?.personFilter ?? 'ALL';
+  const resourceTypeFilter = filters?.resourceTypeFilter ?? 'ALL';
+  const departmentFilter = filters?.departmentFilter ?? 'ALL';
+  const teamCapacities = filters?.teamCapacities ?? [];
+
+  const filteredPeople = people.filter((person) => {
+    if (
+      personFilter !== 'ALL' &&
+      personFilter !== 'UNASSIGNED' &&
+      person.id !== personFilter
+    ) {
+      return false;
+    }
+    if (teamFilter !== 'ALL' && person.teamName !== teamFilter) return false;
+    if (
+      resourceTypeFilter !== 'ALL' &&
+      getPersonResourceType(person) !== resourceTypeFilter
+    ) {
+      return false;
+    }
+    if (
+      departmentFilter !== 'ALL' &&
+      !matchesDepartment(
+        getEffectivePersonDepartmentId(person, teamCapacities),
+        departmentFilter
+      )
+    ) {
+      return false;
+    }
+    return true;
+  });
 
   const skillMeta = new Map<
     string,
@@ -2577,7 +2796,7 @@ export function calculateSkillGapSummaries(
     return entry;
   };
 
-  for (const person of people) {
+  for (const person of filteredPeople) {
     const seen = new Set<string>();
     for (const s of person.skills || []) {
       const key = (s || '').trim().toLowerCase();
@@ -2610,7 +2829,26 @@ export function calculateSkillGapSummaries(
     );
     if (reqSkills.length === 0) continue;
 
-    const sharePerSkill = project.effortDays / reqSkills.length;
+    const hasScopeFilter =
+      teamFilter !== 'ALL' ||
+      personFilter !== 'ALL' ||
+      resourceTypeFilter !== 'ALL' ||
+      departmentFilter !== 'ALL';
+    const applicableEffort = hasScopeFilter
+      ? getProjectEffortForFilter(
+          project,
+          people,
+          teamFilter,
+          personFilter,
+          mode,
+          resourceTypeFilter,
+          departmentFilter,
+          teamCapacities
+        )
+      : getProjectEffortDaysForMode(project, mode);
+    if (applicableEffort <= 0) continue;
+
+    const sharePerSkill = applicableEffort / reqSkills.length;
     const shares = computeProjectMonthlyShares({
       startDate,
       endDate,
@@ -2826,6 +3064,12 @@ export function computeKpis(
 
   const pausedProjects = projects.filter((p) => p.status === 'paused');
   const stoppedProjects = projects.filter((p) => p.status === 'stopped');
+  const originalPausedProjects = projects.filter(
+    (p) => !p.isWhatIf && p.originalStatus === 'paused'
+  );
+  const originalStoppedProjects = projects.filter(
+    (p) => !p.isWhatIf && p.originalStatus === 'stopped'
+  );
   const freedProjects = projects.filter(
     (p) =>
       ((p.status === 'paused' || p.status === 'stopped') &&
@@ -2883,6 +3127,8 @@ export function computeKpis(
     quarterRangeText: quarterInfo.rangeText,
     pausedProjectsCount: pausedProjects.length,
     stoppedProjectsCount: stoppedProjects.length,
+    originalPausedProjectsCount: originalPausedProjects.length,
+    originalStoppedProjectsCount: originalStoppedProjects.length,
     freedEffortPt,
     modifiedProjectsCount,
     totalConflictsCount,

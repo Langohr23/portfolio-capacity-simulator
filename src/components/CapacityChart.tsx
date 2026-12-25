@@ -1,5 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import {
+  formatNumberDE,
+  formatPct,
+  formatPeakPct,
+  formatPt
+} from '../utils/formatters';
+import {
   Bar,
   CartesianGrid,
   ComposedChart,
@@ -62,10 +68,12 @@ const CustomChartTooltip: React.FC<CustomTooltipProps> = ({
           className={`px-2 py-0.5 rounded-full font-semibold tabular-nums ${
             point.isOverloaded
               ? 'bg-red-100 text-red-700'
+              : point.utilizationPct >= 80
+              ? 'bg-amber-100 text-amber-800'
               : 'bg-emerald-100 text-emerald-700'
           }`}
         >
-          {point.utilizationPct}% Auslastung
+          {formatPeakPct(point.utilizationPct)} Auslastung
         </span>
       </div>
 
@@ -82,7 +90,7 @@ const CustomChartTooltip: React.FC<CustomTooltipProps> = ({
                 <span>{layer.shortLabel}</span>
               </div>
               <span className="font-semibold text-slate-800 tabular-nums">
-                {val.toFixed(1)} PT
+                {formatPt(val, { fixed: true })}
               </span>
             </div>
           );
@@ -92,36 +100,36 @@ const CustomChartTooltip: React.FC<CustomTooltipProps> = ({
       <div className="mt-2.5 pt-2 border-t border-slate-100 space-y-1 tabular-nums">
         <div className="flex items-center justify-between font-bold text-slate-900">
           <span>Gesamtbedarf</span>
-          <span>{point.totalDemand.toFixed(1)} PT</span>
+          <span>{formatPt(point.totalDemand, { fixed: true })}</span>
         </div>
         <div className="flex items-center justify-between text-slate-600">
-          <span>Project-Kapazität</span>
-          <span>{point.netCapacity.toFixed(1)} PT</span>
+          <span>Projekt-Kapazität</span>
+          <span>{formatPt(point.netCapacity, { fixed: true })}</span>
         </div>
         {(point.vacationPt ?? 0) > 0 && (
           <div className="flex items-center justify-between text-sky-700 font-medium">
             <span>Urlaube / Abwesenheiten</span>
-            <span>−{(point.vacationPt ?? 0).toFixed(1)} PT</span>
+            <span>−{formatPt(point.vacationPt ?? 0, { fixed: true })}</span>
           </div>
         )}
         {scenarioView === 'simulated' &&
           point.originalTotalDemand !== undefined &&
           Math.abs(point.originalTotalDemand - point.totalDemand) > 0.1 && (
             <div className="flex items-center justify-between text-slate-400">
-              <span>Original (CSV)</span>
-              <span>{point.originalTotalDemand.toFixed(1)} PT</span>
+              <span>Original</span>
+              <span>{formatPt(point.originalTotalDemand, { fixed: true })}</span>
             </div>
           )}
         {compareScenarioLabel && point.compareTotalDemand !== undefined && (
           <div className="flex items-center justify-between text-violet-700 font-medium">
             <span>{compareScenarioLabel}</span>
-            <span>{point.compareTotalDemand.toFixed(1)} PT</span>
+            <span>{formatPt(point.compareTotalDemand, { fixed: true })}</span>
           </div>
         )}
         {point.isOverloaded && (
           <div className="mt-1 pt-1 border-t border-red-100 flex items-center justify-between text-red-600 font-semibold">
             <span>Überlastung</span>
-            <span>+{point.overloadDelta.toFixed(1)} PT</span>
+            <span>+{formatPt(point.overloadDelta, { fixed: true })}</span>
           </div>
         )}
       </div>
@@ -229,26 +237,28 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
           </h2>
           <span
             className="text-slate-400 hover:text-slate-600 cursor-help"
-            title={`Werktags-Verteilung (Mo–Fr) aktiver Projekte nach Portfolio-Layer und Aufwandsprofil (${
-              scenarioView === 'original' ? 'Original CSV-Stand' : 'Simuliertes Szenario'
+            title={`Werktags-Verteilung (Mo–Fr inkl. Feiertage) aktiver Projekte nach Portfolio-Layer, Aufwandsprofil und Monats-Feinplanung (${
+              scenarioView === 'original' ? 'Original' : 'Simuliertes Szenario'
             })`}
           >
             <HelpCircle className="w-4 h-4" />
           </span>
           <span className="text-xs px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
-            {scopeLabel} · Project{' '}
+            {scopeLabel} · Projekt{' '}
             <span className="tabular-nums font-semibold">
               {capacityRange.varies
-                ? `${capacityRange.min}–${capacityRange.max} PT`
-                : `${netCapacity} PT`}
+                ? `${formatNumberDE(capacityRange.min)}–${formatPt(
+                    capacityRange.max
+                  )}`
+                : formatPt(netCapacity)}
             </span>
             /Mon.
           </span>
           {capacityRange.varies ? (
             <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 font-semibold">
               {hasVacationsInSeries
-                ? 'Variable Kapazität (Urlaube / Vertragsenden)'
-                : 'Veränderliche Kapazität (Vertragsende Externer)'}
+                ? 'Variable Kapazität (Urlaube / Eintritt / Vertrag / Overrides)'
+                : 'Veränderliche Kapazität (Eintritt / Vertrag / Overrides)'}
             </span>
           ) : hasVacationsInSeries ? (
             <span className="text-[11px] px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-800 font-semibold">
@@ -308,24 +318,19 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
                     <span>{layer.shortLabel}</span>
                     {mixItem && (
                       <span className="text-[11px] text-slate-400 tabular-nums">
-                        {mixItem.sharePct}%
+                        {formatPct(mixItem.sharePct, 1)}
                       </span>
                     )}
                   </div>
                 );
               })}
+              {capacityRange.varies && (
+                <div className="flex items-center gap-1.5 text-red-700 font-medium">
+                  <span className="w-3 border-t-2 border-dashed border-red-600 inline-block shrink-0" />
+                  <span>Projekt-Kapazität</span>
+                </div>
+              )}
             </div>
-          )}
-          {scenarioView === 'simulated' && onOpenAutoLevel && (
-            <button
-              type="button"
-              onClick={onOpenAutoLevel}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-[11px] font-semibold transition-colors"
-              title="Regelbasierten Engpass-Assistenten mit Vorschau öffnen"
-            >
-              <Wand2 className="w-3.5 h-3.5" />
-              Engpass-Assistent
-            </button>
           )}
           {collapsible && (
             <div className="inline-flex items-center gap-1 shrink-0">
@@ -344,6 +349,7 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
                 onClick={() => setCollapsed((v) => !v)}
                 className="p-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-500"
                 title={collapsed ? 'Chart ausklappen' : 'Chart einklappen'}
+                aria-label={collapsed ? 'Chart ausklappen' : 'Chart einklappen'}
               >
                 {collapsed ? (
                   <ChevronDown className="w-4 h-4" />
@@ -380,7 +386,7 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
         <div className="mb-3 px-3 py-1.5 rounded-lg bg-red-50 border border-red-200 flex items-center gap-2 text-xs text-red-800 overflow-x-auto">
           <AlertCircle className="w-3.5 h-3.5 text-red-600 shrink-0" />
           <span className="font-semibold shrink-0">
-            Überlast (&gt;100 %) in {overloadedMonths.length}{' '}
+            Überlast (&gt;100%) in {overloadedMonths.length}{' '}
             {overloadedMonths.length === 1 ? 'Monat' : 'Monaten'}:
           </span>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -393,14 +399,14 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
                   className="inline-flex items-center px-1.5 py-0.5 rounded bg-red-100 hover:bg-red-200 text-red-800 text-[11px] font-semibold tabular-nums transition-colors"
                   title={`Engpass-Details für ${m.label} öffnen`}
                 >
-                  {m.label} ({m.utilizationPct}%)
+                  {m.label} ({formatPeakPct(m.utilizationPct)})
                 </button>
               ) : (
                 <span
                   key={m.monthKey}
                   className="inline-flex items-center px-1.5 py-0.5 rounded bg-red-100 text-red-800 text-[11px] font-semibold tabular-nums"
                 >
-                  {m.label} ({m.utilizationPct}%)
+                  {m.label} ({formatPeakPct(m.utilizationPct)})
                 </span>
               )
             )}
@@ -493,7 +499,7 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
                 strokeWidth={2}
                 strokeDasharray="5 4"
                 label={{
-                  value: `Project-Kapazität: ${netCapacity} PT`,
+                  value: `Projekt-Kapazität: ${formatPt(netCapacity)}`,
                   position: 'insideTopRight',
                   fill: '#b91c1c',
                   fontSize: 11,
@@ -506,7 +512,7 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
               <Line
                 type="stepAfter"
                 dataKey="netCapacity"
-                name="Project-Kapazität"
+                name="Projekt-Kapazität"
                 stroke="#dc2626"
                 strokeWidth={2}
                 strokeDasharray="5 4"

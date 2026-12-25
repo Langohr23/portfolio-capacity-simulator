@@ -17,7 +17,8 @@ import {
   Save,
   ShieldCheck,
   Trash2,
-  Upload
+  Upload,
+  X
 } from 'lucide-react';
 import {
   Department,
@@ -68,6 +69,7 @@ interface DataManagementViewProps {
     importedTeams: TeamCapacity[],
     importedPeople: PersonCapacity[],
     importedLayers: LayerConfig[] | undefined,
+    importedHolidays: string[] | undefined,
     mode: CapacityImportMode,
     fileName: string
   ) => void;
@@ -257,6 +259,7 @@ export const DataManagementView: React.FC<DataManagementViewProps> = ({
       pendingImport.data.teamCapacities,
       pendingImport.data.people,
       pendingImport.data.layers,
+      pendingImport.data.holidays,
       importMode,
       pendingImport.fileName
     );
@@ -316,7 +319,7 @@ export const DataManagementView: React.FC<DataManagementViewProps> = ({
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors self-start sm:self-auto"
         >
           <ArrowLeft className="w-3.5 h-3.5 text-slate-500" />
-          Zur Projektansicht
+          Zurück zu Projekten
         </button>
       </div>
 
@@ -331,10 +334,15 @@ export const DataManagementView: React.FC<DataManagementViewProps> = ({
                   Import bereit: {pendingImport.fileName}
                 </span>
                 <span className="px-2 py-0.5 rounded-full bg-white border border-blue-200 text-blue-800 font-semibold tabular-nums">
+                  {pendingImport.data.departments.length} Abt. ·{' '}
                   {pendingImport.data.teamCapacities.length} Teams ·{' '}
                   {pendingImport.data.people.length} Personen
                   {pendingImport.data.layers
                     ? ` · ${pendingImport.data.layers.length} Layer`
+                    : ''}
+                  {pendingImport.data.holidays &&
+                  pendingImport.data.holidays.length > 0
+                    ? ` · ${pendingImport.data.holidays.length} Feiertage`
                     : ''}
                 </span>
                 {pendingImport.data.sourceKind === 'scenario' && (
@@ -390,9 +398,19 @@ export const DataManagementView: React.FC<DataManagementViewProps> = ({
         )}
 
         {errorMsg && (
-          <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{errorMsg}</span>
+          <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setErrorMsg(null)}
+              aria-label="Fehlermeldung schließen"
+              className="p-0.5 rounded text-red-500 hover:text-red-700 hover:bg-red-100"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
         )}
 
@@ -446,7 +464,7 @@ export const DataManagementView: React.FC<DataManagementViewProps> = ({
                 onClick={() =>
                   triggerTextDownload(
                     generateSampleJiraCsv(),
-                    'beispiel-jira-structure.csv'
+                    'jira-structure-beispiel.csv'
                   )
                 }
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold transition-colors"

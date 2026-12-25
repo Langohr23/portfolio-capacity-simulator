@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { MonthBucket, SkillGapSummary } from '../types/portfolio';
 import { aggregateMonthlyLoadsByQuarter } from '../utils/capacityEngine';
+import { formatNumberDE, formatPeakPct, formatPt } from '../utils/formatters';
 
 interface SkillGapOverviewProps {
   summaries: SkillGapSummary[];
@@ -68,7 +69,7 @@ export const SkillGapOverview: React.FC<SkillGapOverviewProps> = ({
             </h2>
             <span
               className="text-slate-400 hover:text-slate-600 cursor-help"
-              title="Vergleicht den monatlichen Skill-Bedarf aus Projekten (requiredSkills) mit der verfügbaren Netto-Kapazität der Mitarbeitenden mit diesem Skill. Markiert fehlende Skills (0 Pers.) und Single Points of Failure (1 Pers.)."
+              title="Vergleicht den monatlichen Skill-Bedarf aus Projekten mit der verfügbaren Projekt-Kapazität der Mitarbeitenden mit diesem Skill. Markiert fehlende Skills (0 Pers.) und Single Points of Failure (1 Pers.)."
             >
               <HelpCircle className="w-4 h-4" />
             </span>
@@ -102,15 +103,6 @@ export const SkillGapOverview: React.FC<SkillGapOverviewProps> = ({
         </div>
 
         <div className="flex items-center gap-2 self-end lg:self-auto flex-wrap">
-          <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50">
-            <input
-              type="checkbox"
-              checked={onlyRisks}
-              onChange={(e) => setOnlyRisks(e.target.checked)}
-              className="rounded border-slate-300 text-fuchsia-600"
-            />
-            Nur Risiken / SPOF
-          </label>
           <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11px]">
             <button
               type="button"
@@ -135,6 +127,15 @@ export const SkillGapOverview: React.FC<SkillGapOverviewProps> = ({
               Quartale
             </button>
           </div>
+          <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50">
+            <input
+              type="checkbox"
+              checked={onlyRisks}
+              onChange={(e) => setOnlyRisks(e.target.checked)}
+              className="rounded border-slate-300 text-fuchsia-600"
+            />
+            Nur Risiken / SPOF
+          </label>
         </div>
       </div>
 
@@ -150,7 +151,7 @@ export const SkillGapOverview: React.FC<SkillGapOverviewProps> = ({
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 <th className="py-2 px-4 min-w-[230px]">Skill / Risiko</th>
-                <th className="py-2 px-3 w-32 text-right">Bedarf / Peak</th>
+                <th className="py-2 px-3 w-28 text-right">Projekte / Peak</th>
                 {timeScale === 'quarters'
                   ? aggregateMonthlyLoadsByQuarter(
                       visibleSummaries[0]?.monthlyLoads || [],
@@ -159,17 +160,18 @@ export const SkillGapOverview: React.FC<SkillGapOverviewProps> = ({
                       <th
                         key={q.quarterKey}
                         className="py-2 px-1 text-center min-w-[74px]"
+                        title={q.label}
                       >
                         {q.label}
                       </th>
                     ))
-                  : months.map((m) => (
+                  : months.map((m, idx) => (
                       <th
                         key={m.key}
                         className="py-2 px-1 text-center min-w-[46px]"
                         title={m.label}
                       >
-                        {m.shortLabel}
+                        {idx === 0 || m.month === 1 ? m.label : m.shortLabel}
                       </th>
                     ))}
               </tr>
@@ -209,7 +211,7 @@ export const SkillGapOverview: React.FC<SkillGapOverviewProps> = ({
                     </div>
                     <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
                       {s.headcount} Pers. ({s.internalCount} Int. / {s.externalCount}{' '}
-                      Ext.) · {s.netCapacityPerMonth} PT/Mon.
+                      Ext.) · {formatPt(s.netCapacityPerMonth)}/Mon.
                       {s.peopleNames.length > 0 && (
                         <span className="text-slate-400">
                           {' '}
@@ -232,10 +234,7 @@ export const SkillGapOverview: React.FC<SkillGapOverviewProps> = ({
                             : 'bg-emerald-50 text-emerald-700'
                         }`}
                       >
-                        Peak{' '}
-                        {s.maxUtilizationPct >= 999
-                          ? '>999%'
-                          : `${s.maxUtilizationPct}%`}
+                        Peak {formatPeakPct(s.maxUtilizationPct)}
                       </span>
                     </div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
@@ -273,11 +272,11 @@ export const SkillGapOverview: React.FC<SkillGapOverviewProps> = ({
                           >
                             <div
                               className={`mx-auto rounded px-1 py-1 text-[10px] tabular-nums leading-none ${cellClass}`}
-                              title={`${s.skill} · ${ql.label}: ${ql.demand} / ${ql.netCapacity} PT (${ql.utilizationPct}%)`}
+                              title={`${s.skill} · ${ql.label}: ${formatNumberDE(ql.demand)} / ${formatPt(ql.netCapacity)} (${formatPeakPct(ql.utilizationPct)})`}
                             >
                               <div>{text}</div>
                               <div className="mt-0.5 text-[8px] text-slate-500">
-                                {ql.demand}/{ql.netCapacity}
+                                {formatNumberDE(ql.demand)}/{formatNumberDE(ql.netCapacity)}
                               </div>
                             </div>
                           </td>
@@ -309,7 +308,7 @@ export const SkillGapOverview: React.FC<SkillGapOverviewProps> = ({
                           >
                             <div
                               className={`mx-auto rounded px-1 py-1 text-[10px] tabular-nums leading-none ${cellClass}`}
-                              title={`${s.skill} · ${ml.label}: ${ml.demand} / ${ml.netCapacity} PT (${ml.utilizationPct}%)`}
+                              title={`${s.skill} · ${ml.label}: ${formatNumberDE(ml.demand)} / ${formatPt(ml.netCapacity)} (${formatPeakPct(ml.utilizationPct)})`}
                             >
                               {text}
                             </div>
