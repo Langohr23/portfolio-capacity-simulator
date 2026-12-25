@@ -514,3 +514,49 @@ export function computeExactMonthShift(
 
   return null;
 }
+
+/**
+ * Shifts a YYYY-MM month key by an integer number of months, crossing year boundaries safely.
+ */
+export function shiftMonthKey(monthKey: string, deltaMonths: number): string {
+  const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec((monthKey || '').trim());
+  if (!match || !Number.isFinite(deltaMonths) || deltaMonths === 0) {
+    return monthKey;
+  }
+  const year = Number(match[1]);
+  const monthIdx = Number(match[2]) - 1;
+  const total = year * 12 + monthIdx + Math.round(deltaMonths);
+  const nextYear = Math.floor(total / 12);
+  const nextMonth = (total % 12 + 12) % 12 + 1;
+  return `${String(nextYear).padStart(4, '0')}-${String(nextMonth).padStart(2, '0')}`;
+}
+
+/**
+ * Returns ordered MonthBuckets spanning [startIso, endIso] inclusive (capped at maxMonths).
+ */
+export function getMonthsBetweenIso(
+  startIso: string | null | undefined,
+  endIso: string | null | undefined,
+  maxMonths: number = 36
+): MonthBucket[] {
+  if (!startIso || !endIso || endIso < startIso) return [];
+  const s = parseIsoParts(startIso);
+  const e = parseIsoParts(endIso);
+  if (!s || !e) return [];
+
+  const result: MonthBucket[] = [];
+  let y = s.year;
+  let m = s.month;
+  while (
+    result.length < maxMonths &&
+    (y < e.year || (y === e.year && m <= e.month))
+  ) {
+    result.push(makeMonthBucket(y, m));
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+  }
+  return result;
+}

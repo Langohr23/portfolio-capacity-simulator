@@ -90,6 +90,10 @@ export function getPersonResourceType(person: PersonCapacity): ResourceType {
 export interface ProjectAssignment {
   personId: string;
   effortDays: number;
+  effortProfile?: EffortProfile;
+  startDate?: string | null;
+  endDate?: string | null;
+  monthlyEffort?: Record<string, number>;
 }
 
 export interface PersonMonthLoad {

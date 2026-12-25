@@ -74,6 +74,7 @@ import {
   calculatePersonLoadSummaries,
   calculateSkillGapSummaries,
   calculateTeamLoadSummaries,
+  cloneAssignment,
   computeKpis,
   detectDependencyConflicts,
   detectGovernanceWarnings,
@@ -87,7 +88,8 @@ import {
   isProjectModified,
   normalizeCapacityOverridesMap,
   normalizeHolidaysList,
-  normalizeVacationsMap
+  normalizeVacationsMap,
+  shiftAssignmentsWithProject
 } from './utils/capacityEngine';
 import {
   ValidatedAiPatchItem,
@@ -1181,6 +1183,13 @@ export function App() {
                   startDate: nextStart,
                   endDate: nextEnd,
                   shiftMonths: nextShift,
+                  assignments: shiftAssignmentsWithProject(
+                    p.assignments,
+                    p.startDate,
+                    p.endDate,
+                    nextStart,
+                    nextEnd
+                  ),
                   ...applyCabReasonPatch(p, overrideReason)
                 }
                 : p
@@ -1253,6 +1262,13 @@ export function App() {
                 startDate: startIso,
                 endDate: endIso,
                 shiftMonths: exactShift,
+                assignments: shiftAssignmentsWithProject(
+                  p.assignments,
+                  p.startDate,
+                  p.endDate,
+                  startIso,
+                  endIso
+                ),
                 ...applyCabReasonPatch(p, overrideReason)
               };
             }),
@@ -1308,7 +1324,7 @@ export function App() {
               shiftMonths: 0,
               multiTeamMode: 'split',
               pinnedTeam: undefined,
-              assignments: (p.originalAssignments || []).map((a) => ({ ...a })),
+              assignments: (p.originalAssignments || []).map(cloneAssignment),
               projectLeadId: p.originalProjectLeadId ?? null,
               cabDecisionReason: '',
               isOverrideDecision: false
@@ -1399,7 +1415,7 @@ export function App() {
             shiftMonths: 0,
             multiTeamMode: 'split',
             pinnedTeam: undefined,
-            assignments: (p.originalAssignments || []).map((a) => ({ ...a })),
+            assignments: (p.originalAssignments || []).map(cloneAssignment),
             projectLeadId: p.originalProjectLeadId ?? null,
             cabDecisionReason: '',
             isOverrideDecision: false
@@ -1430,7 +1446,7 @@ export function App() {
             teams: nextTeams,
             multiTeamMode: keepPin ? p.multiTeamMode : 'split',
             pinnedTeam: keepPin,
-            assignments: payload.assignments.map((a) => ({ ...a })),
+            assignments: payload.assignments.map(cloneAssignment),
             projectLeadId: payload.updatedProjectLeadId,
             effortDays:
               payload.updatedEffortDays !== undefined
@@ -3377,6 +3393,13 @@ export function App() {
                         startDate: rStart,
                         endDate: rEnd,
                         shiftMonths: rShift,
+                        assignments: shiftAssignmentsWithProject(
+                          p.assignments,
+                          p.startDate,
+                          p.endDate,
+                          rStart,
+                          rEnd
+                        ),
                         ...(overrideReason !== undefined
                           ? {
                             cabDecisionReason: overrideReason,
@@ -3421,6 +3444,13 @@ export function App() {
                     startDate: pendingCascade.nextRootStart,
                     endDate: pendingCascade.nextRootEnd,
                     shiftMonths: pendingCascade.nextRootShift ?? 0,
+                    assignments: shiftAssignmentsWithProject(
+                      p.assignments,
+                      p.startDate,
+                      p.endDate,
+                      pendingCascade.nextRootStart,
+                      pendingCascade.nextRootEnd
+                    ),
                     ...(overrideReason !== undefined
                       ? {
                         cabDecisionReason: overrideReason,
@@ -3436,6 +3466,13 @@ export function App() {
                   startDate: ch.newStartDate,
                   endDate: ch.newEndDate,
                   shiftMonths: ch.shiftMonths,
+                  assignments: shiftAssignmentsWithProject(
+                    p.assignments,
+                    p.startDate,
+                    p.endDate,
+                    ch.newStartDate,
+                    ch.newEndDate
+                  ),
                   ...(overrideReason !== undefined &&
                     (ch.isMandatory || ch.exceedsHardDeadline)
                     ? {

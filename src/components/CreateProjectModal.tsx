@@ -10,6 +10,7 @@ import {
   TeamCapacity,
   getLayerBadgeStyle
 } from '../types/portfolio';
+import { cloneAssignment } from '../utils/capacityEngine';
 import { addMonthsISO, daysInMonth } from '../utils/dateUtils';
 
 interface CreateProjectModalProps {
@@ -196,7 +197,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
 
     const teams = selectedTeams.length > 0 ? selectedTeams : ['Allgemein'];
     const copiedAssignments: ProjectAssignment[] = duplicateFrom
-      ? (duplicateFrom.assignments || []).map((a) => ({ ...a }))
+      ? (duplicateFrom.assignments || []).map(cloneAssignment)
       : [];
 
     const finalStart = scheduleMode === 'scheduled' ? startDate : null;
@@ -213,7 +214,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
       originalTeams: [...teams],
       teams: [...teams],
       multiTeamMode: 'split',
-      originalAssignments: copiedAssignments.map((a) => ({ ...a })),
+      originalAssignments: copiedAssignments.map(cloneAssignment),
       assignments: copiedAssignments,
       originalProjectLeadId: duplicateFrom?.projectLeadId ?? null,
       projectLeadId: duplicateFrom?.projectLeadId ?? null,

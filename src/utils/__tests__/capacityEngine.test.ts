@@ -9,10 +9,12 @@ import {
 } from '../../types/portfolio';
 import {
   aggregateMonthlyLoadsByQuarter,
+  areAssignmentsEqual,
   calculateDepartmentLoadSummaries,
   calculateExternalBudgetSummary,
   calculateMonthProjectBreakdown,
   calculateMonthlySeries,
+  calculatePersonLoadSummaries,
   calculateSkillGapSummaries,
   calculateTeamLoadSummaries,
   computeKpis,
@@ -21,7 +23,8 @@ import {
   getProjectDatesForMode,
   getPersonNetCapacityForMonth,
   isProjectModified,
-  normalizeVacationsMap
+  normalizeVacationsMap,
+  shiftAssignmentsWithProject
 } from '../capacityEngine';
 import {
   computeProjectMonthlyShares,
@@ -557,5 +560,137 @@ describe('capacityEngine', () => {
     });
     expect(budget.hasExternalDayRates).toBe(true);
     expect(budget.totalCostEur).toBe(10000);
+  });
+
+  it('supports per-person effortProfile, sub-range dates, and manual monthlyEffort on assignments', () => {
+    const people: PersonCapacity[] = [
+      {
+        id: 'arch',
+        name: 'Architekt',
+        teamName: 'Team A',
+        skills: ['Architektur'],
+        grossCapacityPerMonth: 20,
+        runPct: 0
+      },
+      {
+        id: 'dev',
+        name: 'Entwickler',
+        teamName: 'Team A',
+        skills: ['React'],
+        grossCapacityPerMonth: 20,
+        runPct: 0
+      },
+      {
+        id: 'sec',
+        name: 'Security',
+        teamName: 'Team A',
+        skills: ['IAM'],
+        grossCapacityPerMonth: 20,
+        runPct: 0
+      }
+    ];
+
+    const projects = [
+      makeProject({
+        id: 'fine-1',
+        key: 'FINE-1',
+        startDate: '2027-01-01',
+        endDate: '2027-03-31',
+        effortDays: 60,
+        effortProfile: 'linear',
+        assignments: [
+          { personId: 'arch', effortDays: 20, effortProfile: 'frontloaded' },
+          {
+            personId: 'dev',
+            effortDays: 25,
+            startDate: '2027-02-01',
+            endDate: '2027-03-31',
+            effortProfile: 'backloaded'
+          },
+          {
+            personId: 'sec',
+            effortDays: 15,
+            monthlyEffort: { '2027-01': 12, '2027-03': 3 }
+          }
+        ]
+      })
+    ];
+
+    const personSums = calculatePersonLoadSummaries(
+      projects,
+      people,
+      months,
+      'ALL',
+      'simulated',
+      'ALL'
+    );
+    const arch = personSums.find((s) => s.person.id === 'arch')!;
+    const dev = personSums.find((s) => s.person.id === 'dev')!;
+    const sec = personSums.find((s) => s.person.id === 'sec')!;
+
+    expect(arch.monthlyLoads[0].demand).toBeGreaterThan(arch.monthlyLoads[2].demand);
+    expect(dev.monthlyLoads[0].demand).toBe(0);
+    expect(dev.monthlyLoads[2].demand).toBeGreaterThan(dev.monthlyLoads[1].demand);
+    expect(sec.monthlyLoads.map((m) => m.demand)).toEqual([12, 0, 3]);
+
+    const series = calculateMonthlySeries(
+      projects,
+      teams,
+      months,
+      'ALL',
+      'ALL',
+      'simulated',
+      people
+    );
+    const totalAcrossSeries =
+      series[0].totalDemand + series[1].totalDemand + series[2].totalDemand;
+    expect(totalAcrossSeries).toBeCloseTo(60, 1);
+
+    const breakdownJan = calculateMonthProjectBreakdown({
+      projects,
+      teamCapacities: teams,
+      people,
+      monthBucket: jan,
+      scope: { kind: 'person', id: 'sec', label: 'Security' },
+      layerFilter: 'ALL',
+      mode: 'simulated'
+    });
+    expect(breakdownJan.totalDemand).toBe(12);
+    expect(breakdownJan.items[0].monthEffortPt).toBe(12);
+  });
+
+  it('shifts assignment sub-range dates and manual monthlyEffort keys across year boundaries and compares fine planning', () => {
+    const shifted = shiftAssignmentsWithProject(
+      [
+        {
+          personId: 'p1',
+          effortDays: 15,
+          effortProfile: 'frontloaded',
+          startDate: '2027-11-01',
+          endDate: '2027-12-31',
+          monthlyEffort: { '2027-11': 10, '2027-12': 5 }
+        }
+      ],
+      '2027-11-01',
+      '2027-12-31',
+      '2028-01-01',
+      '2028-02-29'
+    );
+
+    expect(shifted[0].startDate).toBe('2028-01-01');
+    expect(shifted[0].endDate).toBe('2028-02-29');
+    expect(shifted[0].monthlyEffort).toEqual({ '2028-01': 10, '2028-02': 5 });
+    expect(
+      areAssignmentsEqual(
+        [{ personId: 'p1', effortDays: 15 }],
+        [{ personId: 'p1', effortDays: 15, effortProfile: 'frontloaded' }]
+      )
+    ).toBe(false);
+    expect(
+      areAssignmentsEqual(
+        [{ personId: 'p1', effortDays: 15, monthlyEffort: { '2027-01': 15 } }],
+        [{ personId: 'p1', effortDays: 15, monthlyEffort: { '2027-02': 15 } }]
+      )
+    ).toBe(false);
   });
 });

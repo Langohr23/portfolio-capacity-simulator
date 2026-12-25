@@ -4,7 +4,7 @@ import {
   SCENARIO_COLORS,
   ScenarioVariant
 } from '../types/portfolio';
-import { areAssignmentsEqual, areTeamsEqual } from './capacityEngine';
+import { areAssignmentsEqual, areTeamsEqual, cloneAssignment } from './capacityEngine';
 
 export const DEFAULT_SCENARIO_ID = 'base-case';
 export const MAX_SCENARIOS = 5;
@@ -20,7 +20,7 @@ export function createBaseProjectFromProject(p: Project): Project {
     teams,
     multiTeamMode: 'split',
     pinnedTeam: undefined,
-    assignments: (p.originalAssignments || []).map((a) => ({ ...a })),
+    assignments: (p.originalAssignments || []).map(cloneAssignment),
     projectLeadId: p.originalProjectLeadId ?? null,
     startDate: p.originalStartDate,
     endDate: p.originalEndDate,
@@ -57,7 +57,7 @@ export function extractScenarioPatch(
     hasDiff = true;
   }
   if (!areAssignmentsEqual(project.assignments, base.assignments)) {
-    patch.assignments = (project.assignments || []).map((a) => ({ ...a }));
+    patch.assignments = (project.assignments || []).map(cloneAssignment);
     hasDiff = true;
   }
   if ((project.projectLeadId ?? null) !== (base.projectLeadId ?? null)) {
@@ -146,7 +146,7 @@ export function applyScenarioPatch(
       patch.pinnedTeam !== undefined ? patch.pinnedTeam : base.pinnedTeam,
     assignments:
       patch.assignments !== undefined
-        ? patch.assignments.map((a) => ({ ...a }))
+        ? patch.assignments.map(cloneAssignment)
         : base.assignments,
     projectLeadId:
       patch.projectLeadId !== undefined

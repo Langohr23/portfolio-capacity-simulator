@@ -9,6 +9,8 @@
 
 ## Erledigt
 
+- [x] **Personen-Feinplanung auf Zuweisungen (`ProjectAssignment`, `ProjectDetailDrawer.tsx`, `capacityEngine.ts`):** Opt-in pro Person mit Stufe 1 (eigenes `effortProfile` + optionaler Teilzeitraum `startDate`/`endDate`) und Stufe 2 (optionale manuelle Monats-PT `monthlyEffort` inkl. „Aus Profil vorbelegen“). Wandert bei Projekt-Verschiebung, Drag & Drop, Kaskade, Auto-Entzerrung und KI-Patch automatisch mit; voll berücksichtigt in Chart, Heatmaps, Drill-Down und anonymisiertem KI-Export
+
 - [x] **Regelbasierter Engpass-Assistent (`src/utils/levelingEngine.ts`, `AutoLevelPreviewModal.tsx`):** Deterministische Entlastungsvorschläge unter Wahrung von `isMandatory`, `hardDeadline` und `dependencies` (nach niedrigstem `score`), einzeln an-/abwählbar mit KPI-Vorschau und Übernahme ins Szenario oder als neue Variante (Einstieg im Überlastungs-Banner des Kapazitäts-Charts)
 - [x] **KI-Round-Trip / Patch-Import (`src/utils/aiPatchImporter.ts`, `AiPatchImportCard.tsx`, `DataManagementView.tsx`):** Import und Validierung anonymisierter JSON-Vorschläge (`key`, `startDate`, `endDate`, `status`, `reason` — inkl. Markdown-Codeblock-Extraktion) mit Diff-/KPI-Vorschau, Pflicht-/Frist-Warnungen und Übernahme ins Szenario oder als neue What-If-Szenario-Variante
 - [x] **Interaktives Gantt (`PresentationView.tsx`):** Horizontales Verschieben per Drag & Drop (mit CAB-Guard & Kaskaden-Vorschau), vertikale „Heute“-Linie sowie optional einblendbare SVG-Abhängigkeitspfeile (Konflikte rot markiert)

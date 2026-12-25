@@ -20,6 +20,7 @@ import {
   isDefaultMandatoryLayerId
 } from '../types/portfolio';
 import {
+  normalizeAssignment,
   normalizeCapacityOverridesMap,
   normalizeHolidaysList,
   normalizeVacationsMap
@@ -143,21 +144,9 @@ function parseAssignmentsArray(
   if (!Array.isArray(rawList)) return [];
   const result: ProjectAssignment[] = [];
   for (let i = 0; i < rawList.length; i += 1) {
-    const item = rawList[i];
-    if (!isRecord(item)) continue;
-    const personId = asOptionalNonEmptyString(item.personId);
-    const effortDays = item.effortDays;
-    if (
-      personId &&
-      knownPersonIds.has(personId) &&
-      typeof effortDays === 'number' &&
-      isFinite(effortDays) &&
-      effortDays >= 0
-    ) {
-      result.push({
-        personId,
-        effortDays: Math.round(effortDays * 10) / 10
-      });
+    const normalized = normalizeAssignment(rawList[i]);
+    if (normalized && knownPersonIds.has(normalized.personId)) {
+      result.push(normalized);
     }
   }
   return result;
@@ -696,7 +685,14 @@ export function parseScenarioJson(
         Object.keys(rawS.overrides).forEach((pid) => {
           const rawPatch = (rawS.overrides as Record<string, unknown>)[pid];
           if (validProjectIds.has(pid) && isRecord(rawPatch)) {
-            overrides[pid] = rawPatch as ScenarioVariant['overrides'][string];
+            const patchCopy = { ...rawPatch } as ScenarioVariant['overrides'][string];
+            if (Array.isArray(rawPatch.assignments)) {
+              patchCopy.assignments = parseAssignmentsArray(
+                rawPatch.assignments,
+                knownPersonIds
+              );
+            }
+            overrides[pid] = patchCopy;
           }
         });
       }

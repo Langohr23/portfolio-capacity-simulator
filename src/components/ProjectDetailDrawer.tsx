@@ -17,6 +17,7 @@ import {
   RotateCcw,
   Search,
   Shield,
+  SlidersHorizontal,
   UserCheck,
   UserPlus,
   Users,
@@ -40,11 +41,40 @@ import {
   resolveLayerConfig
 } from '../types/portfolio';
 import {
+  computeAssignmentMonthlyShares,
   getPersonNetCapacity,
   isProjectModified,
+  normalizeMonthlyEffortMap,
   round1
 } from '../utils/capacityEngine';
-import { diffDaysInclusive, formatDateDE } from '../utils/dateUtils';
+import {
+  diffDaysInclusive,
+  formatDateDE,
+  getMonthsBetweenIso
+} from '../utils/dateUtils';
+
+interface DraftAssignmentDetail {
+  effortProfile: '' | EffortProfile;
+  startDate: string;
+  endDate: string;
+  useManualMonths: boolean;
+  monthlyEffort: Record<string, number>;
+}
+
+const EMPTY_DETAIL: DraftAssignmentDetail = {
+  effortProfile: '',
+  startDate: '',
+  endDate: '',
+  useManualMonths: false,
+  monthlyEffort: {}
+};
+
+function formatProfileShort(profile: EffortProfile): string {
+  if (profile === 'frontloaded') return 'Frontloaded';
+  if (profile === 'backloaded') return 'Backloaded';
+  if (profile === 'bell') return 'Glocke';
+  return 'Linear';
+}
 
 export type ProjectDrawerTab = 'resources' | 'governance' | 'schedule';
 
@@ -134,6 +164,12 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
 
   // Resources draft state
   const [draftMap, setDraftMap] = useState<Record<string, number>>({});
+  const [draftDetails, setDraftDetails] = useState<
+    Record<string, DraftAssignmentDetail>
+  >({});
+  const [expandedFineIds, setExpandedFineIds] = useState<Set<string>>(
+    new Set()
+  );
   const [draftTeams, setDraftTeams] = useState<string[]>([]);
   const [draftProjectLeadId, setDraftProjectLeadId] = useState<string | null>(
     null
@@ -175,12 +211,28 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
       setActiveTab(initialTab);
 
       const next: Record<string, number> = {};
+      const nextDetails: Record<string, DraftAssignmentDetail> = {};
       (project.assignments || []).forEach((a) => {
-        if (a.effortDays > 0) {
-          next[a.personId] = round1((next[a.personId] || 0) + a.effortDays);
+        const monthly = normalizeMonthlyEffortMap(a.monthlyEffort);
+        const hasManual = Object.keys(monthly).length > 0;
+        const manualSum = hasManual
+          ? round1(Object.values(monthly).reduce((s, v) => s + v, 0))
+          : 0;
+        const eff = hasManual ? manualSum : a.effortDays;
+        if (eff > 0) {
+          next[a.personId] = round1((next[a.personId] || 0) + eff);
+          nextDetails[a.personId] = {
+            effortProfile: a.effortProfile ?? '',
+            startDate: a.startDate ?? '',
+            endDate: a.endDate ?? '',
+            useManualMonths: hasManual,
+            monthlyEffort: monthly
+          };
         }
       });
       setDraftMap(next);
+      setDraftDetails(nextDetails);
+      setExpandedFineIds(new Set());
       setDraftTeams(
         project.teams.length > 0 ? [...project.teams] : ['Allgemein']
       );
@@ -243,6 +295,14 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
     personSummaries.forEach((s) => map.set(s.person.id, s));
     return map;
   }, [personSummaries]);
+
+  const projectMonths = useMemo(
+    () =>
+      project?.startDate && project?.endDate
+        ? getMonthsBetweenIso(project.startDate, project.endDate)
+        : [],
+    [project?.startDate, project?.endDate]
+  );
 
   const selectedIds = useMemo(
     () => Object.keys(draftMap).filter((id) => draftMap[id] >= 0),
@@ -355,6 +415,16 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
       if (personId in prev) {
         const copy = { ...prev };
         delete copy[personId];
+        setDraftDetails((dPrev) => {
+          const dCopy = { ...dPrev };
+          delete dCopy[personId];
+          return dCopy;
+        });
+        setExpandedFineIds((ePrev) => {
+          const eNext = new Set(ePrev);
+          eNext.delete(personId);
+          return eNext;
+        });
         return copy;
       }
       const existingSelectedCount = Object.keys(prev).length;
@@ -375,6 +445,89 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
     });
   };
 
+  const toggleFineExpanded = (personId: string) => {
+    setExpandedFineIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(personId)) next.delete(personId);
+      else next.add(personId);
+      return next;
+    });
+  };
+
+  const updateDetail = (
+    personId: string,
+    patch: Partial<DraftAssignmentDetail>
+  ) => {
+    setDraftDetails((prev) => ({
+      ...prev,
+      [personId]: {
+        ...(prev[personId] ?? EMPTY_DETAIL),
+        ...patch
+      }
+    }));
+  };
+
+  const prefillManualMonthsFromProfile = (
+    personId: string,
+    overrideDetail?: DraftAssignmentDetail
+  ) => {
+    if (projectMonths.length === 0) return;
+    const det = overrideDetail ?? draftDetails[personId] ?? EMPTY_DETAIL;
+    const total = draftMap[personId] ?? 0;
+    const shares = computeAssignmentMonthlyShares({
+      assignment: {
+        personId,
+        effortDays: total,
+        effortProfile: det.effortProfile || undefined,
+        startDate: det.startDate || null,
+        endDate: det.endDate || null
+      },
+      projectStartDate: project.startDate,
+      projectEndDate: project.endDate,
+      projectEffortProfile: draftEffortProfile,
+      months: projectMonths
+    });
+    const nextMonthly: Record<string, number> = {};
+    let sum = 0;
+    for (let i = 0; i < projectMonths.length; i += 1) {
+      const rounded = round1(shares[i]);
+      if (rounded > 0) {
+        nextMonthly[projectMonths[i].key] = rounded;
+        sum += rounded;
+      }
+    }
+    updateDetail(personId, {
+      useManualMonths: true,
+      monthlyEffort: nextMonthly
+    });
+    if (sum > 0) {
+      setDraftMap((prev) => ({ ...prev, [personId]: round1(sum) }));
+    }
+  };
+
+  const updateManualMonthPt = (
+    personId: string,
+    monthKey: string,
+    rawVal: string
+  ) => {
+    const det = draftDetails[personId] ?? EMPTY_DETAIL;
+    const nextMonthly = { ...det.monthlyEffort };
+    const parsed = parseFloat(rawVal);
+    if (!rawVal.trim() || !isFinite(parsed) || parsed <= 0) {
+      delete nextMonthly[monthKey];
+    } else {
+      nextMonthly[monthKey] = round1(Math.min(200, parsed));
+    }
+    const newSum = round1(
+      Object.values(nextMonthly).reduce((s, v) => s + v, 0)
+    );
+    updateDetail(personId, {
+      useManualMonths: true,
+      monthlyEffort: nextMonthly
+    });
+    setDraftMap((prev) => ({ ...prev, [personId]: newSum }));
+  };
+
   const updatePersonEffort = (personId: string, val: number) => {
     if (readOnly) return;
     setDraftMap((prev) => ({
@@ -393,20 +546,50 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
       next[id] = idx === 0 ? Math.max(0, round1(base + remainder)) : base;
     });
     setDraftMap(next);
+    setDraftDetails((prev) => {
+      const nextDet = { ...prev };
+      selectedIds.forEach((id) => {
+        if (nextDet[id]?.useManualMonths) {
+          nextDet[id] = {
+            ...nextDet[id],
+            useManualMonths: false,
+            monthlyEffort: {}
+          };
+        }
+      });
+      return nextDet;
+    });
   };
 
   const handleClearPeople = () => {
     setDraftMap({});
+    setDraftDetails({});
+    setExpandedFineIds(new Set());
   };
 
   const handleRestoreOriginalResources = () => {
     const next: Record<string, number> = {};
+    const nextDetails: Record<string, DraftAssignmentDetail> = {};
     (project.originalAssignments || []).forEach((a) => {
-      if (a.effortDays > 0) {
-        next[a.personId] = round1((next[a.personId] || 0) + a.effortDays);
+      const monthly = normalizeMonthlyEffortMap(a.monthlyEffort);
+      const hasManual = Object.keys(monthly).length > 0;
+      const eff = hasManual
+        ? round1(Object.values(monthly).reduce((s, v) => s + v, 0))
+        : a.effortDays;
+      if (eff > 0) {
+        next[a.personId] = round1((next[a.personId] || 0) + eff);
+        nextDetails[a.personId] = {
+          effortProfile: a.effortProfile ?? '',
+          startDate: a.startDate ?? '',
+          endDate: a.endDate ?? '',
+          useManualMonths: hasManual,
+          monthlyEffort: monthly
+        };
       }
     });
     setDraftMap(next);
+    setDraftDetails(nextDetails);
+    setExpandedFineIds(new Set());
     setDraftProjectLeadId(project.originalProjectLeadId ?? null);
   };
 
@@ -476,12 +659,37 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
   };
 
   const handleSave = () => {
-    const assignments: ProjectAssignment[] = Object.entries(draftMap)
-      .filter(([, effortDays]) => effortDays > 0)
-      .map(([personId, effortDays]) => ({
+    const assignments: ProjectAssignment[] = [];
+    for (const [personId, effortDays] of Object.entries(draftMap)) {
+      const det = draftDetails[personId];
+      const monthly =
+        det?.useManualMonths && det.monthlyEffort
+          ? normalizeMonthlyEffortMap(det.monthlyEffort)
+          : {};
+      const hasMonthly = Object.keys(monthly).length > 0;
+      const finalEffort = hasMonthly
+        ? round1(Object.values(monthly).reduce((s, v) => s + v, 0))
+        : round1(effortDays);
+      if (finalEffort <= 0) continue;
+
+      const entry: ProjectAssignment = {
         personId,
-        effortDays: round1(effortDays)
-      }));
+        effortDays: finalEffort
+      };
+      if (det?.effortProfile) {
+        entry.effortProfile = det.effortProfile;
+      }
+      if (det?.startDate) {
+        entry.startDate = det.startDate;
+      }
+      if (det?.endDate) {
+        entry.endDate = det.endDate;
+      }
+      if (hasMonthly) {
+        entry.monthlyEffort = monthly;
+      }
+      assignments.push(entry);
+    }
 
     onSave(project.id, {
       assignments,
@@ -1045,6 +1253,17 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
                   filteredPeople.map((person) => {
                     const isSelected = person.id in draftMap;
                     const effortVal = draftMap[person.id] ?? 0;
+                    const det = draftDetails[person.id] ?? EMPTY_DETAIL;
+                    const isFineExpanded = isSelected && expandedFineIds.has(person.id);
+                    const hasCustomProfile = Boolean(
+                      det.effortProfile && det.effortProfile !== 'linear'
+                    );
+                    const hasSubRange = Boolean(det.startDate || det.endDate);
+                    const hasManualMonths =
+                      det.useManualMonths &&
+                      Object.keys(det.monthlyEffort).length > 0;
+                    const hasAnyFine =
+                      hasCustomProfile || hasSubRange || hasManualMonths;
                     const summary = summaryByPersonId.get(person.id);
                     const netCap = getPersonNetCapacity(person);
                     const peak = summary?.maxUtilizationPct ?? 0;
@@ -1058,12 +1277,13 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
                     return (
                       <div
                         key={person.id}
-                        className={`rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition-colors ${
+                        className={`rounded-xl border transition-colors ${
                           isSelected
                             ? 'border-blue-300 bg-blue-50/40'
                             : 'border-slate-200 bg-white hover:bg-slate-50/70'
                         }`}
                       >
+                        <div className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                         <label className="flex items-start gap-2.5 cursor-pointer flex-1 min-w-0">
                           <input
                             type="checkbox"
@@ -1115,6 +1335,21 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
                                   Skill-Match ({matchedSkills.length}/{requiredSkillKeys.size})
                                 </span>
                               )}
+                              {isSelected && hasCustomProfile && det.effortProfile && (
+                                <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[10px] font-semibold">
+                                  {formatProfileShort(det.effortProfile)}
+                                </span>
+                              )}
+                              {isSelected && hasSubRange && (
+                                <span className="px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 text-[10px] font-semibold">
+                                  Teilzeitraum
+                                </span>
+                              )}
+                              {isSelected && hasManualMonths && (
+                                <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-semibold">
+                                  Manuell
+                                </span>
+                              )}
                             </div>
                             {person.skills.length > 0 && (
                               <div className="mt-1 flex flex-wrap gap-1">
@@ -1142,9 +1377,22 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
 
                         {isSelected && (
                           <div className="flex items-center gap-1.5 shrink-0 pl-6 sm:pl-0">
+                            <button
+                              type="button"
+                              onClick={() => toggleFineExpanded(person.id)}
+                              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border text-[11px] font-semibold transition-colors ${
+                                isFineExpanded || hasAnyFine
+                                  ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                                  : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-600'
+                              }`}
+                              title="Feinplanung: Profil, Teilzeitraum oder manuelle Monats-PT"
+                            >
+                              <SlidersHorizontal className="w-3 h-3" />
+                              <span className="hidden sm:inline">Fein</span>
+                            </button>
                             <input
                               type="number"
-                              disabled={readOnly}
+                              disabled={readOnly || det.useManualMonths}
                               min={0}
                               max={2000}
                               step={0.5}
@@ -1155,11 +1403,207 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
                                   Number(e.target.value) || 0
                                 )
                               }
-                              className="w-20 px-2.5 py-1.5 rounded-lg border border-blue-300 bg-white text-xs font-bold text-slate-900 tabular-nums text-right focus:outline-none focus:border-blue-500 disabled:opacity-60"
+                              title={
+                                det.useManualMonths
+                                  ? 'Summe der manuell gepflegten Monats-PT'
+                                  : 'Gesamtaufwand dieser Person (PT)'
+                              }
+                              className="w-20 px-2.5 py-1.5 rounded-lg border border-blue-300 bg-white text-xs font-bold text-slate-900 tabular-nums text-right focus:outline-none focus:border-blue-500 disabled:bg-slate-100 disabled:text-slate-600 disabled:opacity-80"
                             />
                             <span className="text-xs font-semibold text-slate-600">
                               PT
                             </span>
+                          </div>
+                        )}
+                        </div>
+
+                        {isFineExpanded && (
+                          <div className="px-3 pb-3 pt-2.5 border-t border-blue-200/70 bg-white/80 rounded-b-xl space-y-3 text-xs">
+                            {/* Stage 1: Profile & Sub-range */}
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                              <div>
+                                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                                  Profil (Person)
+                                </label>
+                                <select
+                                  disabled={readOnly || det.useManualMonths}
+                                  value={det.effortProfile}
+                                  onChange={(e) =>
+                                    updateDetail(person.id, {
+                                      effortProfile: e.target.value as
+                                        | ''
+                                        | EffortProfile
+                                    })
+                                  }
+                                  className="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-[11px] font-medium text-slate-800 disabled:opacity-60"
+                                >
+                                  <option value="">
+                                    Wie Projekt ({formatProfileShort(draftEffortProfile)})
+                                  </option>
+                                  <option value="linear">Linear</option>
+                                  <option value="frontloaded">Frontloaded</option>
+                                  <option value="backloaded">Backloaded</option>
+                                  <option value="bell">Glockenkurve</option>
+                                </select>
+                              </div>
+                              <div>
+                                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                                  Einsatz von (opt.)
+                                </label>
+                                <input
+                                  type="date"
+                                  disabled={readOnly || det.useManualMonths}
+                                  value={det.startDate}
+                                  min={project.startDate || undefined}
+                                  max={det.endDate || project.endDate || undefined}
+                                  onChange={(e) =>
+                                    updateDetail(person.id, {
+                                      startDate: e.target.value
+                                    })
+                                  }
+                                  className="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-[11px] text-slate-800 disabled:opacity-60"
+                                />
+                              </div>
+                              <div>
+                                <div className="flex items-center justify-between mb-1">
+                                  <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                    Einsatz bis (opt.)
+                                  </label>
+                                  {!readOnly && (det.startDate || det.endDate) && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateDetail(person.id, {
+                                          startDate: '',
+                                          endDate: ''
+                                        })
+                                      }
+                                      className="text-[10px] font-semibold text-blue-600 hover:underline"
+                                    >
+                                      Leeren
+                                    </button>
+                                  )}
+                                </div>
+                                <input
+                                  type="date"
+                                  disabled={readOnly || det.useManualMonths}
+                                  value={det.endDate}
+                                  min={det.startDate || project.startDate || undefined}
+                                  max={project.endDate || undefined}
+                                  onChange={(e) =>
+                                    updateDetail(person.id, {
+                                      endDate: e.target.value
+                                    })
+                                  }
+                                  className="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-[11px] text-slate-800 disabled:opacity-60"
+                                />
+                              </div>
+                            </div>
+
+                            {/* Stage 2: Manual Monthly PT */}
+                            <div className="pt-2 border-t border-slate-200/80 space-y-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer select-none">
+                                  <input
+                                    type="checkbox"
+                                    disabled={readOnly || projectMonths.length === 0}
+                                    checked={det.useManualMonths}
+                                    onChange={(e) => {
+                                      if (e.target.checked) {
+                                        if (Object.keys(det.monthlyEffort).length === 0) {
+                                          prefillManualMonthsFromProfile(person.id);
+                                        } else {
+                                          updateDetail(person.id, {
+                                            useManualMonths: true
+                                          });
+                                        }
+                                      } else {
+                                        updateDetail(person.id, {
+                                          useManualMonths: false,
+                                          monthlyEffort: {}
+                                        });
+                                      }
+                                    }}
+                                    className="rounded border-slate-300 text-indigo-600"
+                                  />
+                                  Monate manuell verteilen (Stufe 2)
+                                </label>
+                                {det.useManualMonths && !readOnly && (
+                                  <div className="flex items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        prefillManualMonthsFromProfile(person.id)
+                                      }
+                                      className="text-[11px] font-semibold text-indigo-700 hover:underline"
+                                    >
+                                      Aus Profil vorbelegen
+                                    </button>
+                                    <span className="text-slate-300">|</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        updateDetail(person.id, {
+                                          monthlyEffort: {}
+                                        });
+                                        setDraftMap((prev) => ({
+                                          ...prev,
+                                          [person.id]: 0
+                                        }));
+                                      }}
+                                      className="text-[11px] font-semibold text-slate-500 hover:text-rose-700"
+                                    >
+                                      Alle 0
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+
+                              {projectMonths.length === 0 && (
+                                <p className="text-[10px] text-amber-700">
+                                  Bitte planen Sie das Projekt zuerst mit Start- und Enddatum ein, um einzelne Monate manuell zu belegen.
+                                </p>
+                              )}
+
+                              {det.useManualMonths && projectMonths.length > 0 && (
+                                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                                  {projectMonths.map((m) => {
+                                    const val = det.monthlyEffort[m.key];
+                                    return (
+                                      <label
+                                        key={m.key}
+                                        className={`rounded-lg border p-1.5 text-center ${
+                                          val && val > 0
+                                            ? 'border-sky-300 bg-sky-50/70'
+                                            : 'border-slate-200 bg-white'
+                                        }`}
+                                      >
+                                        <span className="block text-[9px] font-semibold text-slate-500 mb-0.5">
+                                          {m.label}
+                                        </span>
+                                        <input
+                                          type="number"
+                                          disabled={readOnly}
+                                          min={0}
+                                          max={200}
+                                          step={0.5}
+                                          value={val && val > 0 ? val : ''}
+                                          placeholder="0"
+                                          onChange={(e) =>
+                                            updateManualMonthPt(
+                                              person.id,
+                                              m.key,
+                                              e.target.value
+                                            )
+                                          }
+                                          className="w-full px-1 py-0.5 rounded border border-slate-200 bg-white text-[11px] font-semibold text-slate-900 tabular-nums text-center focus:outline-none focus:border-sky-500"
+                                        />
+                                      </label>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
                           </div>
                         )}
                       </div>

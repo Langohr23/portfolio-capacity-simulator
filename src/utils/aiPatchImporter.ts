@@ -1,5 +1,5 @@
 import { LayerConfig, Project, ProjectStatus } from '../types/portfolio';
-import { isProjectMandatory } from './capacityEngine';
+import { isProjectMandatory, shiftAssignmentsWithProject } from './capacityEngine';
 import { computeExactMonthShift, formatDateDE, parseIsoParts } from './dateUtils';
 
 export interface RawAiPatch {
@@ -294,6 +294,13 @@ export function applyAiPatchItems(
       endDate: item.newEndDate,
       status: item.newStatus,
       shiftMonths,
+      assignments: shiftAssignmentsWithProject(
+        p.assignments,
+        p.startDate,
+        p.endDate,
+        item.newStartDate,
+        item.newEndDate
+      ),
       ...(item.reason ? { cabDecisionReason: item.reason } : {}),
       ...(item.isMandatoryAffected || item.exceedsHardDeadline
         ? { isOverrideDecision: true }

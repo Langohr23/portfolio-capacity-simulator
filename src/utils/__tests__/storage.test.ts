@@ -62,7 +62,16 @@ describe('storage & scenarioIO', () => {
           originalTeams: ['Team A'],
           multiTeamMode: 'split',
           originalAssignments: [],
-          assignments: [],
+          assignments: [
+            {
+              personId: 'u1',
+              effortDays: 15,
+              effortProfile: 'frontloaded',
+              startDate: '2027-01-01',
+              endDate: '2027-02-15',
+              monthlyEffort: { '2027-01': 10, '2027-02': 5 }
+            }
+          ],
           startDate: '2027-01-01',
           endDate: '2027-02-28',
           originalStartDate: '2027-01-01',
@@ -126,6 +135,14 @@ describe('storage & scenarioIO', () => {
     expect(loaded?.holidays).toEqual(['2027-01-01', '2027-12-25']);
     expect(loaded?.projects[0].effortProfile).toBe('frontloaded');
     expect(loaded?.projects[0].requiredSkills).toEqual(['Cloud', 'IAM']);
+    expect(loaded?.projects[0].assignments[0]).toEqual({
+      personId: 'u1',
+      effortDays: 15,
+      effortProfile: 'frontloaded',
+      startDate: '2027-01-01',
+      endDate: '2027-02-15',
+      monthlyEffort: { '2027-01': 10, '2027-02': 5 }
+    });
     expect(loaded?.teamCapacities[0].runPct).toBe(35);
     expect(loaded?.people?.[0].vacations).toEqual({ '2027-01': 2 });
     expect(loaded?.people?.[0].startDate).toBe('2027-01-15');
@@ -173,6 +190,16 @@ describe('storage & scenarioIO', () => {
           effortDays: 10,
           effortProfile: 'bell',
           requiredSkills: ['Security'],
+          assignments: [
+            {
+              personId: 'u1',
+              effortDays: 10,
+              effortProfile: 'backloaded',
+              startDate: '2027-02-01',
+              endDate: '2027-03-31',
+              monthlyEffort: { '2027-02': 4, '2027-03': 6 }
+            }
+          ],
           status: 'active'
         }
       ],
@@ -218,6 +245,14 @@ describe('storage & scenarioIO', () => {
       expect(result.data.holidays).toEqual(['2027-05-01']);
       expect(result.data.projects[0].effortProfile).toBe('bell');
       expect(result.data.projects[0].requiredSkills).toEqual(['Security']);
+      expect(result.data.projects[0].assignments[0]).toEqual({
+        personId: 'u1',
+        effortDays: 10,
+        effortProfile: 'backloaded',
+        startDate: '2027-02-01',
+        endDate: '2027-03-31',
+        monthlyEffort: { '2027-02': 4, '2027-03': 6 }
+      });
       expect(result.data.people?.[0].vacations).toEqual({ '2027-03': 5 });
       expect(result.data.people?.[0].startDate).toBe('2027-02-01');
       expect(result.data.people?.[0].dayRate).toBe(950);

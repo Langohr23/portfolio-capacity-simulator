@@ -4,6 +4,7 @@ import {
   DepartmentLoadSummary,
   DepartmentMonthLoad,
   DependencyConflict,
+  EffortProfile,
   GovernanceWarning,
   LayerConfig,
   LayerMixItem,
@@ -33,12 +34,17 @@ import {
   resolveLayerConfig
 } from '../types/portfolio';
 import {
+  addDaysISO,
+  addMonthsISO,
+  computeExactMonthShift,
   computeProjectMonthlyShares,
   countWorkdaysInclusive,
   diffDaysInclusive,
   formatDateDE,
   getNextQuarterInfo,
-  groupMonthsByQuarter
+  groupMonthsByQuarter,
+  parseIsoParts,
+  shiftMonthKey
 } from './dateUtils';
 
 export interface EffortCalcOptions {
@@ -546,17 +552,295 @@ export function getUnassignedProjectEffort(
   return Math.max(0, round1(project.effortDays - assigned));
 }
 
+const VALID_EFFORT_PROFILES = new Set<string>([
+  'linear',
+  'frontloaded',
+  'backloaded',
+  'bell'
+]);
+
+/**
+ * Normalizes a manual monthly effort record (YYYY-MM -> positive PT rounded to 0.1).
+ */
+export function normalizeMonthlyEffortMap(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {};
+  }
+  const out: Record<string, number> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!VALID_MONTH_KEY_RE.test(key)) continue;
+    if (typeof val === 'number' && isFinite(val) && val > 0) {
+      const rounded = round1(val);
+      if (rounded > 0) {
+        out[key] = rounded;
+      }
+    }
+  }
+  return out;
+}
+
+export function hasAssignmentFinePlanning(a: ProjectAssignment): boolean {
+  return Boolean(
+    (a.effortProfile && a.effortProfile !== 'linear') ||
+      a.startDate ||
+      a.endDate ||
+      (a.monthlyEffort && Object.keys(a.monthlyEffort).length > 0)
+  );
+}
+
+/**
+ * Deep-clones a ProjectAssignment including optional fine-planning fields.
+ */
+export function cloneAssignment(a: ProjectAssignment): ProjectAssignment {
+  const monthly = a.monthlyEffort ? normalizeMonthlyEffortMap(a.monthlyEffort) : {};
+  const hasMonthly = Object.keys(monthly).length > 0;
+  const out: ProjectAssignment = {
+    personId: a.personId,
+    effortDays: round1(Math.max(0, a.effortDays || 0))
+  };
+  if (a.effortProfile && VALID_EFFORT_PROFILES.has(a.effortProfile)) {
+    out.effortProfile = a.effortProfile;
+  }
+  if (typeof a.startDate === 'string' && a.startDate.trim() && parseIsoParts(a.startDate.trim())) {
+    out.startDate = a.startDate.trim();
+  }
+  if (typeof a.endDate === 'string' && a.endDate.trim() && parseIsoParts(a.endDate.trim())) {
+    out.endDate = a.endDate.trim();
+  }
+  if (hasMonthly) {
+    out.monthlyEffort = monthly;
+  }
+  return out;
+}
+
+/**
+ * Normalizes an unknown raw assignment record, preserving valid fine-planning fields.
+ */
+export function normalizeAssignment(raw: unknown): ProjectAssignment | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const rec = raw as Record<string, unknown>;
+  const personId = typeof rec.personId === 'string' ? rec.personId.trim() : '';
+  if (!personId) return null;
+
+  const monthly = normalizeMonthlyEffortMap(rec.monthlyEffort);
+  const monthlyKeys = Object.keys(monthly);
+  const monthlySum =
+    monthlyKeys.length > 0
+      ? round1(monthlyKeys.reduce((sum, k) => sum + monthly[k], 0))
+      : 0;
+
+  const rawEffort =
+    typeof rec.effortDays === 'number' && isFinite(rec.effortDays) && rec.effortDays >= 0
+      ? round1(rec.effortDays)
+      : monthlySum;
+
+  const out: ProjectAssignment = {
+    personId,
+    effortDays: monthlyKeys.length > 0 ? monthlySum : rawEffort
+  };
+  if (
+    typeof rec.effortProfile === 'string' &&
+    VALID_EFFORT_PROFILES.has(rec.effortProfile)
+  ) {
+    out.effortProfile = rec.effortProfile as EffortProfile;
+  }
+  if (
+    typeof rec.startDate === 'string' &&
+    rec.startDate.trim() &&
+    parseIsoParts(rec.startDate.trim())
+  ) {
+    out.startDate = rec.startDate.trim();
+  }
+  if (
+    typeof rec.endDate === 'string' &&
+    rec.endDate.trim() &&
+    parseIsoParts(rec.endDate.trim())
+  ) {
+    out.endDate = rec.endDate.trim();
+  }
+  if (out.startDate && out.endDate && out.endDate < out.startDate) {
+    delete out.startDate;
+    delete out.endDate;
+  }
+  if (monthlyKeys.length > 0) {
+    out.monthlyEffort = monthly;
+  }
+  return out;
+}
+
+/**
+ * Shifts fine-planning dates and manual monthlyEffort keys whenever a project is moved.
+ */
+export function shiftAssignmentsWithProject(
+  assignments: ProjectAssignment[] | undefined,
+  oldStart: string | null,
+  oldEnd: string | null,
+  newStart: string | null,
+  newEnd: string | null
+): ProjectAssignment[] {
+  if (!Array.isArray(assignments) || assignments.length === 0) return [];
+  if (!oldStart || !newStart || (oldStart === newStart && oldEnd === newEnd)) {
+    return assignments.map(cloneAssignment);
+  }
+
+  const exactMonths = computeExactMonthShift(oldStart, oldEnd, newStart, newEnd);
+  const oldParts = parseIsoParts(oldStart);
+  const newParts = parseIsoParts(newStart);
+  const approxMonthDelta =
+    exactMonths !== null
+      ? exactMonths
+      : oldParts && newParts
+      ? (newParts.year - oldParts.year) * 12 + (newParts.month - oldParts.month)
+      : 0;
+
+  let dayDelta = 0;
+  if (exactMonths === null && oldParts && newParts) {
+    const msA = Date.UTC(oldParts.year, oldParts.month - 1, oldParts.day);
+    const msB = Date.UTC(newParts.year, newParts.month - 1, newParts.day);
+    dayDelta = Math.round((msB - msA) / (24 * 60 * 60 * 1000));
+  }
+
+  return assignments.map((a) => {
+    const cloned = cloneAssignment(a);
+    if (exactMonths !== null && exactMonths !== 0) {
+      if (cloned.startDate) {
+        cloned.startDate = addMonthsISO(cloned.startDate, exactMonths);
+      }
+      if (cloned.endDate) {
+        cloned.endDate = addMonthsISO(cloned.endDate, exactMonths);
+      }
+    } else if (dayDelta !== 0) {
+      if (cloned.startDate) {
+        cloned.startDate = addDaysISO(cloned.startDate, dayDelta);
+      }
+      if (cloned.endDate) {
+        cloned.endDate = addDaysISO(cloned.endDate, dayDelta);
+      }
+    }
+
+    if (cloned.monthlyEffort && approxMonthDelta !== 0) {
+      const shifted: Record<string, number> = {};
+      for (const [mk, pt] of Object.entries(cloned.monthlyEffort)) {
+        const nextKey = shiftMonthKey(mk, approxMonthDelta);
+        shifted[nextKey] = round1((shifted[nextKey] ?? 0) + pt);
+      }
+      cloned.monthlyEffort = shifted;
+    }
+
+    return cloned;
+  });
+}
+
+/**
+ * Computes monthly effort shares for a single ProjectAssignment, respecting:
+ * - Stage 2: explicit manual `monthlyEffort` (if non-empty)
+ * - Stage 1: per-assignment `startDate`/`endDate` sub-range (clamped to project dates)
+ *            and per-assignment `effortProfile` (falling back to project profile)
+ */
+export function computeAssignmentMonthlyShares(params: {
+  assignment: ProjectAssignment;
+  projectStartDate: string | null;
+  projectEndDate: string | null;
+  projectEffortProfile?: EffortProfile;
+  months: MonthBucket[];
+  holidays?: Set<string>;
+}): number[] {
+  const {
+    assignment,
+    projectStartDate,
+    projectEndDate,
+    projectEffortProfile = 'linear',
+    months,
+    holidays
+  } = params;
+
+  const shares = months.map(() => 0);
+  if (months.length === 0) return shares;
+
+  const manual = assignment.monthlyEffort
+    ? normalizeMonthlyEffortMap(assignment.monthlyEffort)
+    : {};
+  if (Object.keys(manual).length > 0) {
+    for (let i = 0; i < months.length; i += 1) {
+      const val = manual[months[i].key];
+      if (val && val > 0) {
+        shares[i] = val;
+      }
+    }
+    return shares;
+  }
+
+  if (assignment.effortDays <= 0 || !projectStartDate || !projectEndDate) {
+    return shares;
+  }
+
+  let effStart =
+    assignment.startDate && assignment.startDate > projectStartDate
+      ? assignment.startDate
+      : projectStartDate;
+  let effEnd =
+    assignment.endDate && assignment.endDate < projectEndDate
+      ? assignment.endDate
+      : projectEndDate;
+
+  if (effEnd < effStart) {
+    effStart = projectStartDate;
+    effEnd = projectEndDate;
+  }
+
+  return computeProjectMonthlyShares({
+    startDate: effStart,
+    endDate: effEnd,
+    totalEffort: assignment.effortDays,
+    months,
+    holidays,
+    profile: assignment.effortProfile ?? projectEffortProfile ?? 'linear'
+  });
+}
+
 export function areAssignmentsEqual(
   a: ProjectAssignment[] | undefined,
   b: ProjectAssignment[] | undefined
 ): boolean {
+  const serializeMonthly = (m: Record<string, number> | undefined): string => {
+    const norm = normalizeMonthlyEffortMap(m);
+    const keys = Object.keys(norm).sort();
+    return keys.map((k) => `${k}:${norm[k]}`).join(',');
+  };
   const normalize = (list: ProjectAssignment[] | undefined) => {
-    const map = new Map<string, number>();
+    const map = new Map<
+      string,
+      {
+        effortDays: number;
+        effortProfile: string;
+        startDate: string;
+        endDate: string;
+        monthly: string;
+      }
+    >();
     if (!Array.isArray(list)) return map;
     for (const item of list) {
       const val = round1(Math.max(0, item.effortDays || 0));
-      if (val > 0) {
-        map.set(item.personId, round1((map.get(item.personId) || 0) + val));
+      const monthly = serializeMonthly(item.monthlyEffort);
+      if (val > 0 || monthly.length > 0) {
+        const prev = map.get(item.personId);
+        if (!prev) {
+          map.set(item.personId, {
+            effortDays: val,
+            effortProfile: item.effortProfile || '',
+            startDate: item.startDate || '',
+            endDate: item.endDate || '',
+            monthly
+          });
+        } else {
+          prev.effortDays = round1(prev.effortDays + val);
+          if (item.effortProfile && !prev.effortProfile) {
+            prev.effortProfile = item.effortProfile;
+          }
+          if (item.startDate && !prev.startDate) prev.startDate = item.startDate;
+          if (item.endDate && !prev.endDate) prev.endDate = item.endDate;
+          if (monthly && !prev.monthly) prev.monthly = monthly;
+        }
       }
     }
     return map;
@@ -565,8 +849,16 @@ export function areAssignmentsEqual(
   const mapB = normalize(b);
   if (mapA.size !== mapB.size) return false;
   let equal = true;
-  mapA.forEach((val, key) => {
-    if (Math.abs((mapB.get(key) || 0) - val) > 0.05) {
+  mapA.forEach((va, key) => {
+    const vb = mapB.get(key);
+    if (
+      !vb ||
+      Math.abs(vb.effortDays - va.effortDays) > 0.05 ||
+      vb.effortProfile !== va.effortProfile ||
+      vb.startDate !== va.startDate ||
+      vb.endDate !== va.endDate ||
+      vb.monthly !== va.monthly
+    ) {
       equal = false;
     }
   });
@@ -734,6 +1026,249 @@ export function getProjectEffortForFilter(
   }
 
   return getProjectEffortForTeamFilter(project, teamFilter);
+}
+
+/**
+ * Computes monthly effort shares for a project within the given filter scope,
+ * honoring per-assignment fine planning (profile, sub-range, manual monthlyEffort)
+ * and distributing any remaining unassigned effort with the project-level profile.
+ */
+export function computeProjectMonthlySharesForFilter(params: {
+  project: Project;
+  people: PersonCapacity[];
+  teamFilter: string;
+  personFilter: string;
+  mode: ScenarioView;
+  months: MonthBucket[];
+  resourceTypeFilter?: ResourceTypeFilter;
+  departmentFilter?: string;
+  teamCapacities?: TeamCapacity[];
+  holidays?: Set<string>;
+}): number[] {
+  const {
+    project,
+    people,
+    teamFilter,
+    personFilter,
+    mode,
+    months,
+    resourceTypeFilter = 'ALL',
+    departmentFilter = 'ALL',
+    teamCapacities = [],
+    holidays
+  } = params;
+
+  const shares = months.map(() => 0);
+  if (months.length === 0) return shares;
+
+  const { startDate, endDate, isActive } = getProjectDatesForMode(project, mode);
+  if (!isActive) return shares;
+
+  const assignments = getProjectAssignmentsForMode(project, mode);
+  const assignedSum = getAssignedEffortSum(assignments);
+  const baseEffort =
+    mode === 'original'
+      ? project.originalEffortDays ?? project.effortDays
+      : project.effortDays;
+  const projectProfile = project.effortProfile ?? 'linear';
+
+  const addShares = (inc: number[]) => {
+    for (let i = 0; i < months.length; i += 1) {
+      if (inc[i] > 0) shares[i] += inc[i];
+    }
+  };
+
+  const addUnassigned = (amount: number) => {
+    if (amount <= 0 || !startDate || !endDate) return;
+    addShares(
+      computeProjectMonthlyShares({
+        startDate,
+        endDate,
+        totalEffort: amount,
+        months,
+        holidays,
+        profile: projectProfile
+      })
+    );
+  };
+
+  const personById = new Map<string, PersonCapacity>();
+  people.forEach((p) => personById.set(p.id, p));
+
+  if (personFilter !== 'ALL' && personFilter !== 'UNASSIGNED') {
+    const target = personById.get(personFilter);
+    if (
+      target &&
+      resourceTypeFilter !== 'ALL' &&
+      getPersonResourceType(target) !== resourceTypeFilter
+    ) {
+      return shares;
+    }
+    if (
+      target &&
+      departmentFilter !== 'ALL' &&
+      !matchesDepartment(
+        getEffectivePersonDepartmentId(target, teamCapacities),
+        departmentFilter
+      )
+    ) {
+      return shares;
+    }
+    for (const a of assignments) {
+      if (a.personId !== personFilter) continue;
+      addShares(
+        computeAssignmentMonthlyShares({
+          assignment: a,
+          projectStartDate: startDate,
+          projectEndDate: endDate,
+          projectEffortProfile: projectProfile,
+          months,
+          holidays
+        })
+      );
+    }
+    return shares;
+  }
+
+  if (personFilter === 'UNASSIGNED') {
+    if (resourceTypeFilter === 'external') return shares;
+    const unassigned = Math.max(0, round1(baseEffort - assignedSum));
+    if (unassigned <= 0) return shares;
+    if (teamFilter !== 'ALL') {
+      const effTeams = getEffectiveTeams(project);
+      if (!effTeams.includes(teamFilter)) return shares;
+      if (
+        departmentFilter !== 'ALL' &&
+        !matchesDepartment(
+          getTeamDepartmentId(teamFilter, teamCapacities),
+          departmentFilter
+        )
+      ) {
+        return shares;
+      }
+      addUnassigned(unassigned / effTeams.length);
+      return shares;
+    }
+    if (departmentFilter !== 'ALL') {
+      const effTeams = getEffectiveTeams(project);
+      const matchingCount = effTeams.filter((t) =>
+        matchesDepartment(getTeamDepartmentId(t, teamCapacities), departmentFilter)
+      ).length;
+      if (matchingCount > 0) {
+        addUnassigned((unassigned * matchingCount) / effTeams.length);
+      }
+      return shares;
+    }
+    addUnassigned(unassigned);
+    return shares;
+  }
+
+  // personFilter === 'ALL'
+  if (resourceTypeFilter !== 'ALL' || departmentFilter !== 'ALL') {
+    for (const a of assignments) {
+      const person = personById.get(a.personId);
+      if (!person) continue;
+      if (
+        resourceTypeFilter !== 'ALL' &&
+        getPersonResourceType(person) !== resourceTypeFilter
+      ) {
+        continue;
+      }
+      if (teamFilter !== 'ALL' && person.teamName !== teamFilter) continue;
+      if (
+        departmentFilter !== 'ALL' &&
+        !matchesDepartment(
+          getEffectivePersonDepartmentId(person, teamCapacities),
+          departmentFilter
+        )
+      ) {
+        continue;
+      }
+      addShares(
+        computeAssignmentMonthlyShares({
+          assignment: a,
+          projectStartDate: startDate,
+          projectEndDate: endDate,
+          projectEffortProfile: projectProfile,
+          months,
+          holidays
+        })
+      );
+    }
+
+    if (resourceTypeFilter !== 'external') {
+      const unassigned = Math.max(0, round1(baseEffort - assignedSum));
+      if (unassigned > 0) {
+        const effTeams = getEffectiveTeams(project);
+        const matchingTeams = effTeams.filter((t) => {
+          if (teamFilter !== 'ALL' && t !== teamFilter) return false;
+          if (
+            departmentFilter !== 'ALL' &&
+            !matchesDepartment(
+              getTeamDepartmentId(t, teamCapacities),
+              departmentFilter
+            )
+          ) {
+            return false;
+          }
+          return true;
+        });
+        if (matchingTeams.length > 0) {
+          addUnassigned((unassigned * matchingTeams.length) / effTeams.length);
+        }
+      }
+    }
+    return shares;
+  }
+
+  if (teamFilter === 'ALL') {
+    for (const a of assignments) {
+      addShares(
+        computeAssignmentMonthlyShares({
+          assignment: a,
+          projectStartDate: startDate,
+          projectEndDate: endDate,
+          projectEffortProfile: projectProfile,
+          months,
+          holidays
+        })
+      );
+    }
+    const unassigned = Math.max(0, round1(baseEffort - assignedSum));
+    if (unassigned > 0) {
+      addUnassigned(unassigned);
+    }
+    return shares;
+  }
+
+  if (assignments.length > 0) {
+    for (const a of assignments) {
+      const person = personById.get(a.personId);
+      if (person && person.teamName === teamFilter) {
+        addShares(
+          computeAssignmentMonthlyShares({
+            assignment: a,
+            projectStartDate: startDate,
+            projectEndDate: endDate,
+            projectEffortProfile: projectProfile,
+            months,
+            holidays
+          })
+        );
+      }
+    }
+    const unassigned = Math.max(0, round1(baseEffort - assignedSum));
+    if (unassigned > 0) {
+      const effTeams = getEffectiveTeams(project);
+      if (effTeams.includes(teamFilter)) {
+        addUnassigned(unassigned / effTeams.length);
+      }
+    }
+    return shares;
+  }
+
+  addUnassigned(getProjectEffortForTeamFilter(project, teamFilter));
+  return shares;
 }
 
 export function getTeamNetCapacityForFilter(
@@ -927,37 +1462,22 @@ export function calculateMonthlySeries(
       continue;
     }
 
-    const { startDate, endDate, isActive } = getProjectDatesForMode(project, mode);
-    if (!isActive || !startDate || !endDate) {
+    const { isActive } = getProjectDatesForMode(project, mode);
+    if (!isActive) {
       continue;
     }
 
-    const totalDays = diffDaysInclusive(startDate, endDate);
-    if (totalDays <= 0) {
-      continue;
-    }
-
-    const applicableEffort = getProjectEffortForFilter(
+    const shares = computeProjectMonthlySharesForFilter({
       project,
       people,
       teamFilter,
       personFilter,
       mode,
+      months,
       resourceTypeFilter,
       departmentFilter,
-      teamCapacities
-    );
-    if (applicableEffort <= 0) {
-      continue;
-    }
-
-    const shares = computeProjectMonthlyShares({
-      startDate,
-      endDate,
-      totalEffort: applicableEffort,
-      months,
-      holidays: holidaysSet,
-      profile: project.effortProfile ?? 'linear'
+      teamCapacities,
+      holidays: holidaysSet
     });
     for (let i = 0; i < months.length; i++) {
       if (shares[i] > 0) {
@@ -1342,29 +1862,31 @@ export function calculatePersonLoadSummaries(
       if (!isActive) continue;
 
       const assignments = getProjectAssignmentsForMode(project, mode);
-      const personEffort = assignments
-        .filter((a) => a.personId === person.id && a.effortDays > 0)
-        .reduce((sum, a) => sum + a.effortDays, 0);
+      const personAssignments = assignments.filter(
+        (a) => a.personId === person.id
+      );
+      const personEffort = personAssignments.reduce(
+        (sum, a) => sum + (a.effortDays > 0 ? a.effortDays : 0),
+        0
+      );
 
       if (personEffort <= 0) continue;
 
       activeProjectsCount += 1;
       totalAssignedEffortPt += personEffort;
 
-      if (!startDate || !endDate) continue;
-      const totalDays = diffDaysInclusive(startDate, endDate);
-      if (totalDays <= 0) continue;
-
-      const shares = computeProjectMonthlyShares({
-        startDate,
-        endDate,
-        totalEffort: personEffort,
-        months,
-        holidays: holidaysSet,
-        profile: project.effortProfile ?? 'linear'
-      });
-      for (let i = 0; i < months.length; i++) {
-        monthlyDemand[i] += shares[i];
+      for (const a of personAssignments) {
+        const shares = computeAssignmentMonthlyShares({
+          assignment: a,
+          projectStartDate: startDate,
+          projectEndDate: endDate,
+          projectEffortProfile: project.effortProfile ?? 'linear',
+          months,
+          holidays: holidaysSet
+        });
+        for (let i = 0; i < months.length; i++) {
+          monthlyDemand[i] += shares[i];
+        }
       }
     }
 
@@ -1876,23 +2398,23 @@ export function calculateMonthProjectBreakdown(params: {
     ) {
       continue;
     }
-    const { startDate, endDate, isActive } = getProjectDatesForMode(
+    const { isActive } = getProjectDatesForMode(project, mode);
+    if (!isActive) continue;
+
+    const share = computeProjectMonthlySharesForFilter({
       project,
-      mode
-    );
-    if (!isActive || !startDate || !endDate) continue;
-
-    const totalDays = diffDaysInclusive(startDate, endDate);
-    if (totalDays <= 0) continue;
-
-    const overlapStart =
-      startDate > monthBucket.startIso ? startDate : monthBucket.startIso;
-    const overlapEnd =
-      endDate < monthBucket.endIso ? endDate : monthBucket.endIso;
-    if (overlapEnd < overlapStart) continue;
-
-    const overlapDays = diffDaysInclusive(overlapStart, overlapEnd);
-    if (overlapDays <= 0) continue;
+      people,
+      teamFilter,
+      personFilter,
+      mode,
+      months: [monthBucket],
+      resourceTypeFilter,
+      departmentFilter,
+      teamCapacities,
+      holidays: holidaysSet
+    })[0];
+    const monthEffortPt = round1(share);
+    if (monthEffortPt <= 0) continue;
 
     const applicableEffort = getProjectEffortForFilter(
       project,
@@ -1904,23 +2426,11 @@ export function calculateMonthProjectBreakdown(params: {
       departmentFilter,
       teamCapacities
     );
-    if (applicableEffort <= 0) continue;
-
-    const share = computeProjectMonthlyShares({
-      startDate,
-      endDate,
-      totalEffort: applicableEffort,
-      months: [monthBucket],
-      holidays: holidaysSet,
-      profile: project.effortProfile ?? 'linear'
-    })[0];
-    const monthEffortPt = round1(share);
-    if (monthEffortPt <= 0) continue;
 
     rawItems.push({
       project,
       monthEffortPt,
-      totalApplicableEffortPt: round1(applicableEffort)
+      totalApplicableEffortPt: round1(Math.max(monthEffortPt, applicableEffort))
     });
   }
 

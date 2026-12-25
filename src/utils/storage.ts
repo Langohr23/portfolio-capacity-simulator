@@ -8,6 +8,7 @@ import {
   isDefaultMandatoryLayerId
 } from '../types/portfolio';
 import {
+  normalizeAssignment,
   normalizeCapacityOverridesMap,
   normalizeHolidaysList,
   normalizeVacationsMap
@@ -59,8 +60,14 @@ function normalizeProjectRecord(p: Project): Project {
         : p.effortDays,
     originalAssignments: Array.isArray(p.originalAssignments)
       ? p.originalAssignments
+          .map((a) => normalizeAssignment(a))
+          .filter((a): a is NonNullable<typeof a> => a !== null)
       : [],
-    assignments: Array.isArray(p.assignments) ? p.assignments : [],
+    assignments: Array.isArray(p.assignments)
+      ? p.assignments
+          .map((a) => normalizeAssignment(a))
+          .filter((a): a is NonNullable<typeof a> => a !== null)
+      : [],
     originalProjectLeadId:
       typeof p.originalProjectLeadId === 'string'
         ? p.originalProjectLeadId

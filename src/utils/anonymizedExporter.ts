@@ -15,6 +15,7 @@ import {
 import {
   EffortCalcOptions,
   calculateMonthlySeries,
+  computeAssignmentMonthlyShares,
   detectDependencyConflicts,
   getAssignedEffortSum,
   getEffectivePersonDepartmentId,
@@ -572,18 +573,28 @@ export function buildAnonymizedPlanExport(
     const assignments = getProjectAssignmentsForMode(project, mode);
     const assignedSum = getAssignedEffortSum(assignments);
 
+    const holidaysSet = calcOptions?.holidays
+      ? calcOptions.holidays instanceof Set
+        ? calcOptions.holidays
+        : new Set(calcOptions.holidays)
+      : undefined;
+
     const teamEffortMap = new Map<
       string,
-      { team: string; department: string | null; effortPT: number }
+      { team: string; department: string | null; effortPT: number; monthlyRaw: number[] }
     >();
-    const deptEffortMap = new Map<string, number>();
+    const deptEffortMap = new Map<
+      string,
+      { effortPT: number; monthlyRaw: number[] }
+    >();
     let internalEffortPT = 0;
     let externalEffortPT = 0;
 
     const addTeamEffort = (
       teamName: string,
       deptName: string | null,
-      amount: number
+      amount: number,
+      shares: number[]
     ) => {
       if (amount <= 0) return;
       const existing = teamEffortMap.get(teamName);
@@ -592,23 +603,54 @@ export function buildAnonymizedPlanExport(
         if (!existing.department && deptName) {
           existing.department = deptName;
         }
+        for (let i = 0; i < months.length; i += 1) {
+          existing.monthlyRaw[i] += shares[i] || 0;
+        }
       } else {
+        const monthlyRaw = months.map((_, i) => shares[i] || 0);
         teamEffortMap.set(teamName, {
           team: teamName,
           department: deptName,
-          effortPT: amount
+          effortPT: amount,
+          monthlyRaw
         });
       }
     };
 
-    const addDeptEffort = (deptName: string | null, amount: number) => {
+    const addDeptEffort = (
+      deptName: string | null,
+      amount: number,
+      shares: number[]
+    ) => {
       if (!deptName || amount <= 0) return;
-      deptEffortMap.set(deptName, (deptEffortMap.get(deptName) ?? 0) + amount);
+      const existing = deptEffortMap.get(deptName);
+      if (existing) {
+        existing.effortPT += amount;
+        for (let i = 0; i < months.length; i += 1) {
+          existing.monthlyRaw[i] += shares[i] || 0;
+        }
+      } else {
+        deptEffortMap.set(deptName, {
+          effortPT: amount,
+          monthlyRaw: months.map((_, i) => shares[i] || 0)
+        });
+      }
     };
 
     for (const assignment of assignments) {
       const val = assignment.effortDays || 0;
       if (val <= 0) continue;
+      const aShares = isActiveScheduled
+        ? computeAssignmentMonthlyShares({
+            assignment,
+            projectStartDate: dates.startDate,
+            projectEndDate: dates.endDate,
+            projectEffortProfile: project.effortProfile,
+            months,
+            holidays: holidaysSet
+          })
+        : months.map(() => 0);
+
       const person = personById.get(assignment.personId);
       if (person) {
         const resType = getPersonResourceType(person);
@@ -620,18 +662,19 @@ export function buildAnonymizedPlanExport(
         const deptName = resolveDeptName(
           getEffectivePersonDepartmentId(person, teamCapacities)
         );
-        addTeamEffort(person.teamName, deptName, val);
-        addDeptEffort(deptName, val);
+        addTeamEffort(person.teamName, deptName, val, aShares);
+        addDeptEffort(deptName, val, aShares);
       } else {
         // Fallback if a referenced person no longer exists: split across project teams without IDs
         internalEffortPT += val;
         const share = val / effTeams.length;
+        const scaledShares = aShares.map((v) => v / effTeams.length);
         for (const teamName of effTeams) {
           const deptName = resolveDeptName(
             getTeamDepartmentId(teamName, teamCapacities)
           );
-          addTeamEffort(teamName, deptName, share);
-          addDeptEffort(deptName, share);
+          addTeamEffort(teamName, deptName, share, scaledShares);
+          addDeptEffort(deptName, share, scaledShares);
         }
       }
     }
@@ -640,37 +683,45 @@ export function buildAnonymizedPlanExport(
     if (unassigned > 0) {
       internalEffortPT += unassigned;
       const share = unassigned / effTeams.length;
+      const uMonthlyMap = distributeEffortByMonth(
+        share,
+        dates.startDate,
+        dates.endDate,
+        isActiveScheduled,
+        months,
+        project.effortProfile,
+        calcOptions
+      );
+      const uShares = months.map((m) => uMonthlyMap[m.key] ?? 0);
       for (const teamName of effTeams) {
         const deptName = resolveDeptName(
           getTeamDepartmentId(teamName, teamCapacities)
         );
-        addTeamEffort(teamName, deptName, share);
-        addDeptEffort(deptName, share);
+        addTeamEffort(teamName, deptName, share, uShares);
+        addDeptEffort(deptName, share, uShares);
       }
     }
+
+    const toMonthlyRecord = (arr: number[]): Record<string, number> => {
+      const rec: Record<string, number> = {};
+      for (let i = 0; i < months.length; i += 1) {
+        const r = round1(arr[i]);
+        if (r > 0) rec[months[i].key] = r;
+      }
+      return rec;
+    };
 
     const effortPT = round1(Math.max(baseEffort, assignedSum));
 
     const effortByTeam: AnonymizedProjectTeamEffort[] = Array.from(
       teamEffortMap.values()
     )
-      .map((entry) => {
-        const rounded = round1(entry.effortPT);
-        return {
-          team: entry.team,
-          department: entry.department,
-          effortPT: rounded,
-          monthlyPT: distributeEffortByMonth(
-            rounded,
-            dates.startDate,
-            dates.endDate,
-            isActiveScheduled,
-            months,
-            project.effortProfile,
-            calcOptions
-          )
-        };
-      })
+      .map((entry) => ({
+        team: entry.team,
+        department: entry.department,
+        effortPT: round1(entry.effortPT),
+        monthlyPT: toMonthlyRecord(entry.monthlyRaw)
+      }))
       .sort((a, b) => {
         if (b.effortPT !== a.effortPT) return b.effortPT - a.effortPT;
         return a.team.localeCompare(b.team, 'de');
@@ -679,22 +730,11 @@ export function buildAnonymizedPlanExport(
     const effortByDepartment: AnonymizedProjectDepartmentEffort[] = Array.from(
       deptEffortMap.entries()
     )
-      .map(([department, total]) => {
-        const rounded = round1(total);
-        return {
-          department,
-          effortPT: rounded,
-          monthlyPT: distributeEffortByMonth(
-            rounded,
-            dates.startDate,
-            dates.endDate,
-            isActiveScheduled,
-            months,
-            project.effortProfile,
-            calcOptions
-          )
-        };
-      })
+      .map(([department, entry]) => ({
+        department,
+        effortPT: round1(entry.effortPT),
+        monthlyPT: toMonthlyRecord(entry.monthlyRaw)
+      }))
       .sort((a, b) => {
         if (b.effortPT !== a.effortPT) return b.effortPT - a.effortPT;
         return a.department.localeCompare(b.department, 'de');

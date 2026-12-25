@@ -11,10 +11,12 @@ import {
 import {
   EffortCalcOptions,
   calculateMonthlySeries,
+  cloneAssignment,
   getEffectiveTeams,
   getProjectAssignmentsForMode,
   isProjectMandatory,
-  round1
+  round1,
+  shiftAssignmentsWithProject
 } from './capacityEngine';
 import { addMonthsISO, computeExactMonthShift, formatDateDE } from './dateUtils';
 import { buildDependencyGraph, previewCascadeForShift } from './dependencyEngine';
@@ -201,8 +203,8 @@ function cloneProject(p: Project): Project {
     ...p,
     teams: [...p.teams],
     originalTeams: p.originalTeams ? [...p.originalTeams] : undefined,
-    assignments: (p.assignments || []).map((a) => ({ ...a })),
-    originalAssignments: (p.originalAssignments || []).map((a) => ({ ...a })),
+    assignments: (p.assignments || []).map(cloneAssignment),
+    originalAssignments: (p.originalAssignments || []).map(cloneAssignment),
     dependencies: [...p.dependencies],
     requiredSkills: p.requiredSkills ? [...p.requiredSkills] : undefined
   };
@@ -232,7 +234,14 @@ function applyShiftToProjects(
         ...p,
         startDate: newStartDate,
         endDate: newEndDate,
-        shiftMonths
+        shiftMonths,
+        assignments: shiftAssignmentsWithProject(
+          p.assignments,
+          p.startDate,
+          p.endDate,
+          newStartDate,
+          newEndDate
+        )
       };
     }
     const ch = cascadeById.get(p.id);
@@ -249,7 +258,14 @@ function applyShiftToProjects(
       ...p,
       startDate: ch.newStartDate,
       endDate: ch.newEndDate,
-      shiftMonths
+      shiftMonths,
+      assignments: shiftAssignmentsWithProject(
+        p.assignments,
+        p.startDate,
+        p.endDate,
+        ch.newStartDate,
+        ch.newEndDate
+      )
     };
   });
 }
