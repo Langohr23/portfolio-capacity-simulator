@@ -1,0 +1,822 @@
+import {
+  DEFAULT_LAYERS,
+  DependencyConflict,
+  Department,
+  LayerConfig,
+  MonthBucket,
+  MonthlyCapacityPoint,
+  PersonCapacity,
+  Project,
+  ScenarioView,
+  TeamCapacity,
+  getPersonResourceType,
+  resolveLayerConfig
+} from '../types/portfolio';
+import {
+  calculateMonthlySeries,
+  detectDependencyConflicts,
+  getAssignedEffortSum,
+  getEffectivePersonDepartmentId,
+  getEffectiveTeams,
+  getNetCapacity,
+  getPersonNetCapacity,
+  getProjectAssignmentsForMode,
+  getProjectDatesForMode,
+  getProjectLayerForMode,
+  getProjectStatusForMode,
+  getTeamDepartmentId,
+  round1
+} from './capacityEngine';
+import { triggerTextDownload } from './csvExporter';
+import { diffDaysInclusive } from './dateUtils';
+
+export interface AnonymizedExportOptions {
+  mode: ScenarioView;
+  omitProjectTitles: boolean;
+}
+
+export type AnonymizedProjectStatus =
+  | 'active'
+  | 'paused'
+  | 'stopped'
+  | 'completed'
+  | 'unscheduled';
+
+export interface AnonymizedHeadcount {
+  total: number;
+  internal: number;
+  external: number;
+}
+
+export interface AnonymizedResourceSplitPt {
+  internal: number;
+  external: number;
+}
+
+export interface AnonymizedSkillPool {
+  skill: string;
+  headcount: number;
+  internal: number;
+  external: number;
+  netProjectPtPerMonth: number;
+}
+
+export interface AnonymizedMonthUtilization {
+  monthKey: string;
+  label: string;
+  plannedPT: number;
+  netCapacityPT: number;
+  utilizationPct: number;
+  isOverloaded: boolean;
+}
+
+export interface AnonymizedTeamCapacity {
+  team: string;
+  department: string | null;
+  headcount: AnonymizedHeadcount;
+  grossPtPerMonth: number;
+  runPct: number;
+  projectPct: number;
+  netProjectPtPerMonth: number;
+  netCapacityByResourceType: AnonymizedResourceSplitPt;
+  skillPools: AnonymizedSkillPool[];
+  monthlyUtilization: AnonymizedMonthUtilization[];
+}
+
+export interface AnonymizedDepartmentCapacity {
+  department: string;
+  teams: string[];
+  headcount: AnonymizedHeadcount;
+  grossPtPerMonth: number;
+  runPct: number;
+  projectPct: number;
+  netProjectPtPerMonth: number;
+  netCapacityByResourceType: AnonymizedResourceSplitPt;
+  skillPools: AnonymizedSkillPool[];
+  monthlyUtilization: AnonymizedMonthUtilization[];
+}
+
+export interface AnonymizedProjectTeamEffort {
+  team: string;
+  department: string | null;
+  effortPT: number;
+  monthlyPT: Record<string, number>;
+}
+
+export interface AnonymizedProjectDepartmentEffort {
+  department: string;
+  effortPT: number;
+  monthlyPT: Record<string, number>;
+}
+
+export interface AnonymizedProjectEntry {
+  key: string;
+  title?: string;
+  layer: string;
+  teams: string[];
+  departments: string[];
+  status: AnonymizedProjectStatus;
+  startDate: string | null;
+  endDate: string | null;
+  effortPT: number;
+  effortByResourceType: AnonymizedResourceSplitPt;
+  score: number | null;
+  dependencies: string[];
+  hasDependencyConflict: boolean;
+  effortByTeam: AnonymizedProjectTeamEffort[];
+  effortByDepartment: AnonymizedProjectDepartmentEffort[];
+}
+
+export interface AnonymizedPortfolioExport {
+  meta: {
+    exportType: 'anonymized_portfolio_plan';
+    schemaVersion: 1;
+    exportedAt: string;
+    horizonMonths: 12 | 15 | 18;
+    scenarioView: ScenarioView;
+    omitProjectTitles: boolean;
+    piiStripped: true;
+  };
+  capacities: {
+    overallMonthlyUtilization: AnonymizedMonthUtilization[];
+    departments: AnonymizedDepartmentCapacity[];
+    teams: AnonymizedTeamCapacity[];
+  };
+  projects: AnonymizedProjectEntry[];
+}
+
+export interface BuildAnonymizedPlanExportParams {
+  projects: Project[];
+  departments: Department[];
+  teamCapacities: TeamCapacity[];
+  people: PersonCapacity[];
+  layers?: LayerConfig[];
+  months: MonthBucket[];
+  horizonMonths: 12 | 15 | 18;
+  options: AnonymizedExportOptions;
+  conflictsMap?: Map<string, DependencyConflict[]>;
+}
+
+function mapMonthlyPoints(
+  points: MonthlyCapacityPoint[]
+): AnonymizedMonthUtilization[] {
+  return points.map((p) => ({
+    monthKey: p.monthKey,
+    label: p.label,
+    plannedPT: round1(p.totalDemand),
+    netCapacityPT: round1(p.netCapacity),
+    utilizationPct: p.utilizationPct,
+    isOverloaded: p.isOverloaded
+  }));
+}
+
+function buildHeadcount(members: PersonCapacity[]): AnonymizedHeadcount {
+  let internal = 0;
+  let external = 0;
+  for (const member of members) {
+    if (getPersonResourceType(member) === 'external') {
+      external += 1;
+    } else {
+      internal += 1;
+    }
+  }
+  return {
+    total: internal + external,
+    internal,
+    external
+  };
+}
+
+function aggregateSkillPools(members: PersonCapacity[]): AnonymizedSkillPool[] {
+  const poolMap = new Map<string, AnonymizedSkillPool>();
+
+  for (const member of members) {
+    const resourceType = getPersonResourceType(member);
+    const personNet = getPersonNetCapacity(member);
+    const seenForPerson = new Set<string>();
+
+    const skills = Array.isArray(member.skills) ? member.skills : [];
+    for (const rawSkill of skills) {
+      const cleaned = (rawSkill || '').trim();
+      if (!cleaned) continue;
+      const key = cleaned.toLowerCase();
+      if (seenForPerson.has(key)) continue;
+      seenForPerson.add(key);
+
+      const existing = poolMap.get(key);
+      if (existing) {
+        existing.headcount += 1;
+        if (resourceType === 'external') {
+          existing.external += 1;
+        } else {
+          existing.internal += 1;
+        }
+        existing.netProjectPtPerMonth = round1(
+          existing.netProjectPtPerMonth + personNet
+        );
+      } else {
+        poolMap.set(key, {
+          skill: cleaned,
+          headcount: 1,
+          internal: resourceType === 'internal' ? 1 : 0,
+          external: resourceType === 'external' ? 1 : 0,
+          netProjectPtPerMonth: round1(personNet)
+        });
+      }
+    }
+  }
+
+  return Array.from(poolMap.values()).sort((a, b) => {
+    if (b.headcount !== a.headcount) return b.headcount - a.headcount;
+    return a.skill.localeCompare(b.skill, 'de');
+  });
+}
+
+function getEffectiveTeamsForMode(
+  project: Project,
+  mode: ScenarioView
+): string[] {
+  if (mode === 'original') {
+    if (project.originalTeams && project.originalTeams.length > 0) {
+      return project.originalTeams;
+    }
+    return project.teams.length > 0 ? project.teams : ['Allgemein'];
+  }
+  return getEffectiveTeams(project);
+}
+
+function distributeEffortByMonth(
+  effort: number,
+  startDate: string | null,
+  endDate: string | null,
+  isActive: boolean,
+  months: MonthBucket[]
+): Record<string, number> {
+  const result: Record<string, number> = {};
+  if (!isActive || !startDate || !endDate || effort <= 0) {
+    return result;
+  }
+
+  const totalDays = diffDaysInclusive(startDate, endDate);
+  if (totalDays <= 0) {
+    return result;
+  }
+
+  for (const m of months) {
+    const overlapStart = startDate > m.startIso ? startDate : m.startIso;
+    const overlapEnd = endDate < m.endIso ? endDate : m.endIso;
+    if (overlapEnd < overlapStart) continue;
+
+    const overlapDays = diffDaysInclusive(overlapStart, overlapEnd);
+    if (overlapDays <= 0) continue;
+
+    const monthlyShare = round1(effort * (overlapDays / totalDays));
+    if (monthlyShare > 0) {
+      result[m.key] = monthlyShare;
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Builds an anonymized, PII-free portfolio & capacity plan suitable for AI-assisted planning.
+ * Strictly omits person names, person IDs, project leads, external vendor names, contract end dates,
+ * free-text governance notes, Jira URLs, dataset/scenario names, and internal record IDs.
+ */
+export function buildAnonymizedPlanExport(
+  params: BuildAnonymizedPlanExportParams
+): AnonymizedPortfolioExport {
+  const {
+    projects,
+    departments,
+    teamCapacities,
+    people,
+    layers = DEFAULT_LAYERS,
+    months,
+    horizonMonths,
+    options
+  } = params;
+
+  const mode = options.mode;
+  const conflictsMap =
+    params.conflictsMap ?? detectDependencyConflicts(projects, mode);
+
+  const deptNameById = new Map<string, string>();
+  departments.forEach((d) => {
+    deptNameById.set(d.id, d.name);
+  });
+
+  const personById = new Map<string, PersonCapacity>();
+  people.forEach((p) => {
+    personById.set(p.id, p);
+  });
+
+  const teamConfigByName = new Map<string, TeamCapacity>();
+  teamCapacities.forEach((t) => {
+    teamConfigByName.set(t.teamName, t);
+  });
+
+  const resolveDeptName = (deptId: string | null | undefined): string | null => {
+    if (!deptId) return null;
+    return deptNameById.get(deptId) ?? null;
+  };
+
+  // Overall monthly utilization across the entire portfolio
+  const overallMonthlyUtilization = mapMonthlyPoints(
+    calculateMonthlySeries(
+      projects,
+      teamCapacities,
+      months,
+      'ALL',
+      'ALL',
+      mode,
+      people,
+      'ALL',
+      'ALL',
+      'ALL',
+      layers
+    )
+  );
+
+  // Collect all unique team names (teamCapacities order first, then alphabetical extras)
+  const orderedTeams: string[] = [];
+  const seenTeams = new Set<string>();
+  const addTeamName = (name: string) => {
+    const trimmed = (name || '').trim();
+    if (!trimmed || seenTeams.has(trimmed)) return;
+    seenTeams.add(trimmed);
+    orderedTeams.push(trimmed);
+  };
+
+  teamCapacities.forEach((t) => addTeamName(t.teamName));
+
+  const extraTeamNames = new Set<string>();
+  people.forEach((p) => {
+    const trimmed = (p.teamName || '').trim();
+    if (trimmed && !seenTeams.has(trimmed)) extraTeamNames.add(trimmed);
+  });
+  projects.forEach((proj) => {
+    getEffectiveTeamsForMode(proj, mode).forEach((t) => {
+      const trimmed = (t || '').trim();
+      if (trimmed && !seenTeams.has(trimmed)) extraTeamNames.add(trimmed);
+    });
+  });
+  Array.from(extraTeamNames)
+    .sort((a, b) => a.localeCompare(b, 'de'))
+    .forEach(addTeamName);
+
+  // Aggregated per-team capacities
+  const teams: AnonymizedTeamCapacity[] = orderedTeams.map((teamName) => {
+    const teamCfg = teamConfigByName.get(teamName);
+    const members = people.filter((p) => p.teamName === teamName);
+    const headcount = buildHeadcount(members);
+
+    let grossPtPerMonth = 0;
+    let internalNet = 0;
+    let externalNet = 0;
+    let netProjectPtPerMonth = 0;
+    let runPct = 0;
+
+    if (members.length > 0) {
+      grossPtPerMonth = round1(
+        members.reduce((sum, p) => sum + (p.grossCapacityPerMonth || 0), 0)
+      );
+      internalNet = round1(
+        members
+          .filter((p) => getPersonResourceType(p) === 'internal')
+          .reduce((sum, p) => sum + getPersonNetCapacity(p), 0)
+      );
+      externalNet = round1(
+        members
+          .filter((p) => getPersonResourceType(p) === 'external')
+          .reduce((sum, p) => sum + getPersonNetCapacity(p), 0)
+      );
+      netProjectPtPerMonth = round1(internalNet + externalNet);
+      runPct =
+        grossPtPerMonth > 0
+          ? round1(
+              Math.min(
+                100,
+                Math.max(
+                  0,
+                  ((grossPtPerMonth - netProjectPtPerMonth) / grossPtPerMonth) *
+                    100
+                )
+              )
+            )
+          : round1(Math.min(100, Math.max(0, teamCfg?.runPct ?? 0)));
+    } else if (teamCfg) {
+      grossPtPerMonth = round1(teamCfg.grossCapacityPerMonth || 0);
+      runPct = round1(Math.min(100, Math.max(0, teamCfg.runPct || 0)));
+      netProjectPtPerMonth = getNetCapacity(teamCfg);
+      internalNet = netProjectPtPerMonth;
+      externalNet = 0;
+    }
+
+    const projectPct = round1(Math.max(0, 100 - runPct));
+
+    return {
+      team: teamName,
+      department: resolveDeptName(teamCfg?.departmentId),
+      headcount,
+      grossPtPerMonth,
+      runPct,
+      projectPct,
+      netProjectPtPerMonth,
+      netCapacityByResourceType: {
+        internal: internalNet,
+        external: externalNet
+      },
+      skillPools: aggregateSkillPools(members),
+      monthlyUtilization: mapMonthlyPoints(
+        calculateMonthlySeries(
+          projects,
+          teamCapacities,
+          months,
+          teamName,
+          'ALL',
+          mode,
+          people,
+          'ALL',
+          'ALL',
+          'ALL',
+          layers
+        )
+      )
+    };
+  });
+
+  // Aggregated per-department capacities
+  const departmentsSummary: AnonymizedDepartmentCapacity[] = departments.map(
+    (dept) => {
+      const deptTeams = teamCapacities.filter(
+        (t) => t.departmentId === dept.id
+      );
+      const deptMembers = people.filter(
+        (p) => getEffectivePersonDepartmentId(p, teamCapacities) === dept.id
+      );
+      const emptyDeptTeams = deptTeams.filter(
+        (t) => !people.some((p) => p.teamName === t.teamName)
+      );
+
+      const headcount = buildHeadcount(deptMembers);
+      const membersGross = deptMembers.reduce(
+        (sum, p) => sum + (p.grossCapacityPerMonth || 0),
+        0
+      );
+      const emptyTeamsGross = emptyDeptTeams.reduce(
+        (sum, t) => sum + (t.grossCapacityPerMonth || 0),
+        0
+      );
+      const grossPtPerMonth = round1(membersGross + emptyTeamsGross);
+
+      const internalNetFromPeople = deptMembers
+        .filter((p) => getPersonResourceType(p) === 'internal')
+        .reduce((sum, p) => sum + getPersonNetCapacity(p), 0);
+      const internalNetFromEmptyTeams = emptyDeptTeams.reduce(
+        (sum, t) => sum + getNetCapacity(t),
+        0
+      );
+      const internalNet = round1(
+        internalNetFromPeople + internalNetFromEmptyTeams
+      );
+      const externalNet = round1(
+        deptMembers
+          .filter((p) => getPersonResourceType(p) === 'external')
+          .reduce((sum, p) => sum + getPersonNetCapacity(p), 0)
+      );
+      const netProjectPtPerMonth = round1(internalNet + externalNet);
+
+      const runPct =
+        grossPtPerMonth > 0
+          ? round1(
+              Math.min(
+                100,
+                Math.max(
+                  0,
+                  ((grossPtPerMonth - netProjectPtPerMonth) / grossPtPerMonth) *
+                    100
+                )
+              )
+            )
+          : 0;
+      const projectPct = round1(Math.max(0, 100 - runPct));
+
+      return {
+        department: dept.name,
+        teams: deptTeams.map((t) => t.teamName),
+        headcount,
+        grossPtPerMonth,
+        runPct,
+        projectPct,
+        netProjectPtPerMonth,
+        netCapacityByResourceType: {
+          internal: internalNet,
+          external: externalNet
+        },
+        skillPools: aggregateSkillPools(deptMembers),
+        monthlyUtilization: mapMonthlyPoints(
+          calculateMonthlySeries(
+            projects,
+            teamCapacities,
+            months,
+            'ALL',
+            'ALL',
+            mode,
+            people,
+            'ALL',
+            'ALL',
+            dept.id,
+            layers
+          )
+        )
+      };
+    }
+  );
+
+  // Reduced project planning entries (strictly without person names/IDs or PL)
+  const exportedProjects: AnonymizedProjectEntry[] = projects.map((project) => {
+    const dates = getProjectDatesForMode(project, mode);
+    const rawStatus = getProjectStatusForMode(project, mode);
+    const status: AnonymizedProjectStatus =
+      rawStatus === 'active' && (!dates.startDate || !dates.endDate)
+        ? 'unscheduled'
+        : rawStatus;
+    const isActiveScheduled =
+      status === 'active' && Boolean(dates.startDate) && Boolean(dates.endDate);
+
+    const baseEffort = round1(
+      mode === 'original'
+        ? project.originalEffortDays ?? project.effortDays
+        : project.effortDays
+    );
+    const effTeams = getEffectiveTeamsForMode(project, mode);
+    const assignments = getProjectAssignmentsForMode(project, mode);
+    const assignedSum = getAssignedEffortSum(assignments);
+
+    const teamEffortMap = new Map<
+      string,
+      { team: string; department: string | null; effortPT: number }
+    >();
+    const deptEffortMap = new Map<string, number>();
+    let internalEffortPT = 0;
+    let externalEffortPT = 0;
+
+    const addTeamEffort = (
+      teamName: string,
+      deptName: string | null,
+      amount: number
+    ) => {
+      if (amount <= 0) return;
+      const existing = teamEffortMap.get(teamName);
+      if (existing) {
+        existing.effortPT += amount;
+        if (!existing.department && deptName) {
+          existing.department = deptName;
+        }
+      } else {
+        teamEffortMap.set(teamName, {
+          team: teamName,
+          department: deptName,
+          effortPT: amount
+        });
+      }
+    };
+
+    const addDeptEffort = (deptName: string | null, amount: number) => {
+      if (!deptName || amount <= 0) return;
+      deptEffortMap.set(deptName, (deptEffortMap.get(deptName) ?? 0) + amount);
+    };
+
+    for (const assignment of assignments) {
+      const val = assignment.effortDays || 0;
+      if (val <= 0) continue;
+      const person = personById.get(assignment.personId);
+      if (person) {
+        const resType = getPersonResourceType(person);
+        if (resType === 'external') {
+          externalEffortPT += val;
+        } else {
+          internalEffortPT += val;
+        }
+        const deptName = resolveDeptName(
+          getEffectivePersonDepartmentId(person, teamCapacities)
+        );
+        addTeamEffort(person.teamName, deptName, val);
+        addDeptEffort(deptName, val);
+      } else {
+        // Fallback if a referenced person no longer exists: split across project teams without IDs
+        internalEffortPT += val;
+        const share = val / effTeams.length;
+        for (const teamName of effTeams) {
+          const deptName = resolveDeptName(
+            getTeamDepartmentId(teamName, teamCapacities)
+          );
+          addTeamEffort(teamName, deptName, share);
+          addDeptEffort(deptName, share);
+        }
+      }
+    }
+
+    const unassigned = Math.max(0, round1(baseEffort - assignedSum));
+    if (unassigned > 0) {
+      internalEffortPT += unassigned;
+      const share = unassigned / effTeams.length;
+      for (const teamName of effTeams) {
+        const deptName = resolveDeptName(
+          getTeamDepartmentId(teamName, teamCapacities)
+        );
+        addTeamEffort(teamName, deptName, share);
+        addDeptEffort(deptName, share);
+      }
+    }
+
+    const effortPT = round1(Math.max(baseEffort, assignedSum));
+
+    const effortByTeam: AnonymizedProjectTeamEffort[] = Array.from(
+      teamEffortMap.values()
+    )
+      .map((entry) => {
+        const rounded = round1(entry.effortPT);
+        return {
+          team: entry.team,
+          department: entry.department,
+          effortPT: rounded,
+          monthlyPT: distributeEffortByMonth(
+            rounded,
+            dates.startDate,
+            dates.endDate,
+            isActiveScheduled,
+            months
+          )
+        };
+      })
+      .sort((a, b) => {
+        if (b.effortPT !== a.effortPT) return b.effortPT - a.effortPT;
+        return a.team.localeCompare(b.team, 'de');
+      });
+
+    const effortByDepartment: AnonymizedProjectDepartmentEffort[] = Array.from(
+      deptEffortMap.entries()
+    )
+      .map(([department, total]) => {
+        const rounded = round1(total);
+        return {
+          department,
+          effortPT: rounded,
+          monthlyPT: distributeEffortByMonth(
+            rounded,
+            dates.startDate,
+            dates.endDate,
+            isActiveScheduled,
+            months
+          )
+        };
+      })
+      .sort((a, b) => {
+        if (b.effortPT !== a.effortPT) return b.effortPT - a.effortPT;
+        return a.department.localeCompare(b.department, 'de');
+      });
+
+    const projectTeams =
+      effortByTeam.length > 0
+        ? effortByTeam.map((item) => item.team)
+        : effTeams.slice();
+
+    const projectDepartments = effortByDepartment.map((item) => item.department);
+    const layerLabel = resolveLayerConfig(
+      getProjectLayerForMode(project, mode),
+      layers
+    ).label;
+    const hasDependencyConflict = (conflictsMap.get(project.id)?.length ?? 0) > 0;
+
+    return {
+      key: project.key,
+      ...(options.omitProjectTitles ? {} : { title: project.title }),
+      layer: layerLabel,
+      teams: projectTeams,
+      departments: projectDepartments,
+      status,
+      startDate: dates.startDate,
+      endDate: dates.endDate,
+      effortPT,
+      effortByResourceType: {
+        internal: round1(internalEffortPT),
+        external: round1(externalEffortPT)
+      },
+      score: project.score,
+      dependencies: Array.isArray(project.dependencies)
+        ? project.dependencies.slice()
+        : [],
+      hasDependencyConflict,
+      effortByTeam,
+      effortByDepartment
+    };
+  });
+
+  return {
+    meta: {
+      exportType: 'anonymized_portfolio_plan',
+      schemaVersion: 1,
+      exportedAt: new Date().toISOString(),
+      horizonMonths,
+      scenarioView: mode,
+      omitProjectTitles: options.omitProjectTitles,
+      piiStripped: true
+    },
+    capacities: {
+      overallMonthlyUtilization,
+      departments: departmentsSummary,
+      teams
+    },
+    projects: exportedProjects
+  };
+}
+
+function escapeCsvCell(value: string | number): string {
+  const str = String(value ?? '');
+  if (str.includes(';') || str.includes('"') || str.includes('\n')) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function formatNumberDe(value: number): string {
+  return String(round1(value)).replace('.', ',');
+}
+
+function formatStatusLabelDe(status: AnonymizedProjectStatus): string {
+  if (status === 'completed') return 'Abgeschlossen';
+  if (status === 'stopped') return 'Gestoppt';
+  if (status === 'paused') return 'Pausiert';
+  if (status === 'unscheduled') return 'Ungeplant';
+  return 'Aktiv';
+}
+
+export function generateAnonymizedPlanCsv(
+  exported: AnonymizedPortfolioExport
+): string {
+  const includeTitle = !exported.meta.omitProjectTitles;
+
+  const headers: string[] = ['Key'];
+  if (includeTitle) headers.push('Titel');
+  headers.push(
+    'Layer',
+    'Teams',
+    'Abteilungen',
+    'Status',
+    'Start',
+    'Ende',
+    'Aufwand (PT)',
+    'Score',
+    'Abhängigkeiten',
+    'Abhängigkeitskonflikt',
+    'Team-Aufwände (PT)'
+  );
+
+  const rows = exported.projects.map((p) => {
+    const teamEffortsText = p.effortByTeam
+      .map((t) => `${t.team} (${formatNumberDe(t.effortPT)} PT)`)
+      .join(', ');
+
+    const cells: Array<string | number> = [p.key];
+    if (includeTitle) cells.push(p.title ?? '');
+    cells.push(
+      p.layer,
+      p.teams.join(', '),
+      p.departments.join(', '),
+      formatStatusLabelDe(p.status),
+      p.startDate ?? '',
+      p.endDate ?? '',
+      formatNumberDe(p.effortPT),
+      p.score ?? '',
+      p.dependencies.join(', '),
+      p.hasDependencyConflict ? 'Ja' : 'Nein',
+      teamEffortsText
+    );
+    return cells.map(escapeCsvCell).join(';');
+  });
+
+  return '\uFEFF' + [headers.map(escapeCsvCell).join(';'), ...rows].join('\r\n');
+}
+
+export function exportAnonymizedPlanJson(
+  exported: AnonymizedPortfolioExport
+): string {
+  const today = new Date().toISOString().slice(0, 10);
+  const filename = `portfolio-plan-anonymized-${today}.json`;
+  const json = JSON.stringify(exported, null, 2);
+  triggerTextDownload(json, filename, 'application/json;charset=utf-8;');
+  return filename;
+}
+
+export function exportAnonymizedPlanCsv(
+  exported: AnonymizedPortfolioExport
+): string {
+  const today = new Date().toISOString().slice(0, 10);
+  const filename = `portfolio-plan-anonymized-${today}.csv`;
+  const csv = generateAnonymizedPlanCsv(exported);
+  triggerTextDownload(csv, filename, 'text/csv;charset=utf-8;');
+  return filename;
+}

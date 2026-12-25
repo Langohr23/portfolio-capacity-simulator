@@ -18,6 +18,7 @@
 
 ## Erledigt
 
+- [x] **KI-Export (ohne Personenbezug):** Aggregierter Export (`src/utils/anonymizedExporter.ts`) ohne Personennamen, Personen-IDs, Projektleiter, Dienstleister, Notizen oder Jira-URLs — mit Team-/Abteilungs-/Skill-Pools, Intern/Extern-Aufteilung, JSON-Download, Zwischenablage-Kopie, reduzierter CSV-Projektliste, Option „Projekttitel auslassen“ und Vorschau in *Import / Export & Datenverwaltung*
 - [x] `README.md` um 6 aktuelle Screenshots der Anwendung (mit Beispiel-Portfolio unter `docs/screenshots/`) erweitert
 - [x] **UI-Übersichtlichkeit – Schritt 3 (Projekttabelle, Chart & Header entschlacken):** Kompakt-/Details-Toggle in der Projekttabelle, ruhigere Badges & vollständige Personen-Namen, `⋯`-Kontextmenü pro Zeile, integrierte Layer-Mix-Legende mit schlankem 6px-Balken, einzeiliges Überlastungs-Banner sowie `?`-Tooltips statt langer Untertitel
 - [x] **UI-Übersichtlichkeit – Schritt 2 (Einheitlicher Projekt-Detail-Drawer):** `ProjectAssignmentModal`, `ProjectDetailsModal` und Notiz-Edit in einem rechten Slide-Over-Panel (`ProjectDetailDrawer`, 3 Tabs: *Ressourcen · Governance & CAB · Termine & Status*) zusammengeführt; `CabDecisionModal` bleibt als reiner Pflicht-Schutz-Guard

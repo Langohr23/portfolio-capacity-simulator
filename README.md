@@ -51,6 +51,7 @@ Reine Frontend-Web-Applikation für die lokale IT-Portfolio-Kapazitätsplanung a
   - **CSV-Export der Entscheidungsliste** zur Ablage oder Weiterbearbeitung in Excel.
   - **Kapazitäten-Vorlage (JSON):** Exportiert/importiert ausschließlich Teams, Personen, Skills und die Run/Project-Aufteilung – unabhängig von Projekten. Beim Import lassen sich bestehende Einträge *zusammenführen & aktualisieren* (inkl. Erhalt bestehender Projekt-Zuweisungen per Namens-Abgleich) oder *ungenutzte ersetzen*; auch komplette Szenario-JSON-Dateien werden als Quelle akzeptiert.
   - Vollständiger **Szenario-Export und -Import als JSON-Datei** (inkl. aller Simulationseinstellungen, Personen-/Team-Kapazitäten, Jira-Basis-URL und Abhak-Status) zum dauerhaften Archivieren oder Teilen verschiedener Planungsstände.
+  - **KI-Export (ohne Personenbezug):** Erzeugt unter *Import / Export & Datenverwaltung* ein kompaktes, aggregiertes JSON (`portfolio-plan-anonymized-YYYY-MM-DD.json`) sowie optional eine reduzierte Projektliste (`.csv`) ohne Personennamen, Personen-IDs, Projektleiter, Dienstleisternamen, Notizen oder Jira-URLs — inkl. *In die Zwischenablage kopieren*, JSON-Vorschau, Umschalter (*Simuliert* / *Original*) und Option *Projekttitel auslassen (nur Ticket-Key verwenden)*.
 
 ## Tech-Stack
 

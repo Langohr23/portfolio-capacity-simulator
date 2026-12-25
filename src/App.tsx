@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   Building2,
@@ -71,6 +71,10 @@ import {
   isProjectMandatory,
   isProjectModified
 } from './utils/capacityEngine';
+import {
+  AnonymizedExportOptions,
+  buildAnonymizedPlanExport
+} from './utils/anonymizedExporter';
 import { exportDecisionListCsv } from './utils/csvExporter';
 import {
   CapacityImportMode,
@@ -1645,6 +1649,34 @@ export function App() {
     [projects]
   );
 
+  const handleBuildAnonymizedExport = useCallback(
+    (options: AnonymizedExportOptions) =>
+      buildAnonymizedPlanExport({
+        projects,
+        departments,
+        teamCapacities,
+        people,
+        layers,
+        months,
+        horizonMonths,
+        options,
+        conflictsMap:
+          options.mode === 'simulated'
+            ? simulatedConflictsMap
+            : detectDependencyConflicts(projects, 'original')
+      }),
+    [
+      projects,
+      departments,
+      teamCapacities,
+      people,
+      layers,
+      months,
+      horizonMonths,
+      simulatedConflictsMap
+    ]
+  );
+
   const governanceWarningsMap = useMemo(
     () => detectGovernanceWarnings(projects, scenarioView),
     [projects, scenarioView]
@@ -2374,6 +2406,9 @@ export function App() {
                     activeScenario?.name
                   )
                 }
+                scenarioView={scenarioView}
+                horizonMonths={horizonMonths}
+                onBuildAnonymizedExport={handleBuildAnonymizedExport}
                 onResetSimulation={handleResetSimulation}
                 onClearLocalData={handleClearLocalData}
                 onBackToProjects={() => setActiveView('projects')}
