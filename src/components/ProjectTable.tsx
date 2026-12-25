@@ -102,6 +102,7 @@ interface ProjectTableProps {
   onOpenCreateProject?: () => void;
   onDuplicateProject?: (project: Project) => void;
   onDeleteWhatIfProject?: (projectId: string) => void;
+  embedded?: boolean;
 }
 
 export const ProjectTable: React.FC<ProjectTableProps> = ({
@@ -129,7 +130,8 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
   onResolveDependencyConflicts,
   onOpenCreateProject,
   onDuplicateProject,
-  onDeleteWhatIfProject
+  onDeleteWhatIfProject,
+  embedded = false
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [quickFilter, setQuickFilter] = useState<TableQuickFilter>('all');
@@ -354,7 +356,13 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
   };
 
   return (
-    <section className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+    <section
+      className={
+        embedded
+          ? ''
+          : 'bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden'
+      }
+    >
       {/* Table Toolbar */}
       <div className="px-5 py-3.5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div className="flex items-center gap-2">

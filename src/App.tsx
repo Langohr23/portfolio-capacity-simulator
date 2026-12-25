@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   Building2,
+  CalendarRange,
   CheckCircle2,
   GitCompare,
   Inbox,
@@ -213,8 +214,11 @@ export function App() {
   const [csvModalOpen, setCsvModalOpen] = useState(false);
   const [pendingCsvFile, setPendingCsvFile] = useState<File | null>(null);
   const [activeView, setActiveView] = useState<AppView>('projects');
+  const [projectPanelTab, setProjectPanelTab] = useState<'scheduled' | 'backlog'>(
+    'scheduled'
+  );
   const [analysisTab, setAnalysisTab] = useState<
-    'departments' | 'teams' | 'people' | 'skills' | 'scenarios' | 'backlog'
+    'departments' | 'teams' | 'people' | 'skills' | 'scenarios'
   >('departments');
   const [isPresentationFocus, setIsPresentationFocus] = useState(false);
   const [capacityConfigTab, setCapacityConfigTab] =
@@ -2609,38 +2613,105 @@ export function App() {
                 {/* Zone 1: Compact KPIs */}
                 <KpiCards kpis={kpis} scenarioView={scenarioView} compact />
 
-                {/* Zone 2: Project Control Table */}
-                <ProjectTable
-                  projects={scheduledProjects}
-                  layers={layers}
-                  people={people}
-                  teamCapacities={teamCapacities}
-                  months={months}
-                  selectedDepartmentId={selectedDepartmentId}
-                  selectedTeam={selectedTeam}
-                  selectedPersonId={selectedPersonId}
-                  selectedResourceType={selectedResourceType}
-                  scenarioView={scenarioView}
-                  conflictsMap={conflictsMap}
-                  governanceWarningsMap={governanceWarningsMap}
-                  onChangeStatus={handleChangeStatus}
-                  onChangeLayer={handleChangeProjectLayer}
-                  onMoveToBacklog={handleMoveToBacklog}
-                  onShiftMonths={handleShiftMonths}
-                  onUpdateDates={handleUpdateProjectDates}
-                  onRevertProject={handleRevertProject}
-                  onSetMultiTeamPin={handleSetMultiTeamPin}
-                  onOpenProjectDrawer={handleOpenProjectDrawer}
-                  onPauseExclusivePeers={handlePauseExclusivePeers}
-                  onResolveDependencyConflicts={handleOpenResolveConflicts}
-                  onOpenCreateProject={() =>
-                    setCreateProjectModal({ open: true, duplicateFrom: null })
-                  }
-                  onDuplicateProject={(project) =>
-                    setCreateProjectModal({ open: true, duplicateFrom: project })
-                  }
-                  onDeleteWhatIfProject={handleDeleteWhatIfProject}
-                />
+                {/* Zone 2: Projects & Backlog */}
+                <section className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+                  <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setProjectPanelTab('scheduled')}
+                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                        projectPanelTab === 'scheduled'
+                          ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
+                      }`}
+                    >
+                      <CalendarRange className="w-3.5 h-3.5 text-blue-600" />
+                      Geplante Projekte
+                      <span className="px-1.5 py-0.5 rounded-full bg-slate-200/70 text-slate-600 text-[10px] font-semibold tabular-nums">
+                        {scheduledProjects.length}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setProjectPanelTab('backlog')}
+                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                        projectPanelTab === 'backlog'
+                          ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
+                      }`}
+                    >
+                      <Inbox className="w-3.5 h-3.5 text-amber-600" />
+                      Backlog
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold tabular-nums ${
+                          unscheduledProjects.length > 0
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-slate-200/70 text-slate-600'
+                        }`}
+                      >
+                        {unscheduledProjects.length}
+                      </span>
+                    </button>
+                  </div>
+
+                  {projectPanelTab === 'scheduled' ? (
+                    <ProjectTable
+                      projects={scheduledProjects}
+                      layers={layers}
+                      people={people}
+                      teamCapacities={teamCapacities}
+                      months={months}
+                      selectedDepartmentId={selectedDepartmentId}
+                      selectedTeam={selectedTeam}
+                      selectedPersonId={selectedPersonId}
+                      selectedResourceType={selectedResourceType}
+                      scenarioView={scenarioView}
+                      conflictsMap={conflictsMap}
+                      governanceWarningsMap={governanceWarningsMap}
+                      onChangeStatus={handleChangeStatus}
+                      onChangeLayer={handleChangeProjectLayer}
+                      onMoveToBacklog={handleMoveToBacklog}
+                      onShiftMonths={handleShiftMonths}
+                      onUpdateDates={handleUpdateProjectDates}
+                      onRevertProject={handleRevertProject}
+                      onSetMultiTeamPin={handleSetMultiTeamPin}
+                      onOpenProjectDrawer={handleOpenProjectDrawer}
+                      onPauseExclusivePeers={handlePauseExclusivePeers}
+                      onResolveDependencyConflicts={handleOpenResolveConflicts}
+                      onOpenCreateProject={() =>
+                        setCreateProjectModal({ open: true, duplicateFrom: null })
+                      }
+                      onDuplicateProject={(project) =>
+                        setCreateProjectModal({ open: true, duplicateFrom: project })
+                      }
+                      onDeleteWhatIfProject={handleDeleteWhatIfProject}
+                      embedded
+                    />
+                  ) : scenarioView === 'simulated' ? (
+                    <UnscheduledBacklog
+                      projects={unscheduledProjects}
+                      layers={layers}
+                      people={people}
+                      months={months}
+                      onScheduleProject={handleScheduleFromBacklog}
+                      onOpenProjectDrawer={handleOpenProjectDrawer}
+                      onChangeLayer={handleChangeProjectLayer}
+                      onOpenCreateProject={() =>
+                        setCreateProjectModal({
+                          open: true,
+                          duplicateFrom: null
+                        })
+                      }
+                      onDeleteWhatIfProject={handleDeleteWhatIfProject}
+                      embedded
+                    />
+                  ) : (
+                    <div className="px-5 py-10 text-center bg-slate-50/50 text-xs text-slate-500">
+                      Einplanen aus dem Backlog ist im Modus „Simuliertes Szenario“ verfügbar.
+                    </div>
+                  )}
+                </section>
 
                 {/* Zone 3: Capacity Chart */}
                 <CapacityChart
@@ -2791,26 +2862,6 @@ export function App() {
                         {scenarios.length === 1 ? 'Variante' : 'Varianten'}
                       </span>
                     </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setAnalysisTab('backlog')}
-                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${analysisTab === 'backlog'
-                        ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
-                        }`}
-                    >
-                      <Inbox className="w-3.5 h-3.5 text-amber-600" />
-                      Backlog
-                      <span
-                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold tabular-nums ${unscheduledProjects.length > 0
-                          ? 'bg-amber-100 text-amber-800'
-                          : 'bg-slate-200/70 text-slate-600'
-                          }`}
-                      >
-                        {unscheduledProjects.length}
-                      </span>
-                    </button>
                   </div>
 
                   {analysisTab === 'departments' ? (
@@ -2890,7 +2941,7 @@ export function App() {
                       months={months}
                       embedded
                     />
-                  ) : analysisTab === 'scenarios' ? (
+                  ) : (
                     <ScenarioComparisonPanel
                       rows={scenarioComparisonRows}
                       scenarios={scenarios}
@@ -2906,28 +2957,6 @@ export function App() {
                       onDeleteScenario={handleDeleteScenario}
                       embedded
                     />
-                  ) : scenarioView === 'simulated' ? (
-                    <UnscheduledBacklog
-                      projects={unscheduledProjects}
-                      layers={layers}
-                      people={people}
-                      months={months}
-                      onScheduleProject={handleScheduleFromBacklog}
-                      onOpenProjectDrawer={handleOpenProjectDrawer}
-                      onChangeLayer={handleChangeProjectLayer}
-                      onOpenCreateProject={() =>
-                        setCreateProjectModal({
-                          open: true,
-                          duplicateFrom: null
-                        })
-                      }
-                      onDeleteWhatIfProject={handleDeleteWhatIfProject}
-                      embedded
-                    />
-                  ) : (
-                    <div className="px-5 py-10 text-center bg-slate-50/50 text-xs text-slate-500">
-                      Einplanen aus dem Backlog ist im Modus „Simuliertes Szenario“ verfügbar.
-                    </div>
                   )}
                 </section>
               </>
