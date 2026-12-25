@@ -9,6 +9,8 @@ import {
   LayerMixItem,
   MonthBucket,
   MonthlyCapacityPoint,
+  MonthProjectBreakdown,
+  MonthProjectBreakdownItem,
   PersonCapacity,
   PersonLoadSummary,
   PersonMonthLoad,
@@ -20,6 +22,8 @@ import {
   ResourceTypeFilter,
   ScenarioView,
   TeamCapacity,
+  TeamLoadSummary,
+  TeamMonthLoad,
   UNASSIGNED_DEPARTMENT_ID,
   getPersonResourceType,
   isDefaultMandatoryLayerId,
@@ -739,6 +743,13 @@ export function getProjectDatesForMode(
   isActive: boolean;
 } {
   if (mode === 'original') {
+    if (project.isWhatIf) {
+      return {
+        startDate: null,
+        endDate: null,
+        isActive: false
+      };
+    }
     return {
       startDate: project.originalStartDate,
       endDate: project.originalEndDate,
@@ -1169,6 +1180,7 @@ export function isProjectModified(project: Project): boolean {
     project.originalTeams !== undefined &&
     !areTeamsEqual(project.teams, project.originalTeams);
   return (
+    Boolean(project.isWhatIf) ||
     project.status !== project.originalStatus ||
     project.shiftMonths !== 0 ||
     project.startDate !== project.originalStartDate ||
@@ -1479,6 +1491,366 @@ export function calculateDepartmentLoadSummaries(
       if (b.department.id === UNASSIGNED_DEPARTMENT_ID) return -1;
       return a.department.name.localeCompare(b.department.name, 'de');
     });
+}
+
+export function getTeamBaseNetCapacityForMonth(
+  teamCapacities: TeamCapacity[],
+  teamName: string,
+  monthBucket: MonthBucket,
+  people: PersonCapacity[] = [],
+  resourceTypeFilter: ResourceTypeFilter = 'ALL',
+  departmentFilter: string = 'ALL'
+): number {
+  const matchesResource = (p: PersonCapacity) =>
+    resourceTypeFilter === 'ALL' ||
+    getPersonResourceType(p) === resourceTypeFilter;
+
+  const teamMembers = people.filter((p) => {
+    if (p.teamName !== teamName) return false;
+    if (
+      departmentFilter !== 'ALL' &&
+      !matchesDepartment(
+        getEffectivePersonDepartmentId(p, teamCapacities),
+        departmentFilter
+      )
+    ) {
+      return false;
+    }
+    return true;
+  });
+
+  if (people.some((p) => p.teamName === teamName)) {
+    return round1(
+      teamMembers
+        .filter(matchesResource)
+        .reduce(
+          (sum, p) => sum + getPersonBaseNetCapacityForMonth(p, monthBucket),
+          0
+        )
+    );
+  }
+  if (resourceTypeFilter === 'external') return 0;
+  const found = teamCapacities.find((t) => t.teamName === teamName);
+  if (!found) return 0;
+  if (
+    departmentFilter !== 'ALL' &&
+    !matchesDepartment(found.departmentId ?? null, departmentFilter)
+  ) {
+    return 0;
+  }
+  return getNetCapacity(found);
+}
+
+export function calculateTeamLoadSummaries(
+  projects: Project[],
+  departments: Department[],
+  teamCapacities: TeamCapacity[],
+  people: PersonCapacity[],
+  months: MonthBucket[],
+  layerFilter: PortfolioLayer | 'ALL',
+  mode: ScenarioView,
+  resourceTypeFilter: ResourceTypeFilter = 'ALL',
+  departmentFilter: string = 'ALL'
+): TeamLoadSummary[] {
+  const deptById = new Map<string, Department>();
+  departments.forEach((d) => deptById.set(d.id, d));
+
+  const teamNames = new Set<string>();
+  teamCapacities.forEach((t) => teamNames.add(t.teamName));
+  people.forEach((p) => teamNames.add(p.teamName));
+
+  const summaries: TeamLoadSummary[] = [];
+
+  teamNames.forEach((teamName) => {
+    const teamCfg = teamCapacities.find((t) => t.teamName === teamName);
+    const deptId = teamCfg?.departmentId ?? null;
+    if (
+      departmentFilter !== 'ALL' &&
+      !matchesDepartment(deptId, departmentFilter) &&
+      !people.some(
+        (p) =>
+          p.teamName === teamName &&
+          matchesDepartment(
+            getEffectivePersonDepartmentId(p, teamCapacities),
+            departmentFilter
+          )
+      )
+    ) {
+      return;
+    }
+
+    const dept = deptId ? deptById.get(deptId) : undefined;
+    const series = calculateMonthlySeries(
+      projects,
+      teamCapacities,
+      months,
+      teamName,
+      layerFilter,
+      mode,
+      people,
+      'ALL',
+      resourceTypeFilter,
+      departmentFilter
+    );
+
+    const peopleCount = people.filter((p) => {
+      if (p.teamName !== teamName) return false;
+      if (
+        resourceTypeFilter !== 'ALL' &&
+        getPersonResourceType(p) !== resourceTypeFilter
+      ) {
+        return false;
+      }
+      if (
+        departmentFilter !== 'ALL' &&
+        !matchesDepartment(
+          getEffectivePersonDepartmentId(p, teamCapacities),
+          departmentFilter
+        )
+      ) {
+        return false;
+      }
+      return true;
+    }).length;
+
+    const activeProjectsCount = projects.filter((p) => {
+      if (
+        layerFilter !== 'ALL' &&
+        getProjectLayerForMode(p, mode) !== layerFilter
+      ) {
+        return false;
+      }
+      if (!getProjectDatesForMode(p, mode).isActive) return false;
+      return (
+        getProjectEffortForFilter(
+          p,
+          people,
+          teamName,
+          'ALL',
+          mode,
+          resourceTypeFilter,
+          departmentFilter,
+          teamCapacities
+        ) > 0
+      );
+    }).length;
+
+    let maxUtilizationPct = 0;
+    let peakMonthLabel: string | null = null;
+    let overloadedMonthsCount = 0;
+    let totalVacationPtInHorizon = 0;
+
+    const monthlyLoads: TeamMonthLoad[] = series.map((pt, idx) => {
+      const vacPt = round1(pt.vacationPt ?? 0);
+      const baseNetCap = getTeamBaseNetCapacityForMonth(
+        teamCapacities,
+        teamName,
+        months[idx],
+        people,
+        resourceTypeFilter,
+        departmentFilter
+      );
+      if (pt.isOverloaded) overloadedMonthsCount += 1;
+      totalVacationPtInHorizon += vacPt;
+      if (pt.utilizationPct > maxUtilizationPct) {
+        maxUtilizationPct = pt.utilizationPct;
+        peakMonthLabel = pt.label;
+      }
+      return {
+        monthKey: pt.monthKey,
+        shortLabel: pt.shortLabel,
+        label: pt.label,
+        demand: pt.totalDemand,
+        baseNetCapacity: baseNetCap,
+        vacationPt: vacPt,
+        netCapacity: pt.netCapacity,
+        utilizationPct: pt.utilizationPct,
+        isOverloaded: pt.isOverloaded,
+        overloadDelta: pt.overloadDelta
+      };
+    });
+
+    const netCapacity = getTeamNetCapacityForFilter(
+      teamCapacities,
+      teamName,
+      people,
+      'ALL',
+      resourceTypeFilter,
+      departmentFilter
+    );
+
+    summaries.push({
+      teamName,
+      departmentId: deptId,
+      departmentName: dept?.name ?? null,
+      departmentColor: dept?.color ?? '#64748b',
+      peopleCount,
+      netCapacity,
+      maxUtilizationPct,
+      peakMonthLabel,
+      overloadedMonthsCount,
+      totalVacationPtInHorizon: round1(totalVacationPtInHorizon),
+      activeProjectsCount,
+      monthlyLoads
+    });
+  });
+
+  return summaries.sort((a, b) => {
+    if (b.overloadedMonthsCount !== a.overloadedMonthsCount) {
+      return b.overloadedMonthsCount - a.overloadedMonthsCount;
+    }
+    if (b.maxUtilizationPct !== a.maxUtilizationPct) {
+      return b.maxUtilizationPct - a.maxUtilizationPct;
+    }
+    return a.teamName.localeCompare(b.teamName, 'de');
+  });
+}
+
+export interface MonthBreakdownScope {
+  kind: 'all' | 'department' | 'team' | 'person';
+  id?: string;
+  label: string;
+}
+
+export function calculateMonthProjectBreakdown(params: {
+  projects: Project[];
+  teamCapacities: TeamCapacity[];
+  people: PersonCapacity[];
+  monthBucket: MonthBucket;
+  scope: MonthBreakdownScope;
+  layerFilter: PortfolioLayer | 'ALL';
+  mode: ScenarioView;
+  resourceTypeFilter?: ResourceTypeFilter;
+}): MonthProjectBreakdown {
+  const {
+    projects,
+    teamCapacities,
+    people,
+    monthBucket,
+    scope,
+    layerFilter,
+    mode,
+    resourceTypeFilter = 'ALL'
+  } = params;
+
+  const departmentFilter =
+    scope.kind === 'department' && scope.id ? scope.id : 'ALL';
+  const teamFilter = scope.kind === 'team' && scope.id ? scope.id : 'ALL';
+  const personFilter = scope.kind === 'person' && scope.id ? scope.id : 'ALL';
+
+  const netCapacity = getTeamNetCapacityForMonth(
+    teamCapacities,
+    teamFilter,
+    monthBucket,
+    people,
+    personFilter,
+    resourceTypeFilter,
+    departmentFilter
+  );
+  const vacationPt = getTeamVacationPtForMonth(
+    teamCapacities,
+    teamFilter,
+    monthBucket,
+    people,
+    personFilter,
+    resourceTypeFilter,
+    departmentFilter
+  );
+  const baseNetCapacity = round1(netCapacity + vacationPt);
+
+  const rawItems: Array<{
+    project: Project;
+    monthEffortPt: number;
+    totalApplicableEffortPt: number;
+  }> = [];
+
+  for (const project of projects) {
+    if (
+      layerFilter !== 'ALL' &&
+      getProjectLayerForMode(project, mode) !== layerFilter
+    ) {
+      continue;
+    }
+    const { startDate, endDate, isActive } = getProjectDatesForMode(
+      project,
+      mode
+    );
+    if (!isActive || !startDate || !endDate) continue;
+
+    const totalDays = diffDaysInclusive(startDate, endDate);
+    if (totalDays <= 0) continue;
+
+    const overlapStart =
+      startDate > monthBucket.startIso ? startDate : monthBucket.startIso;
+    const overlapEnd =
+      endDate < monthBucket.endIso ? endDate : monthBucket.endIso;
+    if (overlapEnd < overlapStart) continue;
+
+    const overlapDays = diffDaysInclusive(overlapStart, overlapEnd);
+    if (overlapDays <= 0) continue;
+
+    const applicableEffort = getProjectEffortForFilter(
+      project,
+      people,
+      teamFilter,
+      personFilter,
+      mode,
+      resourceTypeFilter,
+      departmentFilter,
+      teamCapacities
+    );
+    if (applicableEffort <= 0) continue;
+
+    const monthEffortPt = round1(applicableEffort * (overlapDays / totalDays));
+    if (monthEffortPt <= 0) continue;
+
+    rawItems.push({
+      project,
+      monthEffortPt,
+      totalApplicableEffortPt: round1(applicableEffort)
+    });
+  }
+
+  rawItems.sort((a, b) => {
+    if (b.monthEffortPt !== a.monthEffortPt) {
+      return b.monthEffortPt - a.monthEffortPt;
+    }
+    return (b.project.score ?? 0) - (a.project.score ?? 0);
+  });
+
+  const totalDemand = round1(
+    rawItems.reduce((sum, item) => sum + item.monthEffortPt, 0)
+  );
+  const utilizationPct =
+    netCapacity > 0
+      ? Math.round((totalDemand / netCapacity) * 100)
+      : totalDemand > 0
+      ? 999
+      : 0;
+  const isOverloaded =
+    netCapacity > 0 ? totalDemand > netCapacity + 0.05 : totalDemand > 0;
+  const overloadDelta = isOverloaded ? round1(totalDemand - netCapacity) : 0;
+
+  const items: MonthProjectBreakdownItem[] = rawItems.map((item) => ({
+    ...item,
+    shareOfDemandPct:
+      totalDemand > 0 ? round1((item.monthEffortPt / totalDemand) * 100) : 0,
+    shareOfCapacityPct:
+      netCapacity > 0 ? round1((item.monthEffortPt / netCapacity) * 100) : 0
+  }));
+
+  return {
+    scopeLabel: scope.label,
+    monthBucket,
+    totalDemand,
+    baseNetCapacity,
+    vacationPt,
+    netCapacity,
+    utilizationPct,
+    isOverloaded,
+    overloadDelta,
+    items
+  };
 }
 
 export function computeKpis(

@@ -733,6 +733,11 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                             <span className="font-mono text-[10px] font-bold text-slate-700 bg-slate-100 px-1.5 py-0.2 rounded shrink-0">
                               {p.key}
                             </span>
+                            {p.isWhatIf && (
+                              <span className="px-1 py-0.2 rounded bg-fuchsia-100 text-fuchsia-800 border border-fuchsia-200 text-[9px] font-bold shrink-0">
+                                What-If
+                              </span>
+                            )}
                             <span
                               className={`text-xs font-semibold truncate ${
                                 !isActive

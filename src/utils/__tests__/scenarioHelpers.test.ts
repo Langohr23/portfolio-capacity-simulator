@@ -119,4 +119,44 @@ describe('scenarioHelpers', () => {
     expect(state.scenarios[0].description).toBe('Compliance priorisieren');
     expect(state.scenarios[1].description).toBeUndefined();
   });
+
+  it('materializes and remaps scenario-scoped What-If addedProjects', () => {
+    const base = makeBase();
+    const scenarios: ScenarioVariant[] = [
+      {
+        id: 'sc-wi',
+        name: 'Mit Pilot',
+        color: '#2563eb',
+        overrides: {},
+        addedProjects: [
+          {
+            ...makeBase(),
+            id: 'wi-1',
+            key: 'WHATIF-1',
+            teams: ['Team Old'],
+            originalTeams: ['Team Old'],
+            layer: 'OldLayer',
+            originalLayer: 'OldLayer',
+            isWhatIf: true
+          }
+        ],
+        appliedChangeIds: []
+      }
+    ];
+
+    const remapped = remapScenarioOverridesOnConfigSave(
+      scenarios,
+      { 'Team Old': 'Team New' },
+      new Set(['Grow', 'Run']),
+      'Grow'
+    );
+
+    const materialized = materializeProjectsForScenario([base], remapped[0]);
+    expect(materialized).toHaveLength(2);
+    const wi = materialized.find((p) => p.id === 'wi-1')!;
+    expect(wi.isWhatIf).toBe(true);
+    expect(wi.teams).toEqual(['Team New']);
+    expect(wi.layer).toBe('Grow');
+    expect(wi.originalLayer).toBe('Grow');
+  });
 });

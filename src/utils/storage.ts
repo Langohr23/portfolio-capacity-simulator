@@ -2,12 +2,62 @@ import {
   DEFAULT_LAYERS,
   LayerConfig,
   PersistedState,
+  Project,
   ScenarioVariant,
   isDefaultMandatoryLayerId
 } from '../types/portfolio';
 import { normalizeVacationsMap } from './capacityEngine';
 
 export const STORAGE_KEY = 'portfolio_capacity_simulator_v6';
+
+function normalizeProjectRecord(p: Project): Project {
+  const teams = Array.isArray(p.teams) ? p.teams : ['Allgemein'];
+  return {
+    ...p,
+    originalLayer:
+      typeof p.originalLayer === 'string' && p.originalLayer.trim()
+        ? p.originalLayer
+        : p.layer,
+    teams,
+    originalTeams: Array.isArray(p.originalTeams)
+      ? p.originalTeams
+      : [...teams],
+    originalEffortDays:
+      typeof p.originalEffortDays === 'number' && isFinite(p.originalEffortDays)
+        ? p.originalEffortDays
+        : p.effortDays,
+    originalAssignments: Array.isArray(p.originalAssignments)
+      ? p.originalAssignments
+      : [],
+    assignments: Array.isArray(p.assignments) ? p.assignments : [],
+    originalProjectLeadId:
+      typeof p.originalProjectLeadId === 'string'
+        ? p.originalProjectLeadId
+        : null,
+    projectLeadId:
+      typeof p.projectLeadId === 'string' ? p.projectLeadId : null,
+    isMandatoryOverride:
+      p.isMandatoryOverride === true
+        ? true
+        : p.isMandatoryOverride === false
+        ? false
+        : null,
+    hardDeadline:
+      typeof p.hardDeadline === 'string' && p.hardDeadline.trim()
+        ? p.hardDeadline.trim()
+        : null,
+    deadlineLabel:
+      typeof p.deadlineLabel === 'string' ? p.deadlineLabel.trim() : '',
+    exclusiveGroup:
+      typeof p.exclusiveGroup === 'string' && p.exclusiveGroup.trim()
+        ? p.exclusiveGroup.trim()
+        : null,
+    cabDecisionReason:
+      typeof p.cabDecisionReason === 'string' ? p.cabDecisionReason : '',
+    isOverrideDecision: Boolean(p.isOverrideDecision),
+    isWhatIf: Boolean(p.isWhatIf) || undefined
+  };
+}
 
 function normalizeRunPct(val: unknown): number {
   return typeof val === 'number' && isFinite(val)
@@ -124,9 +174,20 @@ export function loadPersistedState(): PersistedState | null {
                 typeof s.description === 'string' && s.description.trim()
                   ? s.description.trim()
                   : undefined;
+              const addedProjects = Array.isArray(s.addedProjects)
+                ? s.addedProjects
+                    .filter((p) => p && typeof p === 'object')
+                    .map((p) => ({
+                      ...normalizeProjectRecord(p),
+                      isWhatIf: true
+                    }))
+                : undefined;
               return {
                 ...s,
-                ...(description ? { description } : { description: undefined })
+                ...(description ? { description } : { description: undefined }),
+                ...(addedProjects && addedProjects.length > 0
+                  ? { addedProjects }
+                  : { addedProjects: undefined })
               };
             })
         : undefined,
@@ -140,56 +201,7 @@ export function loadPersistedState(): PersistedState | null {
         parsed.compareScenarioId.trim()
           ? parsed.compareScenarioId.trim()
           : null,
-      projects: parsed.projects.map((p) => {
-        const teams = Array.isArray(p.teams) ? p.teams : ['Allgemein'];
-        return {
-          ...p,
-          originalLayer:
-            typeof p.originalLayer === 'string' && p.originalLayer.trim()
-              ? p.originalLayer
-              : p.layer,
-          teams,
-          originalTeams: Array.isArray(p.originalTeams)
-            ? p.originalTeams
-            : [...teams],
-          originalEffortDays:
-            typeof p.originalEffortDays === 'number' &&
-            isFinite(p.originalEffortDays)
-              ? p.originalEffortDays
-              : p.effortDays,
-          originalAssignments: Array.isArray(p.originalAssignments)
-            ? p.originalAssignments
-            : [],
-          assignments: Array.isArray(p.assignments) ? p.assignments : [],
-          originalProjectLeadId:
-            typeof p.originalProjectLeadId === 'string'
-              ? p.originalProjectLeadId
-              : null,
-          projectLeadId:
-            typeof p.projectLeadId === 'string' ? p.projectLeadId : null,
-          isMandatoryOverride:
-            p.isMandatoryOverride === true
-              ? true
-              : p.isMandatoryOverride === false
-              ? false
-              : null,
-          hardDeadline:
-            typeof p.hardDeadline === 'string' && p.hardDeadline.trim()
-              ? p.hardDeadline.trim()
-              : null,
-          deadlineLabel:
-            typeof p.deadlineLabel === 'string' ? p.deadlineLabel.trim() : '',
-          exclusiveGroup:
-            typeof p.exclusiveGroup === 'string' && p.exclusiveGroup.trim()
-              ? p.exclusiveGroup.trim()
-              : null,
-          cabDecisionReason:
-            typeof p.cabDecisionReason === 'string'
-              ? p.cabDecisionReason
-              : '',
-          isOverrideDecision: Boolean(p.isOverrideDecision)
-        };
-      })
+      projects: parsed.projects.map(normalizeProjectRecord)
     };
   } catch {
     return null;

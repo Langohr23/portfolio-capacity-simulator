@@ -105,8 +105,13 @@ function buildJiraComment(
   layers: LayerConfig[]
 ): string {
   const lines: string[] = [
-    `Aktualisierung aus der Portfolio-Kapazitätsplanung (${project.key}):`
+    project.isWhatIf
+      ? `Neues What-If-Vorhaben aus der Portfolio-Kapazitätsplanung (${project.key}):`
+      : `Aktualisierung aus der Portfolio-Kapazitätsplanung (${project.key}):`
   ];
+  if (project.isWhatIf) {
+    lines.push('- Aktion: Neu in Jira anlegen (What-If-Simulation)');
+  }
 
   const datesChanged =
     project.startDate !== project.originalStartDate ||
@@ -662,6 +667,12 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
                           ) : (
                             <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-800">
                               {p.key}
+                            </span>
+                          )}
+
+                          {p.isWhatIf && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-fuchsia-100 text-fuchsia-800 border border-fuchsia-200">
+                              What-If · Neu anlegen
                             </span>
                           )}
 

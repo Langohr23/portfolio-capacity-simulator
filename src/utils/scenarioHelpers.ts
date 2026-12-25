@@ -175,9 +175,13 @@ export function materializeProjectsForScenario(
   scenario?: ScenarioVariant | null
 ): Project[] {
   if (!scenario) return baseProjects;
-  return baseProjects.map((base) =>
+  const mapped = baseProjects.map((base) =>
     applyScenarioPatch(base, scenario.overrides[base.id])
   );
+  const added = Array.isArray(scenario.addedProjects)
+    ? scenario.addedProjects.map((p) => ({ ...p, isWhatIf: true }))
+    : [];
+  return added.length > 0 ? [...mapped, ...added] : mapped;
 }
 
 export function computeOverridesFromProjects(
@@ -229,14 +233,23 @@ export function buildInitialScenarioState(
           typeof s.description === 'string' && s.description.trim()
             ? s.description.trim()
             : undefined;
+        const addedProjects = Array.isArray(s.addedProjects)
+          ? s.addedProjects
+              .filter((p) => p && typeof p === 'object' && !validProjectIds.has(p.id))
+              .map((p) => ({ ...p, isWhatIf: true }))
+          : [];
+        const addedIds = new Set(addedProjects.map((p) => p.id));
         return {
           id: s.id || `scenario-${idx + 1}`,
           name: s.name?.trim() || `Szenario ${idx + 1}`,
           ...(description ? { description } : {}),
           color: s.color || SCENARIO_COLORS[idx % SCENARIO_COLORS.length],
           overrides: cleanOverrides,
+          ...(addedProjects.length > 0 ? { addedProjects } : {}),
           appliedChangeIds: Array.isArray(s.appliedChangeIds)
-            ? s.appliedChangeIds.filter((id) => validProjectIds.has(id))
+            ? s.appliedChangeIds.filter(
+                (id) => validProjectIds.has(id) || addedIds.has(id)
+              )
             : []
         };
       });
@@ -305,9 +318,37 @@ export function remapScenarioOverridesOnConfigSave(
       }
       nextOverrides[pid] = nextPatch;
     });
+    const nextAdded = Array.isArray(scenario.addedProjects)
+      ? scenario.addedProjects.map((p) => {
+          const nextTeams = hasRenames
+            ? Array.from(new Set(p.teams.map((t) => teamRenames[t] ?? t)))
+            : p.teams;
+          const nextOrigTeams =
+            hasRenames && p.originalTeams
+              ? Array.from(new Set(p.originalTeams.map((t) => teamRenames[t] ?? t)))
+              : p.originalTeams;
+          const nextPinned =
+            hasRenames && p.pinnedTeam
+              ? teamRenames[p.pinnedTeam] ?? p.pinnedTeam
+              : p.pinnedTeam;
+          const nextLayer = validLayerIds.has(p.layer) ? p.layer : fallbackLayerId;
+          const nextOrigLayer = validLayerIds.has(p.originalLayer)
+            ? p.originalLayer
+            : fallbackLayerId;
+          return {
+            ...p,
+            teams: nextTeams,
+            originalTeams: nextOrigTeams,
+            pinnedTeam: nextPinned,
+            layer: nextLayer,
+            originalLayer: nextOrigLayer
+          };
+        })
+      : undefined;
     return {
       ...scenario,
-      overrides: nextOverrides
+      overrides: nextOverrides,
+      ...(nextAdded !== undefined ? { addedProjects: nextAdded } : {})
     };
   });
 }

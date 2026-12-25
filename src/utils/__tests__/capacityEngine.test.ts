@@ -9,11 +9,15 @@ import {
 } from '../../types/portfolio';
 import {
   calculateDepartmentLoadSummaries,
+  calculateMonthProjectBreakdown,
   calculateMonthlySeries,
+  calculateTeamLoadSummaries,
   computeKpis,
   detectDependencyConflicts,
   detectGovernanceWarnings,
+  getProjectDatesForMode,
   getPersonNetCapacityForMonth,
+  isProjectModified,
   normalizeVacationsMap
 } from '../capacityEngine';
 import { makeMonthBucket } from '../dateUtils';
@@ -310,5 +314,87 @@ describe('capacityEngine', () => {
     expect(kpis.pausedProjectsCount).toBe(1);
     expect(kpis.freedEffortPt).toBe(15);
     expect(kpis.modifiedProjectsCount).toBe(1);
+  });
+
+  it('computes team summaries with vacations and builds sorted month bottleneck breakdowns', () => {
+    const people: PersonCapacity[] = [
+      {
+        id: 'p-alice',
+        name: 'Alice',
+        teamName: 'Team A',
+        skills: ['Cloud'],
+        grossCapacityPerMonth: 20,
+        runPct: 50, // 10 PT base
+        vacations: { '2027-01': 2 }
+      }
+    ];
+    const projects = [
+      makeProject({
+        id: 'big',
+        key: 'BIG-1',
+        title: 'Großes Projekt',
+        startDate: '2027-01-01',
+        endDate: '2027-01-31',
+        effortDays: 10
+      }),
+      makeProject({
+        id: 'small',
+        key: 'SML-1',
+        title: 'Kleines Projekt',
+        startDate: '2027-01-01',
+        endDate: '2027-01-31',
+        effortDays: 4
+      })
+    ];
+
+    const teamSummaries = calculateTeamLoadSummaries(
+      projects,
+      departments,
+      teams,
+      people,
+      months,
+      'ALL',
+      'simulated'
+    );
+    expect(teamSummaries).toHaveLength(1);
+    expect(teamSummaries[0].netCapacity).toBe(10);
+    expect(teamSummaries[0].totalVacationPtInHorizon).toBe(2);
+    expect(teamSummaries[0].monthlyLoads[0].baseNetCapacity).toBe(10);
+    expect(teamSummaries[0].monthlyLoads[0].vacationPt).toBe(2);
+    expect(teamSummaries[0].monthlyLoads[0].netCapacity).toBe(8);
+    expect(teamSummaries[0].monthlyLoads[0].isOverloaded).toBe(true); // 14 > 8
+
+    const breakdown = calculateMonthProjectBreakdown({
+      projects,
+      teamCapacities: teams,
+      people,
+      monthBucket: jan,
+      scope: { kind: 'team', id: 'Team A', label: 'Team A' },
+      layerFilter: 'ALL',
+      mode: 'simulated'
+    });
+    expect(breakdown.totalDemand).toBe(14);
+    expect(breakdown.netCapacity).toBe(8);
+    expect(breakdown.vacationPt).toBe(2);
+    expect(breakdown.overloadDelta).toBe(6);
+    expect(breakdown.items.map((i) => i.project.key)).toEqual([
+      'BIG-1',
+      'SML-1'
+    ]);
+  });
+
+  it('treats What-If projects as modified and excludes them in original mode', () => {
+    const whatIf = makeProject({
+      id: 'wi-1',
+      key: 'WHATIF-1',
+      isWhatIf: true
+    });
+    expect(isProjectModified(whatIf)).toBe(true);
+    expect(getProjectDatesForMode(whatIf, 'original')).toEqual({
+      startDate: null,
+      endDate: null,
+      isActive: false
+    });
+    expect(getProjectDatesForMode(whatIf, 'simulated').isActive).toBe(true);
   });
 });

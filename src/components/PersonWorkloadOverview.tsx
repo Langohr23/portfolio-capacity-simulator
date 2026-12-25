@@ -28,6 +28,11 @@ interface PersonWorkloadOverviewProps {
   onOpenPeopleModal: () => void;
   onEditPersonVacations?: (personId: string) => void;
   onOpenVacationsTab?: () => void;
+  onClickMonthCell?: (
+    personId: string,
+    personName: string,
+    monthKey: string
+  ) => void;
   embedded?: boolean;
 }
 
@@ -41,6 +46,7 @@ export const PersonWorkloadOverview: React.FC<PersonWorkloadOverviewProps> = ({
   onOpenPeopleModal,
   onEditPersonVacations,
   onOpenVacationsTab,
+  onClickMonthCell,
   embedded = false
 }) => {
   const [expanded, setExpanded] = useState(true);
@@ -412,8 +418,17 @@ export const PersonWorkloadOverview: React.FC<PersonWorkloadOverviewProps> = ({
 
                         return (
                           <td key={ml.monthKey} className="py-2 px-0.5 text-center align-middle">
-                            <div
-                              className={`mx-auto rounded px-1 py-1 text-[10px] tabular-nums leading-none ${cellClass} ${ringClass}`}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onClickMonthCell?.(
+                                  person.id,
+                                  person.name,
+                                  ml.monthKey
+                                );
+                              }}
+                              className={`w-full mx-auto rounded px-1 py-1 text-[10px] tabular-nums leading-none transition-transform hover:scale-105 hover:ring-2 hover:ring-indigo-400 ${cellClass} ${ringClass}`}
                               title={`${person.name} · ${ml.label}: ${ml.demand} / ${monthCap} PT (${ml.utilizationPct}%)${vacTooltip}${
                                 contractEndedIdle
                                   ? ` — Vertrag beendet (${formatDateDE(
@@ -424,7 +439,7 @@ export const PersonWorkloadOverview: React.FC<PersonWorkloadOverviewProps> = ({
                                       person.contractEndDate
                                     )})`
                                   : ''
-                              }`}
+                              } — Klicken für Monats-Details`}
                             >
                               <div>{text}</div>
                               {hasVacation && (
@@ -433,7 +448,7 @@ export const PersonWorkloadOverview: React.FC<PersonWorkloadOverviewProps> = ({
                                   <span>−{vacPt}</span>
                                 </div>
                               )}
-                            </div>
+                            </button>
                           </td>
                         );
                       })}

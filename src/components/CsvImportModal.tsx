@@ -2,8 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Download,
   FileSpreadsheet,
+  GitMerge,
   Upload,
   X
 } from 'lucide-react';
@@ -16,6 +19,7 @@ import {
   MultiTeamStrategy,
   PersonCapacity,
   Project,
+  ScenarioVariant,
   TeamCapacity
 } from '../types/portfolio';
 import {
@@ -27,6 +31,12 @@ import {
   parseCsvRaw,
   parseLocaleNumber
 } from '../utils/csvImporter';
+import {
+  CsvImportMode,
+  CsvMergeResult,
+  CsvMissingStrategy,
+  mergeCsvProjects
+} from '../utils/csvMerger';
 import { triggerTextDownload } from '../utils/csvExporter';
 
 interface CsvImportModalProps {
@@ -37,6 +47,8 @@ interface CsvImportModalProps {
   existingDepartments: Department[];
   existingTeamCapacities: TeamCapacity[];
   existingPeople: PersonCapacity[];
+  existingProjects?: Project[];
+  existingScenarios?: ScenarioVariant[];
   onClose: () => void;
   onImportComplete: (result: {
     projects: Project[];
@@ -45,6 +57,11 @@ interface CsvImportModalProps {
     teams: TeamCapacity[];
     people: PersonCapacity[];
     fileName: string;
+    merged?: {
+      baseProjects: Project[];
+      scenarios: ScenarioVariant[];
+      summary: CsvMergeResult['summary'];
+    };
   }) => void;
 }
 
@@ -179,6 +196,8 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   existingDepartments,
   existingTeamCapacities,
   existingPeople,
+  existingProjects = [],
+  existingScenarios = [],
   onClose,
   onImportComplete
 }) => {
@@ -218,6 +237,15 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   const [selectedIssueTypes, setSelectedIssueTypes] = useState<string[]>([]);
   const [keepUnreferencedExisting, setKeepUnreferencedExisting] =
     useState(false);
+  const canDeltaMerge = !isDemo && existingProjects.length > 0;
+  const [importMode, setImportMode] = useState<CsvImportMode>('merge');
+  const [preserveGovernanceMetadata, setPreserveGovernanceMetadata] =
+    useState(true);
+  const [preserveManualAssignments, setPreserveManualAssignments] =
+    useState(true);
+  const [missingStrategy, setMissingStrategy] =
+    useState<CsvMissingStrategy>('keep');
+  const [showDeltaDetails, setShowDeltaDetails] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const processCsvText = (
@@ -298,6 +326,8 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setKeepUnreferencedExisting(false);
+      setImportMode(!isDemo && existingProjects.length > 0 ? 'merge' : 'replace');
+      setShowDeltaDetails(false);
     }
     if (isOpen && initialFile) {
       readFile(initialFile);
@@ -362,7 +392,8 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
           mapping.issueType && selectedIssueTypes.length > 0
             ? selectedIssueTypes
             : null,
-        keepUnreferencedExisting: !isDemo && keepUnreferencedExisting
+        keepUnreferencedExisting:
+          !isDemo && (keepUnreferencedExisting || importMode === 'merge')
       },
       effectiveExistingTeams,
       effectiveExistingPeople,
@@ -372,12 +403,26 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     const scheduled = res.projects.filter(
       (p) => p.startDate && p.endDate
     ).length;
+    const mergePreview =
+      canDeltaMerge && importMode === 'merge' && res.projects.length > 0
+        ? mergeCsvProjects({
+            existingBaseProjects: existingProjects,
+            existingScenarios,
+            importedProjects: res.projects,
+            options: {
+              preserveGovernanceMetadata,
+              preserveManualAssignments,
+              missingStrategy
+            }
+          })
+        : null;
     return {
       total: res.projects.length,
       scheduled,
       unscheduled: res.projects.length - scheduled,
       teamsCount: res.teams.length,
-      peopleCount: res.people.length
+      peopleCount: res.people.length,
+      mergePreview
     };
   }, [
     rows,
@@ -387,6 +432,13 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     selectedIssueTypes,
     isDemo,
     keepUnreferencedExisting,
+    canDeltaMerge,
+    importMode,
+    existingProjects,
+    existingScenarios,
+    preserveGovernanceMetadata,
+    preserveManualAssignments,
+    missingStrategy,
     effectiveExistingTeams,
     effectiveExistingPeople,
     existingDepartments,
@@ -416,7 +468,8 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
           mapping.issueType && distinctIssueTypes.length > 0
             ? selectedIssueTypes
             : null,
-        keepUnreferencedExisting: !isDemo && keepUnreferencedExisting
+        keepUnreferencedExisting:
+          !isDemo && (keepUnreferencedExisting || importMode === 'merge')
       },
       effectiveExistingTeams,
       effectiveExistingPeople,
@@ -429,13 +482,35 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
       );
       return;
     }
+    const mergedResult =
+      canDeltaMerge && importMode === 'merge'
+        ? mergeCsvProjects({
+            existingBaseProjects: existingProjects,
+            existingScenarios,
+            importedProjects: res.projects,
+            options: {
+              preserveGovernanceMetadata,
+              preserveManualAssignments,
+              missingStrategy
+            }
+          })
+        : null;
     onImportComplete({
       projects: res.projects,
       layers: res.layers,
       departments: res.departments,
       teams: res.teams,
       people: res.people,
-      fileName: fileName || 'Jira-Import.csv'
+      fileName: fileName || 'Jira-Import.csv',
+      ...(mergedResult
+        ? {
+            merged: {
+              baseProjects: mergedResult.baseProjects,
+              scenarios: mergedResult.scenarios,
+              summary: mergedResult.summary
+            }
+          }
+        : {})
     });
   };
 
@@ -698,6 +773,172 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                     </span>
                   </label>
                 )}
+
+              {/* Delta Re-Import Mode (when a non-demo portfolio is already loaded) */}
+              {canDeltaMerge && (
+                <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-4 space-y-3 text-xs">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                    <div className="flex items-center gap-2 font-bold text-indigo-950">
+                      <GitMerge className="w-4 h-4 text-indigo-600" />
+                      Import-Modus (bestehendes Portfolio erkannt)
+                    </div>
+                    <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setImportMode('merge')}
+                        className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                          importMode === 'merge'
+                            ? 'bg-indigo-600 text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Delta-Merge (empfohlen)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setImportMode('replace')}
+                        className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                          importMode === 'replace'
+                            ? 'bg-slate-900 text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Komplett ersetzen
+                      </button>
+                    </div>
+                  </div>
+
+                  {importMode === 'merge' && previewBuild.mergePreview && (
+                    <>
+                      <div className="flex flex-wrap items-center gap-2 tabular-nums">
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-[11px]">
+                          +{previewBuild.mergePreview.summary.addedCount} Neu
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 border border-blue-200 font-bold text-[11px]">
+                          ~{previewBuild.mergePreview.summary.updatedCount}{' '}
+                          Geändert
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-semibold text-[11px]">
+                          ={previewBuild.mergePreview.summary.unchangedCount}{' '}
+                          Unverändert
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 font-bold text-[11px]">
+                          !{previewBuild.mergePreview.summary.missingCount} Nicht
+                          im Export
+                        </span>
+                        {previewBuild.mergePreview.deltaItems.some(
+                          (d) => d.kind !== 'unchanged'
+                        ) && (
+                          <button
+                            type="button"
+                            onClick={() => setShowDeltaDetails((v) => !v)}
+                            className="ml-auto inline-flex items-center gap-1 px-2 py-0.5 rounded border border-indigo-200 bg-white hover:bg-indigo-50 text-indigo-800 text-[11px] font-semibold"
+                          >
+                            {showDeltaDetails ? (
+                              <>
+                                <ChevronUp className="w-3 h-3" />
+                                Details ausblenden
+                              </>
+                            ) : (
+                              <>
+                                <ChevronDown className="w-3 h-3" />
+                                Delta-Vorschau
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-slate-700">
+                        <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={preserveGovernanceMetadata}
+                            onChange={(e) =>
+                              setPreserveGovernanceMetadata(e.target.checked)
+                            }
+                            className="rounded border-slate-300 text-indigo-600"
+                          />
+                          CAB-Metadaten erhalten (Fristen, Gruppen, Pflicht-Override)
+                        </label>
+                        <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={preserveManualAssignments}
+                            onChange={(e) =>
+                              setPreserveManualAssignments(e.target.checked)
+                            }
+                            className="rounded border-slate-300 text-indigo-600"
+                          />
+                          Manuelle Zuweisungen / PL behalten (wenn CSV leer)
+                        </label>
+                        <div className="inline-flex items-center gap-1.5">
+                          <span className="font-semibold">Fehlende Tickets:</span>
+                          <select
+                            value={missingStrategy}
+                            onChange={(e) =>
+                              setMissingStrategy(
+                                e.target.value as CsvMissingStrategy
+                              )
+                            }
+                            className="px-2 py-0.5 rounded border border-slate-300 bg-white text-[11px] font-semibold"
+                          >
+                            <option value="keep">Beibehalten</option>
+                            <option value="remove">Entfernen</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      {showDeltaDetails && (
+                        <div className="max-h-40 overflow-y-auto rounded-lg border border-indigo-200 bg-white divide-y divide-slate-100 text-[11px]">
+                          {previewBuild.mergePreview.deltaItems
+                            .filter((d) => d.kind !== 'unchanged')
+                            .map((item) => (
+                              <div
+                                key={`${item.kind}-${item.key}`}
+                                className="px-3 py-1.5 flex flex-wrap items-center gap-2"
+                              >
+                                <span
+                                  className={`px-1.5 py-0.2 rounded font-bold text-[10px] ${
+                                    item.kind === 'added'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : item.kind === 'updated'
+                                      ? 'bg-blue-100 text-blue-800'
+                                      : 'bg-amber-100 text-amber-800'
+                                  }`}
+                                >
+                                  {item.kind === 'added'
+                                    ? 'Neu'
+                                    : item.kind === 'updated'
+                                    ? 'Geändert'
+                                    : missingStrategy === 'keep'
+                                    ? 'Behalten'
+                                    : 'Entfernt'}
+                                </span>
+                                <span className="font-mono font-bold text-slate-800">
+                                  {item.key}
+                                </span>
+                                <span className="text-slate-600 truncate max-w-[240px]">
+                                  {item.title}
+                                </span>
+                                {item.changedFields.length > 0 && (
+                                  <span className="text-slate-500 ml-auto">
+                                    {item.changedFields
+                                      .map(
+                                        (cf) =>
+                                          `${cf.field}: ${cf.before} → ${cf.after}`
+                                      )
+                                      .join(' · ')}
+                                  </span>
+                                )}
+                              </div>
+                            ))}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
 
               {/* Column Mapping Grid */}
               <div>

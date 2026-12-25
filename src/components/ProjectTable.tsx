@@ -9,6 +9,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Flag,
   GitBranch,
   HelpCircle,
@@ -16,10 +17,12 @@ import {
   MessageSquare,
   MoreHorizontal,
   Pencil,
+  Plus,
   RotateCcw,
   Search,
   ShieldAlert,
   Sliders,
+  Trash2,
   User,
   UserCheck,
   UserPlus,
@@ -96,6 +99,9 @@ interface ProjectTableProps {
   onOpenProjectDrawer: (project: Project, tab?: ProjectDrawerTab) => void;
   onPauseExclusivePeers?: (project: Project) => void;
   onResolveDependencyConflicts?: (projectId?: string) => void;
+  onOpenCreateProject?: () => void;
+  onDuplicateProject?: (project: Project) => void;
+  onDeleteWhatIfProject?: (projectId: string) => void;
 }
 
 export const ProjectTable: React.FC<ProjectTableProps> = ({
@@ -120,7 +126,10 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
   onSetMultiTeamPin,
   onOpenProjectDrawer,
   onPauseExclusivePeers,
-  onResolveDependencyConflicts
+  onResolveDependencyConflicts,
+  onOpenCreateProject,
+  onDuplicateProject,
+  onDeleteWhatIfProject
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [quickFilter, setQuickFilter] = useState<TableQuickFilter>('all');
@@ -365,6 +374,17 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {!isOriginalView && onOpenCreateProject && (
+            <button
+              type="button"
+              onClick={onOpenCreateProject}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-fuchsia-700 hover:bg-fuchsia-800 text-white text-xs font-semibold shadow-sm transition-colors"
+              title="Ad-hoc What-If-Projekt in der aktiven Szenario-Variante simulieren"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              What-If-Projekt
+            </button>
+          )}
           <div
             className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px]"
             title="Tabellendichte umschalten"
@@ -647,6 +667,14 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                         </span>
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">
+                            {p.isWhatIf && (
+                              <span
+                                className="inline-flex items-center px-1.5 py-0.5 rounded bg-fuchsia-100 text-fuchsia-800 border border-fuchsia-200 text-[10px] font-bold shrink-0"
+                                title="Hypothetisches What-If-Projekt (nur in dieser Variante)"
+                              >
+                                What-If
+                              </span>
+                            )}
                             <button
                               type="button"
                               onClick={() =>
@@ -1484,7 +1512,35 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                                       )}
                                     </>
                                   )}
-                                  {!isOriginalView && modified && (
+                                  {!isOriginalView && onDuplicateProject && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenMenuProjectId(null);
+                                        onDuplicateProject(p);
+                                      }}
+                                      className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-fuchsia-50 text-fuchsia-800 font-medium"
+                                    >
+                                      <Copy className="w-3.5 h-3.5 text-fuchsia-600" />
+                                      Als What-If duplizieren
+                                    </button>
+                                  )}
+                                  {!isOriginalView && p.isWhatIf && onDeleteWhatIfProject && (
+                                    <div className="mt-1 pt-1 border-t border-slate-100">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenMenuProjectId(null);
+                                          onDeleteWhatIfProject(p.id);
+                                        }}
+                                        className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-rose-50 text-rose-700 font-semibold"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+                                        What-If-Projekt löschen
+                                      </button>
+                                    </div>
+                                  )}
+                                  {!isOriginalView && !p.isWhatIf && modified && (
                                     <div className="mt-1 pt-1 border-t border-slate-100">
                                       <button
                                         type="button"

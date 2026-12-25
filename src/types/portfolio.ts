@@ -135,6 +135,55 @@ export interface DepartmentLoadSummary {
   monthlyLoads: DepartmentMonthLoad[];
 }
 
+export interface TeamMonthLoad {
+  monthKey: string;
+  shortLabel: string;
+  label: string;
+  demand: number;
+  baseNetCapacity: number;
+  vacationPt: number;
+  netCapacity: number;
+  utilizationPct: number;
+  isOverloaded: boolean;
+  overloadDelta: number;
+}
+
+export interface TeamLoadSummary {
+  teamName: string;
+  departmentId: string | null;
+  departmentName: string | null;
+  departmentColor: string;
+  peopleCount: number;
+  netCapacity: number;
+  maxUtilizationPct: number;
+  peakMonthLabel: string | null;
+  overloadedMonthsCount: number;
+  totalVacationPtInHorizon: number;
+  activeProjectsCount: number;
+  monthlyLoads: TeamMonthLoad[];
+}
+
+export interface MonthProjectBreakdownItem {
+  project: Project;
+  monthEffortPt: number;
+  totalApplicableEffortPt: number;
+  shareOfDemandPct: number;
+  shareOfCapacityPct: number;
+}
+
+export interface MonthProjectBreakdown {
+  scopeLabel: string;
+  monthBucket: MonthBucket;
+  totalDemand: number;
+  baseNetCapacity: number;
+  vacationPt: number;
+  netCapacity: number;
+  utilizationPct: number;
+  isOverloaded: boolean;
+  overloadDelta: number;
+  items: MonthProjectBreakdownItem[];
+}
+
 export interface Project {
   id: string;
   key: string;
@@ -168,6 +217,7 @@ export interface Project {
   exclusiveGroup?: string | null;
   cabDecisionReason?: string;
   isOverrideDecision?: boolean;
+  isWhatIf?: boolean;
 }
 
 export interface GovernanceWarning {
@@ -286,6 +336,7 @@ export interface ProjectScenarioPatch {
   exclusiveGroup?: string | null;
   cabDecisionReason?: string;
   isOverrideDecision?: boolean;
+  isWhatIf?: boolean;
 }
 
 export interface ScenarioVariant {
@@ -294,6 +345,7 @@ export interface ScenarioVariant {
   description?: string;
   color: string;
   overrides: Record<string, ProjectScenarioPatch>;
+  addedProjects?: Project[];
   appliedChangeIds: string[];
 }
 

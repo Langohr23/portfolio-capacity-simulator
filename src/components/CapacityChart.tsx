@@ -32,6 +32,7 @@ interface CapacityChartProps {
   compareScenarioLabel?: string | null;
   compareScenarioColor?: string;
   collapsible?: boolean;
+  onSelectMonth?: (monthKey: string) => void;
 }
 
 interface CustomTooltipProps {
@@ -136,7 +137,8 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
   hasChanges,
   compareScenarioLabel,
   compareScenarioColor = '#7c3aed',
-  collapsible = false
+  collapsible = false,
+  onSelectMonth
 }) => {
   const [showOriginalLine, setShowOriginalLine] = useState(true);
   const [showCompareLine, setShowCompareLine] = useState(true);
@@ -369,14 +371,26 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
             {overloadedMonths.length === 1 ? 'Monat' : 'Monaten'}:
           </span>
           <div className="flex items-center gap-1.5 shrink-0">
-            {overloadedMonths.slice(0, 6).map((m) => (
-              <span
-                key={m.monthKey}
-                className="inline-flex items-center px-1.5 py-0.5 rounded bg-red-100 text-red-800 text-[11px] font-semibold tabular-nums"
-              >
-                {m.label} ({m.utilizationPct}%)
-              </span>
-            ))}
+            {overloadedMonths.slice(0, 6).map((m) =>
+              onSelectMonth ? (
+                <button
+                  key={m.monthKey}
+                  type="button"
+                  onClick={() => onSelectMonth(m.monthKey)}
+                  className="inline-flex items-center px-1.5 py-0.5 rounded bg-red-100 hover:bg-red-200 text-red-800 text-[11px] font-semibold tabular-nums transition-colors"
+                  title={`Engpass-Details für ${m.label} öffnen`}
+                >
+                  {m.label} ({m.utilizationPct}%)
+                </button>
+              ) : (
+                <span
+                  key={m.monthKey}
+                  className="inline-flex items-center px-1.5 py-0.5 rounded bg-red-100 text-red-800 text-[11px] font-semibold tabular-nums"
+                >
+                  {m.label} ({m.utilizationPct}%)
+                </span>
+              )
+            )}
             {overloadedMonths.length > 6 && (
               <span className="text-[11px] font-semibold text-red-700 tabular-nums">
                 +{overloadedMonths.length - 6} weitere
@@ -396,6 +410,14 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
           <ComposedChart
             data={chartData}
             margin={{ top: 24, right: 16, left: 0, bottom: 4 }}
+            className={onSelectMonth ? 'cursor-pointer' : undefined}
+            onClick={(state) => {
+              if (!onSelectMonth || !state) return;
+              const idx = state.activeTooltipIndex;
+              if (typeof idx === 'number' && chartData[idx]) {
+                onSelectMonth(chartData[idx].monthKey);
+              }
+            }}
           >
             <CartesianGrid
               strokeDasharray="3 3"

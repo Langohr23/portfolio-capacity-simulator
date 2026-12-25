@@ -3,14 +3,6 @@
 
 ## Priorität Hoch
 
-### Phase 3: PMO- & CAB-Alltags-Workflows
-
-- [ ] **Jira-CSV Delta-Re-Import (`src/utils/csvMerger.ts`, `CsvImportModal.tsx`):** Update-/Merge-Modus per Ticket-Key (`Neu`, `Geändert in Jira`, `Unverändert`, `Nicht mehr im Export`) mit Diff-Vorschau unter Erhalt von CAB-Feldern, Personenzuweisungen und What-If-Szenarien
-- [ ] **Ad-hoc „What-If“-Projekte anlegen & duplizieren (`CreateProjectModal.tsx`):** Optionale Flags `isWhatIf` bzw. `addedProjects` pro Szenario-Variante, Einstieg in Projekttabelle & Backlog sowie „Duplizieren“/„Löschen“ im `⋯`-Menü (inkl. Badge in Tabelle, Gantt, Änderungsliste & CSV-Export)
-- [ ] **Team-Heatmap & klickbarer Engpass-Drill-Down (`TeamWorkloadOverview.tsx`, `MonthBottleneckModal.tsx`):** Eigener Analyse-Tab *Teams* sowie Klick auf Monatszellen (Abteilungen, Teams, Personen, Chart) mit Projektliste nach PT-Anteil und Direktaktionen (`-1M`, `+1M`, `Pausieren`, `Details`)
-
-## Ideen / Mittelfristig
-
 ### Phase 4: Präzisere Planungs- & Kapazitätsmodelle (`v7`)
 
 - [ ] **Wählbarer Planungs-Startmonat & Quartalsansicht:** Optionales `horizonStartMonth` (`YYYY-MM`) mit Schnell-Reset „Ab heute“ in `TopControlBar.tsx` sowie Umschalter `Monate / Quartale` in Heatmaps und `PresentationView.tsx`
@@ -18,6 +10,8 @@
 - [ ] **Zeitlich begrenzte Kapazitäten (Eintrittsdatum & Monats-Overrides):** Optionales `startDate` und `capacityOverrides` (`gross`, `runPct`) pro Person in `getPersonBaseNetCapacityForMonth` sowie Pflege in `CapacityConfigView`
 - [ ] **Skill-Bedarf & Skill-Gap-Analyse:** Optionale `requiredSkills` pro Projekt, `Skill-Match`-Hervorhebung im `ProjectDetailDrawer.tsx` und Warnung bei „Single Point of Failure“-Skills (Headcount = 1) / Skill-Pool-Engpässen
 - [ ] **Optionale externe Kosten / Budget-Sicht:** Optionales `dayRate` für externe Ressourcen (strikt ausgeschlossen im KI-Export!) mit Kosten-/Delta-Spalte im `ScenarioComparisonPanel.tsx` und KPI-Info bei Filter *Extern*
+
+## Ideen / Mittelfristig
 
 ## Später / Nice-to-have
 
@@ -29,6 +23,9 @@
 
 ## Erledigt
 
+- [x] **Jira-CSV Delta-Re-Import (`src/utils/csvMerger.ts`, `CsvImportModal.tsx`):** Update-/Merge-Modus per Ticket-Key (`+Neu`, `~Geändert`, `=Unverändert`, `!Nicht im Export`) mit aufklappbarer Diff-Vorschau, Erhalt von CAB-Metadaten/manuellen Zuweisungen, Umgang mit fehlenden Tickets (`Beibehalten` / `Entfernen`) und Erhalt aktiver What-If-Szenarien
+- [x] **Ad-hoc „What-If“-Projekte anlegen & duplizieren (`CreateProjectModal.tsx`):** Szenario-spezifische What-If-Projekte (`isWhatIf`, `ScenarioVariant.addedProjects`), Einstieg in Projekttabelle & Backlog, Duplizieren & Löschen im `⋯`-Menü sowie `What-If`-Badges in Tabelle, Backlog, Gantt, Änderungsliste & CSV-Export
+- [x] **Team-Heatmap & klickbarer Engpass-Drill-Down (`TeamWorkloadOverview.tsx`, `MonthBottleneckModal.tsx`):** Eigener Analyse-Tab *Teams* (inkl. Überlastungs-Badge & Urlaubsanzeige) sowie Klick auf Monatszellen (Abteilungen, Teams, Personen, Chart/Überlastungs-Badges) mit Projektliste nach PT-Anteil und Direktaktionen (`-1M`, `+1M`, `Pause`, `Details`)
 - [x] **Varianten-Dialog mit Name & Kurzbeschreibung (`ScenarioMetaModal.tsx`, `ScenarioComparisonPanel.tsx`, `TopControlBar.tsx`):** Beim Anlegen (Klonen) und Bearbeiten von Szenario-Varianten lassen sich Name und Kurzbeschreibung (`description?`) pflegen, validieren, in der Vergleichstabelle sowie als Header-Tooltip anzeigen und in `localStorage`/Szenario-JSON persistieren
 - [x] **Modularisierung `App.tsx` & `CapacityConfigView.tsx`:** Gekoppelte Filter-Logik in `src/hooks/usePortfolioFilters.ts`, Szenario-Verlaufsstack in `src/hooks/useScenarioHistory.ts` und alle 5 Stammdaten-Tabs (`LayersTab`, `DepartmentsTab`, `VacationsTab`, `PeopleTab`, `TeamsTab`) nach `src/components/capacity-config/` ausgelagert
 - [x] **Globales Undo / Redo (`Strg+Z` / `Strg+Y`):** Atomarer Szenario-Verlaufsstack (max. 30 Schritte, deaktiviert in Eingabefeldern & Modalen) inkl. `Rückgängig`-/`Wiederholen`-Buttons mit Aktions-Tooltip in `TopControlBar.tsx`, einheitlichen `commitProjectChange`-Aktionen und Hook-Unit-Tests

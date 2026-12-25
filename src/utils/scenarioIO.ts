@@ -339,16 +339,12 @@ export function parseScenarioJson(
     }
   }
 
-  const normalizedProjects: Project[] = [];
-  for (let idx = 0; idx < parsed.projects.length; idx += 1) {
-    const rawProject = parsed.projects[idx];
-    if (!isRecord(rawProject)) {
-      return {
-        ok: false,
-        error:
-          'Mindestens ein Projekt in der JSON-Datei ist unvollständig oder ungültig.'
-      };
-    }
+  const parseProjectRecord = (
+    rawProject: unknown,
+    fallbackId: string,
+    fallbackIndex: number
+  ): Project | null => {
+    if (!isRecord(rawProject)) return null;
 
     const rawTitle = asOptionalNonEmptyString(rawProject.title);
     const rawKey = asOptionalNonEmptyString(rawProject.key);
@@ -360,15 +356,12 @@ export function parseScenarioJson(
       !isFinite(effortDays) ||
       effortDays < 0
     ) {
-      return {
-        ok: false,
-        error:
-          'Mindestens ein Projekt in der JSON-Datei ist unvollständig oder ungültig.'
-      };
+      return null;
     }
 
-    const id = asOptionalNonEmptyString(rawProject.id) ?? `proj-${idx}`;
-    const key = rawKey ?? asOptionalNonEmptyString(rawProject.id) ?? `ITEM-${idx + 1}`;
+    const id = asOptionalNonEmptyString(rawProject.id) ?? fallbackId;
+    const key =
+      rawKey ?? asOptionalNonEmptyString(rawProject.id) ?? `ITEM-${fallbackIndex + 1}`;
     const title = rawTitle ?? key;
     const issueType = asOptionalNonEmptyString(rawProject.issueType);
 
@@ -445,6 +438,7 @@ export function parseScenarioJson(
         ? rawProject.cabDecisionReason
         : '';
     const isOverrideDecision = Boolean(rawProject.isOverrideDecision);
+    const isWhatIf = rawProject.isWhatIf === true ? true : undefined;
 
     const originalAssignments = parseAssignmentsArray(
       rawProject.originalAssignments,
@@ -463,7 +457,7 @@ export function parseScenarioJson(
     const projectLeadId =
       rawLead && knownPersonIds.has(rawLead) ? rawLead : null;
 
-    normalizedProjects.push({
+    return {
       id,
       key,
       title,
@@ -495,8 +489,22 @@ export function parseScenarioJson(
       deadlineLabel,
       exclusiveGroup,
       cabDecisionReason,
-      isOverrideDecision
-    });
+      isOverrideDecision,
+      ...(isWhatIf ? { isWhatIf } : {})
+    };
+  };
+
+  const normalizedProjects: Project[] = [];
+  for (let idx = 0; idx < parsed.projects.length; idx += 1) {
+    const proj = parseProjectRecord(parsed.projects[idx], `proj-${idx}`, idx);
+    if (!proj) {
+      return {
+        ok: false,
+        error:
+          'Mindestens ein Projekt in der JSON-Datei ist unvollständig oder ungültig.'
+      };
+    }
+    normalizedProjects.push(proj);
   }
 
   const normalizedTeams: TeamCapacity[] = [];
@@ -657,10 +665,25 @@ export function parseScenarioJson(
           }
         });
       }
+      const addedProjects: Project[] = [];
+      if (Array.isArray(rawS.addedProjects)) {
+        for (let j = 0; j < rawS.addedProjects.length; j += 1) {
+          const parsedAdded = parseProjectRecord(
+            rawS.addedProjects[j],
+            `whatif-${i + 1}-${j + 1}`,
+            j
+          );
+          if (parsedAdded && !validProjectIds.has(parsedAdded.id)) {
+            addedProjects.push({ ...parsedAdded, isWhatIf: true });
+          }
+        }
+      }
+      const addedIdSet = new Set(addedProjects.map((p) => p.id));
       const scApplied = Array.isArray(rawS.appliedChangeIds)
         ? rawS.appliedChangeIds.filter(
             (idItem): idItem is string =>
-              typeof idItem === 'string' && validProjectIds.has(idItem)
+              typeof idItem === 'string' &&
+              (validProjectIds.has(idItem) || addedIdSet.has(idItem))
           )
         : [];
       list.push({
@@ -669,6 +692,7 @@ export function parseScenarioJson(
         ...(description ? { description } : {}),
         color,
         overrides,
+        ...(addedProjects.length > 0 ? { addedProjects } : {}),
         appliedChangeIds: scApplied
       });
     }

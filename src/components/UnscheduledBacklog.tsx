@@ -4,7 +4,9 @@ import {
   ChevronDown,
   ChevronUp,
   Inbox,
+  Plus,
   Sliders,
+  Trash2,
   User,
   UserCheck
 } from 'lucide-react';
@@ -29,6 +31,8 @@ interface UnscheduledBacklogProps {
   onScheduleProject: (projectId: string, startIso: string, endIso: string) => void;
   onOpenProjectDrawer: (project: Project, tab?: ProjectDrawerTab) => void;
   onChangeLayer?: (projectId: string, layer: PortfolioLayer) => void;
+  onOpenCreateProject?: () => void;
+  onDeleteWhatIfProject?: (projectId: string) => void;
   embedded?: boolean;
 }
 
@@ -40,6 +44,8 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
   onScheduleProject,
   onOpenProjectDrawer,
   onChangeLayer,
+  onOpenCreateProject,
+  onDeleteWhatIfProject,
   embedded = false
 }) => {
   const [expanded, setExpanded] = useState(true);
@@ -69,6 +75,16 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
         <p className="text-xs text-slate-500 mt-1">
           Projekte ohne Start-/Enddatum oder über „Ins Backlog“ verschobene Themen erscheinen hier zum Einplanen.
         </p>
+        {onOpenCreateProject && (
+          <button
+            type="button"
+            onClick={onOpenCreateProject}
+            className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-fuchsia-700 hover:bg-fuchsia-800 text-white text-xs font-semibold shadow-sm"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            What-If-Projekt anlegen
+          </button>
+        )}
       </div>
     );
   }
@@ -138,19 +154,31 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
       }
     >
       {embedded ? (
-        <div className="px-5 py-3.5 bg-amber-50/50 border-b border-slate-200 flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-            <Inbox className="w-4 h-4" />
+        <div className="px-5 py-3.5 bg-amber-50/50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+              <Inbox className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Unscheduled / Backlog ({projects.length})
+              </h3>
+              <p className="text-xs text-slate-600">
+                Projekte ohne gültiges Start-/Enddatum — per Klick direkt in den
+                Simulations-Horizont einplanen.
+              </p>
+            </div>
           </div>
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">
-              Unscheduled / Backlog ({projects.length})
-            </h3>
-            <p className="text-xs text-slate-600">
-              Projekte ohne gültiges Start-/Enddatum — per Klick direkt in den
-              Simulations-Horizont einplanen.
-            </p>
-          </div>
+          {onOpenCreateProject && (
+            <button
+              type="button"
+              onClick={onOpenCreateProject}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-fuchsia-700 hover:bg-fuchsia-800 text-white text-xs font-semibold shadow-sm"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              What-If-Projekt
+            </button>
+          )}
         </div>
       ) : (
         <button
@@ -205,6 +233,11 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
                   <span className="font-mono text-xs font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
                     {p.key}
                   </span>
+                  {p.isWhatIf && (
+                    <span className="px-1.5 py-0.5 rounded bg-fuchsia-100 text-fuchsia-800 border border-fuchsia-200 text-[10px] font-bold">
+                      What-If
+                    </span>
+                  )}
                   <span className="text-sm font-semibold text-slate-900 truncate">
                     {p.title}
                   </span>
@@ -297,6 +330,17 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
                       <CalendarPlus className="w-3.5 h-3.5" />
                       Einplanen
                     </button>
+                    {p.isWhatIf && onDeleteWhatIfProject && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteWhatIfProject(p.id)}
+                        className="p-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 transition-colors"
+                        title="What-If-Projekt löschen"
+                        aria-label={`What-If-Projekt ${p.key} löschen`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div className="flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg p-2">

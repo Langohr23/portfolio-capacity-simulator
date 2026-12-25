@@ -22,6 +22,11 @@ interface DepartmentWorkloadOverviewProps {
   scenarioView: ScenarioView;
   onSelectDepartment: (departmentId: string) => void;
   onOpenDepartmentsConfig: () => void;
+  onClickMonthCell?: (
+    departmentId: string,
+    departmentName: string,
+    monthKey: string
+  ) => void;
   embedded?: boolean;
 }
 
@@ -34,6 +39,7 @@ export const DepartmentWorkloadOverview: React.FC<
   scenarioView,
   onSelectDepartment,
   onOpenDepartmentsConfig,
+  onClickMonthCell,
   embedded = false
 }) => {
   const [expanded, setExpanded] = useState(true);
@@ -269,9 +275,18 @@ export const DepartmentWorkloadOverview: React.FC<
                             key={ml.monthKey}
                             className="py-2 px-0.5 text-center align-middle"
                           >
-                            <div
-                              className={`mx-auto rounded px-1 py-1 text-[10px] tabular-nums leading-none ${cellClass} ${ringClass}`}
-                              title={`${department.name} · ${ml.label}: ${ml.demand} / ${monthCap} PT (${ml.utilizationPct}%)${vacTooltip}`}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onClickMonthCell?.(
+                                  department.id,
+                                  department.name,
+                                  ml.monthKey
+                                );
+                              }}
+                              className={`w-full mx-auto rounded px-1 py-1 text-[10px] tabular-nums leading-none transition-transform hover:scale-105 hover:ring-2 hover:ring-violet-400 ${cellClass} ${ringClass}`}
+                              title={`${department.name} · ${ml.label}: ${ml.demand} / ${monthCap} PT (${ml.utilizationPct}%)${vacTooltip} — Klicken für Monats-Details`}
                             >
                               <div>{text}</div>
                               {hasVacation && (
@@ -280,7 +295,7 @@ export const DepartmentWorkloadOverview: React.FC<
                                   <span>−{vacPt}</span>
                                 </div>
                               )}
-                            </div>
+                            </button>
                           </td>
                         );
                       })}

@@ -65,6 +65,10 @@ export function buildDecisionAction(
     !project.startDate &&
     Boolean(project.originalStartDate);
 
+  if (project.isWhatIf) {
+    actions.push('Neu anlegen (What-If)');
+  }
+
   if (project.status === 'completed') {
     actions.push(
       project.originalStatus === 'completed'

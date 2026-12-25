@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   GitCompare,
   Inbox,
+  Layers,
   Undo2,
   Users,
   X
@@ -14,11 +15,13 @@ import { CapacityChart } from './components/CapacityChart';
 import { CapacityConfigView, ConfigTab } from './components/CapacityConfigView';
 import { CascadePreviewModal } from './components/CascadePreviewModal';
 import { ChangesChecklistView } from './components/ChangesChecklistView';
+import { CreateProjectModal } from './components/CreateProjectModal';
 import { CsvImportModal } from './components/CsvImportModal';
 import { DataManagementView } from './components/DataManagementView';
 import { DepartmentWorkloadOverview } from './components/DepartmentWorkloadOverview';
 import { EmptyStateLanding } from './components/EmptyStateLanding';
 import { KpiCards } from './components/KpiCards';
+import { MonthBottleneckModal } from './components/MonthBottleneckModal';
 import { PersonVacationModal } from './components/PersonVacationModal';
 import { PersonWorkloadOverview } from './components/PersonWorkloadOverview';
 import { PresentationView } from './components/PresentationView';
@@ -33,6 +36,7 @@ import {
   ScenarioComparisonRow
 } from './components/ScenarioComparisonPanel';
 import { ScenarioMetaModal } from './components/ScenarioMetaModal';
+import { TeamWorkloadOverview } from './components/TeamWorkloadOverview';
 import { TopControlBar } from './components/TopControlBar';
 import { UnscheduledBacklog } from './components/UnscheduledBacklog';
 import { createDemoPortfolio } from './data/demoPortfolio';
@@ -58,8 +62,10 @@ import {
 import {
   calculateDepartmentLoadSummaries,
   calculateLayerMix,
+  calculateMonthProjectBreakdown,
   calculateMonthlySeries,
   calculatePersonLoadSummaries,
+  calculateTeamLoadSummaries,
   computeKpis,
   detectDependencyConflicts,
   detectGovernanceWarnings,
@@ -78,6 +84,7 @@ import {
   buildAnonymizedPlanExport
 } from './utils/anonymizedExporter';
 import { exportDecisionListCsv } from './utils/csvExporter';
+import { CsvMergeResult } from './utils/csvMerger';
 import {
   CapacityImportMode,
   exportCapacitiesJson,
@@ -188,7 +195,7 @@ export function App() {
   const [pendingCsvFile, setPendingCsvFile] = useState<File | null>(null);
   const [activeView, setActiveView] = useState<AppView>('projects');
   const [analysisTab, setAnalysisTab] = useState<
-    'departments' | 'people' | 'scenarios' | 'backlog'
+    'departments' | 'teams' | 'people' | 'scenarios' | 'backlog'
   >('departments');
   const [isPresentationFocus, setIsPresentationFocus] = useState(false);
   const [capacityConfigTab, setCapacityConfigTab] =
@@ -196,6 +203,16 @@ export function App() {
   const [vacationModalPersonId, setVacationModalPersonId] = useState<
     string | null
   >(null);
+  const [createProjectModal, setCreateProjectModal] = useState<{
+    open: boolean;
+    duplicateFrom?: Project | null;
+  }>({ open: false, duplicateFrom: null });
+  const [bottleneckDrilldown, setBottleneckDrilldown] = useState<{
+    kind: 'all' | 'department' | 'team' | 'person';
+    id?: string;
+    label: string;
+    monthKey: string;
+  } | null>(null);
   const [projectDrawer, setProjectDrawer] = useState<{
     projectId: string;
     initialTab: ProjectDrawerTab;
@@ -238,7 +255,9 @@ export function App() {
     !pendingCabGuard &&
     !pendingCascade &&
     !vacationModalPersonId &&
-    !scenarioModal;
+    !scenarioModal &&
+    !createProjectModal.open &&
+    !bottleneckDrilldown;
 
   const {
     scenarios,
@@ -298,12 +317,17 @@ export function App() {
     unmarkIds?: string[] | 'ALL'
   ) => {
     const targetId = activeScenario?.id ?? activeScenarioId;
+    const baseIds = new Set(baseProjects.map((p) => p.id));
     commitHistory(label, (prev) => ({
       ...prev,
       scenarios: prev.scenarios.map((sc) => {
         if (sc.id !== targetId) return sc;
         const curr = materializeProjectsForScenario(baseProjects, sc);
         const next = updater(curr);
+        const nextBaseSlice = next.filter((p) => baseIds.has(p.id));
+        const nextAdded = next
+          .filter((p) => !baseIds.has(p.id) && p.isWhatIf)
+          .map((p) => ({ ...p, isWhatIf: true }));
         let nextApplied = sc.appliedChangeIds;
         if (unmarkIds === 'ALL') {
           nextApplied = [];
@@ -313,7 +337,10 @@ export function App() {
         }
         return {
           ...sc,
-          overrides: computeOverridesFromProjects(baseProjects, next),
+          overrides: computeOverridesFromProjects(baseProjects, nextBaseSlice),
+          ...(nextAdded.length > 0
+            ? { addedProjects: nextAdded }
+            : { addedProjects: undefined }),
           appliedChangeIds: nextApplied
         };
       })
@@ -477,7 +504,41 @@ export function App() {
     teams: TeamCapacity[];
     people: PersonCapacity[];
     fileName: string;
+    merged?: {
+      baseProjects: Project[];
+      scenarios: ScenarioVariant[];
+      summary: CsvMergeResult['summary'];
+    };
   }) => {
+    if (res.merged) {
+      setBaseProjects(res.merged.baseProjects);
+      resetHistory({
+        scenarios: res.merged.scenarios,
+        activeScenarioId: activeScenario?.id ?? activeScenarioId,
+        compareScenarioId
+      });
+      setLayers(res.layers);
+      setDepartments(res.departments);
+      setTeamCapacities(res.teams);
+      setPeople(res.people);
+      setDatasetName(res.fileName);
+      setIsDemo(false);
+      setCsvModalOpen(false);
+      setPendingCsvFile(null);
+      const s = res.merged.summary;
+      setNotification({
+        type: 'success',
+        message: `Delta-Import abgeschlossen: +${s.addedCount} neu, ~${s.updatedCount} aktualisiert, ${s.unchangedCount} unverändert${
+          s.removedCount > 0
+            ? `, ${s.removedCount} entfernt`
+            : s.keptCount > 0
+            ? `, ${s.keptCount} beibehalten`
+            : ''
+        }.`
+      });
+      return;
+    }
+
     const init = buildInitialScenarioState(res.projects);
     setBaseProjects(init.baseProjects);
     resetHistory({
@@ -531,12 +592,18 @@ export function App() {
     const trimmedDescription = rawDescription.trim();
     const id = createScenarioId(trimmedName, scenarios);
     const color = SCENARIO_COLORS[scenarios.length % SCENARIO_COLORS.length];
+    const clonedAdded = Array.isArray(source.addedProjects)
+      ? (JSON.parse(JSON.stringify(source.addedProjects)) as Project[])
+      : undefined;
     const cloned: ScenarioVariant = {
       id,
       name: trimmedName,
       ...(trimmedDescription ? { description: trimmedDescription } : {}),
       color,
       overrides: JSON.parse(JSON.stringify(source.overrides)),
+      ...(clonedAdded && clonedAdded.length > 0
+        ? { addedProjects: clonedAdded }
+        : {}),
       appliedChangeIds: []
     };
     commitHistory(`Variante „${trimmedName}“ angelegt`, (prev) => ({
@@ -1114,29 +1181,68 @@ export function App() {
     );
   };
 
+  const handleCreateWhatIfProject = (newProject: Project) => {
+    commitProjectChange(
+      `${newProject.key} (What-If) angelegt`,
+      (prev) => [...prev, { ...newProject, isWhatIf: true }],
+      [newProject.id]
+    );
+    setCreateProjectModal({ open: false, duplicateFrom: null });
+    setScenarioView('simulated');
+    setNotification({
+      type: 'success',
+      message: `What-If-Projekt ${newProject.key} („${newProject.title}“) wurde in „${
+        activeScenario?.name || 'Simuliert'
+      }“ angelegt.`
+    });
+  };
+
+  const handleDeleteWhatIfProject = (projectId: string) => {
+    const target = projects.find((p) => p.id === projectId && p.isWhatIf);
+    if (!target) return;
+    commitProjectChange(
+      `${target.key} (What-If) gelöscht`,
+      (prev) => prev.filter((p) => p.id !== projectId),
+      [projectId]
+    );
+    if (projectDrawer?.projectId === projectId) {
+      setProjectDrawer(null);
+    }
+    setNotification({
+      type: 'success',
+      message: `What-If-Projekt ${target.key} wurde entfernt.`,
+      undoAction: () => {
+        undo();
+        setNotification(null);
+      }
+    });
+  };
+
   const handleResetSimulation = () => {
     commitProjectChange(
       'Simulation zurückgesetzt',
       (prev) =>
-        prev.map((p) => ({
-          ...p,
-          startDate: p.originalStartDate,
-          endDate: p.originalEndDate,
-          status: p.originalStatus,
-          layer: p.originalLayer,
-          teams: p.originalTeams ? [...p.originalTeams] : p.teams,
-          effortDays:
-            p.originalEffortDays !== undefined
-              ? p.originalEffortDays
-              : p.effortDays,
-          shiftMonths: 0,
-          multiTeamMode: 'split',
-          pinnedTeam: undefined,
-          assignments: (p.originalAssignments || []).map((a) => ({ ...a })),
-          projectLeadId: p.originalProjectLeadId ?? null,
-          cabDecisionReason: '',
-          isOverrideDecision: false
-        })),
+        prev
+          .filter((p) => !p.isWhatIf)
+          .map((p) => ({
+            ...p,
+            startDate: p.originalStartDate,
+            endDate: p.originalEndDate,
+            status: p.originalStatus,
+            layer: p.originalLayer,
+            teams: p.originalTeams ? [...p.originalTeams] : p.teams,
+            effortDays:
+              p.originalEffortDays !== undefined
+                ? p.originalEffortDays
+                : p.effortDays,
+            shiftMonths: 0,
+            multiTeamMode: 'split',
+            pinnedTeam: undefined,
+            assignments: (p.originalAssignments || []).map((a) => ({ ...a })),
+            projectLeadId: p.originalProjectLeadId ?? null,
+            cabDecisionReason: '',
+            isOverrideDecision: false
+          })),
       'ALL'
     );
     setScenarioView('simulated');
@@ -1619,13 +1725,20 @@ export function App() {
 
   const unscheduledProjects = useMemo(() => {
     return filteredProjects.filter(
-      (p) => (!p.startDate || !p.endDate) && p.status !== 'completed'
+      (p) =>
+        (!p.startDate || !p.endDate) &&
+        p.status !== 'completed' &&
+        !(scenarioView === 'original' && p.isWhatIf)
     );
-  }, [filteredProjects]);
+  }, [filteredProjects, scenarioView]);
 
   const scheduledProjects = useMemo(() => {
-    return filteredProjects.filter((p) => Boolean(p.startDate && p.endDate));
-  }, [filteredProjects]);
+    return filteredProjects.filter(
+      (p) =>
+        Boolean(p.startDate && p.endDate) &&
+        !(scenarioView === 'original' && p.isWhatIf)
+    );
+  }, [filteredProjects, scenarioView]);
 
   const simulatedSeries = useMemo(
     () =>
@@ -1985,6 +2098,32 @@ export function App() {
     ]
   );
 
+  const teamSummaries = useMemo(
+    () =>
+      calculateTeamLoadSummaries(
+        projects,
+        departments,
+        teamCapacities,
+        people,
+        months,
+        selectedLayer,
+        scenarioView,
+        selectedResourceType,
+        selectedDepartmentId
+      ),
+    [
+      projects,
+      departments,
+      teamCapacities,
+      people,
+      months,
+      selectedLayer,
+      scenarioView,
+      selectedResourceType,
+      selectedDepartmentId
+    ]
+  );
+
   const personSummaries = useMemo(
     () =>
       calculatePersonLoadSummaries(
@@ -2141,6 +2280,42 @@ export function App() {
     [departmentSummaries]
   );
 
+  const overloadedTeamsCount = useMemo(
+    () => teamSummaries.filter((t) => t.overloadedMonthsCount > 0).length,
+    [teamSummaries]
+  );
+
+  const activeMonthBreakdown = useMemo(() => {
+    if (!bottleneckDrilldown) return null;
+    const monthBucket = months.find(
+      (m) => m.key === bottleneckDrilldown.monthKey
+    );
+    if (!monthBucket) return null;
+    return calculateMonthProjectBreakdown({
+      projects,
+      teamCapacities,
+      people,
+      monthBucket,
+      scope: {
+        kind: bottleneckDrilldown.kind,
+        id: bottleneckDrilldown.id,
+        label: bottleneckDrilldown.label
+      },
+      layerFilter: selectedLayer,
+      mode: scenarioView,
+      resourceTypeFilter: selectedResourceType
+    });
+  }, [
+    bottleneckDrilldown,
+    months,
+    projects,
+    teamCapacities,
+    people,
+    selectedLayer,
+    scenarioView,
+    selectedResourceType
+  ]);
+
   const overloadedPeopleCount = useMemo(
     () => personSummaries.filter((p) => p.overloadedMonthsCount > 0).length,
     [personSummaries]
@@ -2246,6 +2421,13 @@ export function App() {
                   onOpenProjectDrawer={handleOpenProjectDrawer}
                   onPauseExclusivePeers={handlePauseExclusivePeers}
                   onResolveDependencyConflicts={handleOpenResolveConflicts}
+                  onOpenCreateProject={() =>
+                    setCreateProjectModal({ open: true, duplicateFrom: null })
+                  }
+                  onDuplicateProject={(project) =>
+                    setCreateProjectModal({ open: true, duplicateFrom: project })
+                  }
+                  onDeleteWhatIfProject={handleDeleteWhatIfProject}
                 />
 
                 {/* Zone 3: Capacity Chart */}
@@ -2259,6 +2441,40 @@ export function App() {
                   compareScenarioLabel={compareScenario?.name ?? null}
                   compareScenarioColor={compareScenario?.color}
                   collapsible
+                  onSelectMonth={(monthKey) => {
+                    if (
+                      selectedPersonId !== 'ALL' &&
+                      selectedPersonId !== 'UNASSIGNED'
+                    ) {
+                      const p = people.find((item) => item.id === selectedPersonId);
+                      setBottleneckDrilldown({
+                        kind: 'person',
+                        id: selectedPersonId,
+                        label: p?.name || chartScopeLabel,
+                        monthKey
+                      });
+                    } else if (selectedTeam !== 'ALL') {
+                      setBottleneckDrilldown({
+                        kind: 'team',
+                        id: selectedTeam,
+                        label: selectedTeam,
+                        monthKey
+                      });
+                    } else if (selectedDepartmentId !== 'ALL') {
+                      setBottleneckDrilldown({
+                        kind: 'department',
+                        id: selectedDepartmentId,
+                        label: chartScopeLabel,
+                        monthKey
+                      });
+                    } else {
+                      setBottleneckDrilldown({
+                        kind: 'all',
+                        label: chartScopeLabel,
+                        monthKey
+                      });
+                    }
+                  }}
                 />
 
                 {/* Zone 3: Unified Analysis Tab Container */}
@@ -2282,6 +2498,28 @@ export function App() {
                       ) : (
                         <span className="px-1.5 py-0.5 rounded-full bg-slate-200/70 text-slate-600 text-[10px] font-semibold tabular-nums">
                           {departmentSummaries.length}
+                        </span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setAnalysisTab('teams')}
+                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                        analysisTab === 'teams'
+                          ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
+                      }`}
+                    >
+                      <Layers className="w-3.5 h-3.5 text-blue-600" />
+                      Teams
+                      {overloadedTeamsCount > 0 ? (
+                        <span className="px-1.5 py-0.5 rounded-full bg-red-100 text-red-700 text-[10px] font-bold tabular-nums">
+                          {overloadedTeamsCount} überlastet
+                        </span>
+                      ) : (
+                        <span className="px-1.5 py-0.5 rounded-full bg-slate-200/70 text-slate-600 text-[10px] font-semibold tabular-nums">
+                          {teamSummaries.length}
                         </span>
                       )}
                     </button>
@@ -2359,6 +2597,35 @@ export function App() {
                         setCapacityConfigTab('departments');
                         setActiveView('capacity-config');
                       }}
+                      onClickMonthCell={(deptId, deptName, monthKey) =>
+                        setBottleneckDrilldown({
+                          kind: 'department',
+                          id: deptId,
+                          label: deptName,
+                          monthKey
+                        })
+                      }
+                      embedded
+                    />
+                  ) : analysisTab === 'teams' ? (
+                    <TeamWorkloadOverview
+                      summaries={teamSummaries}
+                      months={months}
+                      selectedTeam={selectedTeam}
+                      scenarioView={scenarioView}
+                      onSelectTeam={handleSelectTeam}
+                      onOpenTeamsConfig={() => {
+                        setCapacityConfigTab('teams');
+                        setActiveView('capacity-config');
+                      }}
+                      onClickMonthCell={(teamName, monthKey) =>
+                        setBottleneckDrilldown({
+                          kind: 'team',
+                          id: teamName,
+                          label: teamName,
+                          monthKey
+                        })
+                      }
                       embedded
                     />
                   ) : analysisTab === 'people' ? (
@@ -2380,6 +2647,14 @@ export function App() {
                         setCapacityConfigTab('vacations');
                         setActiveView('capacity-config');
                       }}
+                      onClickMonthCell={(personId, personName, monthKey) =>
+                        setBottleneckDrilldown({
+                          kind: 'person',
+                          id: personId,
+                          label: personName,
+                          monthKey
+                        })
+                      }
                       embedded
                     />
                   ) : analysisTab === 'scenarios' ? (
@@ -2407,6 +2682,13 @@ export function App() {
                       onScheduleProject={handleScheduleFromBacklog}
                       onOpenProjectDrawer={handleOpenProjectDrawer}
                       onChangeLayer={handleChangeProjectLayer}
+                      onOpenCreateProject={() =>
+                        setCreateProjectModal({
+                          open: true,
+                          duplicateFrom: null
+                        })
+                      }
+                      onDeleteWhatIfProject={handleDeleteWhatIfProject}
                       embedded
                     />
                   ) : (
@@ -2553,6 +2835,8 @@ export function App() {
         existingDepartments={departments}
         existingTeamCapacities={teamCapacities}
         existingPeople={people}
+        existingProjects={baseProjects}
+        existingScenarios={scenarios}
         onClose={() => {
           setCsvModalOpen(false);
           setPendingCsvFile(null);
@@ -2588,6 +2872,31 @@ export function App() {
           handleOpenResolveConflicts(projectId)
         }
         onPauseExclusivePeers={handlePauseExclusivePeers}
+      />
+
+      <MonthBottleneckModal
+        isOpen={bottleneckDrilldown !== null}
+        breakdown={activeMonthBreakdown}
+        layers={layers}
+        scenarioView={scenarioView}
+        onClose={() => setBottleneckDrilldown(null)}
+        onShiftMonths={handleShiftMonths}
+        onPauseProject={(projectId) => handleChangeStatus(projectId, 'paused')}
+        onOpenProjectDrawer={handleOpenProjectDrawer}
+      />
+
+      <CreateProjectModal
+        isOpen={createProjectModal.open}
+        existingProjects={projects}
+        layers={layers}
+        teamCapacities={teamCapacities}
+        people={people}
+        months={months}
+        duplicateFrom={createProjectModal.duplicateFrom}
+        onClose={() =>
+          setCreateProjectModal({ open: false, duplicateFrom: null })
+        }
+        onCreate={handleCreateWhatIfProject}
       />
 
       <CabDecisionModal
