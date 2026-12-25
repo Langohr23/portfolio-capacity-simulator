@@ -131,18 +131,18 @@ describe('capacityEngine', () => {
       }
     };
 
-    // Jan has 31 days; active 15 days -> round1(20 * 15/31) = 9.7 PT - 2 PT vacation = 7.7 PT
-    expect(getPersonNetCapacityForMonth(externalEndingMidJan, jan)).toBe(7.7);
+    // Jan 2027 has 21 workdays; Jan 1..15 has 11 workdays -> round1(20 * 11/21) = 10.5 PT - 2 PT vacation = 8.5 PT
+    expect(getPersonNetCapacityForMonth(externalEndingMidJan, jan)).toBe(8.5);
     // Feb is after contractEndDate -> 0 PT regardless of vacation
     expect(getPersonNetCapacityForMonth(externalEndingMidJan, feb)).toBe(0);
   });
 
-  it('distributes active project effort linearly across overlapping calendar days', () => {
+  it('distributes active project effort linearly across overlapping workdays (Mon-Fri)', () => {
     const projects = [
       makeProject({
         startDate: '2027-01-01',
         endDate: '2027-02-28',
-        effortDays: 59 // 31 days Jan + 28 days Feb = 59 days -> 1 PT/day
+        effortDays: 41 // 21 workdays Jan + 20 workdays Feb = 41 -> 1 PT/workday
       })
     ];
 
@@ -160,10 +160,10 @@ describe('capacityEngine', () => {
       DEFAULT_LAYERS
     );
 
-    expect(series[0].totalDemand).toBe(31);
+    expect(series[0].totalDemand).toBe(21);
     expect(series[0].isOverloaded).toBe(true);
-    expect(series[0].overloadDelta).toBe(21);
-    expect(series[1].totalDemand).toBe(28);
+    expect(series[0].overloadDelta).toBe(11);
+    expect(series[1].totalDemand).toBe(20);
     expect(series[2].totalDemand).toBe(0);
   });
 
@@ -413,7 +413,6 @@ describe('capacityEngine', () => {
       endDate: '2027-03-31',
       totalEffort: 60,
       months,
-      basis: 'workdays',
       holidays,
       profile: 'linear'
     });
@@ -422,7 +421,6 @@ describe('capacityEngine', () => {
       endDate: '2027-03-31',
       totalEffort: 60,
       months,
-      basis: 'workdays',
       holidays,
       profile: 'frontloaded'
     });
@@ -431,7 +429,6 @@ describe('capacityEngine', () => {
       endDate: '2027-03-31',
       totalEffort: 60,
       months,
-      basis: 'workdays',
       holidays,
       profile: 'backloaded'
     });
@@ -440,7 +437,6 @@ describe('capacityEngine', () => {
       endDate: '2027-03-31',
       totalEffort: 60,
       months,
-      basis: 'calendar_days',
       profile: 'bell'
     });
 
@@ -469,7 +465,7 @@ describe('capacityEngine', () => {
       }
     };
     expect(getPersonNetCapacityForMonth(onboarding, jan)).toBe(0);
-    // Feb 2027 has 28 days, active Feb 15..28 = 14 days -> 5.0 PT
+    // Feb 2027 has 20 workdays; active Feb 15..28 = 10 workdays -> 5.0 PT
     expect(getPersonNetCapacityForMonth(onboarding, feb)).toBe(5);
     expect(getPersonNetCapacityForMonth(onboarding, mar)).toBe(12);
   });

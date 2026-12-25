@@ -1,4 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react';
 import {
   AlertTriangle,
   Building2,
@@ -46,7 +52,7 @@ import {
   isProjectMandatory,
   round1
 } from '../utils/capacityEngine';
-import { formatDateDE, isoToUtcMs } from '../utils/dateUtils';
+import { addDaysISO, formatDateDE, isoToUtcMs } from '../utils/dateUtils';
 import { CapacityChart } from './CapacityChart';
 import { KpiCards } from './KpiCards';
 
@@ -121,10 +127,41 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
   const [timeScale, setTimeScale] = useState<'months' | 'quarters'>('months');
   const [showPaused, setShowPaused] = useState(false);
   const [showOriginalGhosts, setShowOriginalGhosts] = useState(true);
+  const [showDependencies, setShowDependencies] = useState(false);
   const [enableLiveSim, setEnableLiveSim] = useState(false);
   const [editingDatesProjectId, setEditingDatesProjectId] = useState<string | null>(null);
   const [draftStartDate, setDraftStartDate] = useState('');
   const [draftEndDate, setDraftEndDate] = useState('');
+
+  // Drag & drop state
+  const [dragState, setDragState] = useState<{
+    projectId: string;
+    startClientX: number;
+    trackWidth: number;
+    origStart: string;
+    origEnd: string;
+    deltaDays: number;
+    previewStart: string;
+    previewEnd: string;
+  } | null>(null);
+  const dragStateRef = useRef<typeof dragState>(null);
+  dragStateRef.current = dragState;
+
+  // Dependency arrow refs & measured segments
+  const ganttBodyRef = useRef<HTMLDivElement | null>(null);
+  const barRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const [arrowSize, setArrowSize] = useState<{ width: number; height: number }>({
+    width: 0,
+    height: 0
+  });
+  const [arrowPaths, setArrowPaths] = useState<
+    Array<{
+      id: string;
+      d: string;
+      isConflict: boolean;
+      label: string;
+    }>
+  >([]);
 
   const startEditDates = (project: Project) => {
     setEditingDatesProjectId(project.id);
@@ -157,6 +194,62 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
     ? isoToUtcMs(months[months.length - 1].endIso)
     : 1;
   const horizonSpanMs = Math.max(1, horizonEndMs - horizonStartMs);
+
+  const todayIso = useMemo(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
+      2,
+      '0'
+    )}-${String(now.getDate()).padStart(2, '0')}`;
+  }, []);
+
+  const todayPct = useMemo(() => {
+    const tMs = isoToUtcMs(todayIso);
+    if (tMs < horizonStartMs || tMs > horizonEndMs) return null;
+    return ((tMs - horizonStartMs) / horizonSpanMs) * 100;
+  }, [todayIso, horizonStartMs, horizonEndMs, horizonSpanMs]);
+
+  const horizonTotalDays = Math.max(
+    1,
+    Math.round(horizonSpanMs / (24 * 60 * 60 * 1000))
+  );
+
+  // Global pointer tracking for horizontal Gantt bar drag & drop
+  useEffect(() => {
+    if (!dragState) return;
+
+    const onPointerMove = (e: PointerEvent) => {
+      const curr = dragStateRef.current;
+      if (!curr) return;
+      const dx = e.clientX - curr.startClientX;
+      const pxPerDay = curr.trackWidth / horizonTotalDays;
+      const deltaDays = pxPerDay > 0 ? Math.round(dx / pxPerDay) : 0;
+      if (deltaDays === curr.deltaDays) return;
+      setDragState({
+        ...curr,
+        deltaDays,
+        previewStart: addDaysISO(curr.origStart, deltaDays),
+        previewEnd: addDaysISO(curr.origEnd, deltaDays)
+      });
+    };
+
+    const onPointerUp = () => {
+      const curr = dragStateRef.current;
+      setDragState(null);
+      if (curr && curr.deltaDays !== 0 && onUpdateDates) {
+        onUpdateDates(curr.projectId, curr.previewStart, curr.previewEnd);
+      }
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+    };
+  }, [dragState !== null, horizonTotalDays, onUpdateDates]);
 
   const visibleProjects = useMemo(() => {
     return projects.filter((p) => {
@@ -310,6 +403,97 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
   const overloadedCount = chartSeries.filter((m) => m.isOverloaded).length;
   const colWidthPct = months.length > 0 ? 100 / months.length : 100;
   const showSimControls = enableLiveSim && !isOriginalView;
+  const canDragBars = !isOriginalView && Boolean(onUpdateDates);
+
+  const measureDependencyArrows = () => {
+    if (!showDependencies || !ganttBodyRef.current) {
+      setArrowPaths([]);
+      return;
+    }
+    const container = ganttBodyRef.current;
+    const containerRect = container.getBoundingClientRect();
+    const labelColWidth = 290;
+    const overlayWidth = Math.max(0, containerRect.width - labelColWidth);
+    const overlayHeight = containerRect.height;
+
+    const projectByKey = new Map<string, Project>();
+    visibleProjects.forEach((p) => projectByKey.set(p.key.toUpperCase(), p));
+
+    const nextPaths: Array<{
+      id: string;
+      d: string;
+      isConflict: boolean;
+      label: string;
+    }> = [];
+
+    visibleProjects.forEach((target) => {
+      if (!target.dependencies || target.dependencies.length === 0) return;
+      const targetEl = barRefs.current.get(target.id);
+      if (!targetEl) return;
+      const targetDates = getProjectDatesForMode(target, scenarioView);
+      if (!targetDates.startDate || !targetDates.endDate) return;
+
+      const tRect = targetEl.getBoundingClientRect();
+      const x2 = tRect.left - containerRect.left - labelColWidth;
+      const y2 = tRect.top - containerRect.top + tRect.height / 2;
+
+      target.dependencies.forEach((depRaw) => {
+        const blocker = projectByKey.get(depRaw.toUpperCase());
+        if (!blocker || blocker.id === target.id) return;
+        const blockerEl = barRefs.current.get(blocker.id);
+        if (!blockerEl) return;
+        const blockerDates = getProjectDatesForMode(blocker, scenarioView);
+        if (!blockerDates.startDate || !blockerDates.endDate) return;
+
+        const bRect = blockerEl.getBoundingClientRect();
+        const x1 = bRect.right - containerRect.left - labelColWidth;
+        const y1 = bRect.top - containerRect.top + bRect.height / 2;
+
+        const isConflict = targetDates.startDate! < blockerDates.endDate!;
+        let d: string;
+        if (x2 >= x1 + 14) {
+          const midX = (x1 + x2) / 2;
+          d = `M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`;
+        } else {
+          const loopOut = Math.min(overlayWidth - 4, Math.max(x1, x2) + 14);
+          const loopIn = Math.max(2, x2 - 14);
+          const midY = (y1 + y2) / 2;
+          d = `M ${x1} ${y1} L ${loopOut} ${y1} L ${loopOut} ${midY} L ${loopIn} ${midY} L ${loopIn} ${y2} L ${x2} ${y2}`;
+        }
+
+        nextPaths.push({
+          id: `${blocker.id}->${target.id}`,
+          d,
+          isConflict,
+          label: `${blocker.key} → ${target.key}${isConflict ? ' (Konflikt)' : ''}`
+        });
+      });
+    });
+
+    setArrowSize({ width: overlayWidth, height: overlayHeight });
+    setArrowPaths(nextPaths);
+  };
+
+  useLayoutEffect(() => {
+    measureDependencyArrows();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    showDependencies,
+    visibleProjects,
+    grouping,
+    timeScale,
+    showPaused,
+    dragState,
+    scenarioView
+  ]);
+
+  useEffect(() => {
+    if (!showDependencies) return;
+    const onResize = () => measureDependencyArrows();
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showDependencies, visibleProjects, grouping, timeScale, showPaused]);
 
   return (
     <div className="space-y-5">
@@ -498,6 +682,17 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
             </label>
           )}
 
+          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-700 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={showDependencies}
+              onChange={(e) => setShowDependencies(e.target.checked)}
+              className="rounded border-slate-300 text-indigo-600"
+            />
+            <GitBranch className="w-3 h-3 text-slate-500" />
+            Abhängigkeitspfeile
+          </label>
+
           {!isOriginalView && (
             <button
               type="button"
@@ -582,7 +777,25 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
               </div>
 
               {timeScale === 'quarters' ? (
-                <div className="flex-1 flex">
+                <div className="flex-1 flex relative">
+                  {todayPct !== null && (
+                    <div
+                      className="absolute top-0 bottom-0 w-0.5 bg-blue-500/80 z-20 pointer-events-none"
+                      style={{ left: `${todayPct}%` }}
+                    >
+                      <span
+                        className={`absolute top-0 px-1.5 py-0.5 rounded-b bg-blue-600 text-white text-[9px] font-bold shadow-xs whitespace-nowrap ${
+                          todayPct < 5
+                            ? 'left-0'
+                            : todayPct > 95
+                            ? 'right-0'
+                            : 'left-1/2 -translate-x-1/2'
+                        }`}
+                      >
+                        Heute
+                      </span>
+                    </div>
+                  )}
                   {aggregateMonthlyLoadsByQuarter(
                     chartSeries.map((pt) => ({
                       monthKey: pt.monthKey,
@@ -646,7 +859,25 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                   })}
                 </div>
               ) : (
-                <div className="flex-1 grid" style={{ gridTemplateColumns: `repeat(${months.length}, minmax(0, 1fr))` }}>
+                <div className="flex-1 grid relative" style={{ gridTemplateColumns: `repeat(${months.length}, minmax(0, 1fr))` }}>
+                  {todayPct !== null && (
+                    <div
+                      className="absolute top-0 bottom-0 w-0.5 bg-blue-500/80 z-20 pointer-events-none"
+                      style={{ left: `${todayPct}%` }}
+                    >
+                      <span
+                        className={`absolute top-0 px-1.5 py-0.5 rounded-b bg-blue-600 text-white text-[9px] font-bold shadow-xs whitespace-nowrap ${
+                          todayPct < 5
+                            ? 'left-0'
+                            : todayPct > 95
+                            ? 'right-0'
+                            : 'left-1/2 -translate-x-1/2'
+                        }`}
+                      >
+                        Heute
+                      </span>
+                    </div>
+                  )}
                   {chartSeries.map((pt) => {
                     const barFillPct = Math.min(100, pt.utilizationPct);
                     return (
@@ -702,6 +933,55 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
             </div>
 
             {/* Gantt Body */}
+            <div ref={ganttBodyRef} className="relative">
+            {showDependencies && arrowPaths.length > 0 && arrowSize.width > 0 && (
+              <svg
+                width={arrowSize.width}
+                height={arrowSize.height}
+                className="absolute top-0 left-[290px] pointer-events-none z-20 overflow-visible"
+              >
+                <defs>
+                  <marker
+                    id="gantt-arrow-normal"
+                    markerWidth="6"
+                    markerHeight="6"
+                    refX="5"
+                    refY="3"
+                    orient="auto"
+                  >
+                    <path d="M0,0 L6,3 L0,6 Z" fill="#64748b" />
+                  </marker>
+                  <marker
+                    id="gantt-arrow-conflict"
+                    markerWidth="6"
+                    markerHeight="6"
+                    refX="5"
+                    refY="3"
+                    orient="auto"
+                  >
+                    <path d="M0,0 L6,3 L0,6 Z" fill="#dc2626" />
+                  </marker>
+                </defs>
+                {arrowPaths.map((ap) => (
+                  <path
+                    key={ap.id}
+                    d={ap.d}
+                    fill="none"
+                    stroke={ap.isConflict ? '#dc2626' : '#64748b'}
+                    strokeWidth={ap.isConflict ? 1.8 : 1.3}
+                    strokeOpacity={ap.isConflict ? 0.9 : 0.65}
+                    strokeDasharray={ap.isConflict ? '4 2' : undefined}
+                    markerEnd={
+                      ap.isConflict
+                        ? 'url(#gantt-arrow-conflict)'
+                        : 'url(#gantt-arrow-normal)'
+                    }
+                  >
+                    <title>{ap.label}</title>
+                  </path>
+                ))}
+              </svg>
+            )}
             {visibleProjects.length === 0 ? (
               <div className="py-12 px-6 text-center text-xs text-slate-500">
                 Keine einzuplanenden Projekte für die aktuelle Filterauswahl
@@ -729,7 +1009,13 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                       </span>
                     </div>
 
-                    <div className="flex-1 flex">
+                    <div className="flex-1 flex relative">
+                      {todayPct !== null && (
+                        <div
+                          className="absolute top-0 bottom-0 w-0.5 bg-blue-500/70 z-10 pointer-events-none"
+                          style={{ left: `${todayPct}%` }}
+                        />
+                      )}
                       {chartSeries.map((pt) => (
                         <div
                           key={`grp-${group.id}-${pt.monthKey}`}
@@ -750,7 +1036,18 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                     );
                     const { startDate, endDate, isActive } =
                       getProjectDatesForMode(p, scenarioView);
-                    const activeBar = computeBarMetrics(startDate, endDate);
+                    const isDraggingThis = dragState?.projectId === p.id;
+                    const displayStart = isDraggingThis
+                      ? dragState.previewStart
+                      : startDate;
+                    const displayEnd = isDraggingThis
+                      ? dragState.previewEnd
+                      : endDate;
+                    const activeBar = computeBarMetrics(displayStart, displayEnd);
+                    const rowCanDrag =
+                      canDragBars &&
+                      p.status !== 'completed' &&
+                      Boolean(startDate && endDate);
                     const origBar = computeBarMetrics(
                       p.originalStartDate,
                       p.originalEndDate
@@ -1067,6 +1364,15 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                             ))}
                           </div>
 
+                          {/* Today vertical line */}
+                          {todayPct !== null && (
+                            <div
+                              className="absolute top-0 bottom-0 w-0.5 bg-blue-500/70 z-10 pointer-events-none"
+                              style={{ left: `${todayPct}%` }}
+                              title={`Heute (${formatDateDE(todayIso)})`}
+                            />
+                          )}
+
                           {/* Original Ghost Bar when shifted */}
                           {!isOriginalView &&
                             showOriginalGhosts &&
@@ -1087,12 +1393,40 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                           {/* Active Gantt Bar */}
                           {activeBar.visible && (
                             <div
-                              className={`absolute top-2.5 h-6 rounded-md px-2 flex items-center gap-1.5 text-[10px] font-semibold text-white shadow-xs transition-all overflow-hidden ${
+                              ref={(el) => {
+                                if (el) barRefs.current.set(p.id, el);
+                                else barRefs.current.delete(p.id);
+                              }}
+                              onPointerDown={(e) => {
+                                if (!rowCanDrag || e.button !== 0 || !startDate || !endDate) {
+                                  return;
+                                }
+                                const trackEl = e.currentTarget.parentElement;
+                                if (!trackEl) return;
+                                e.preventDefault();
+                                setDragState({
+                                  projectId: p.id,
+                                  startClientX: e.clientX,
+                                  trackWidth: Math.max(1, trackEl.getBoundingClientRect().width),
+                                  origStart: startDate,
+                                  origEnd: endDate,
+                                  deltaDays: 0,
+                                  previewStart: startDate,
+                                  previewEnd: endDate
+                                });
+                              }}
+                              className={`absolute top-2.5 h-6 rounded-md px-2 flex items-center gap-1.5 text-[10px] font-semibold text-white shadow-xs overflow-hidden select-none ${
+                                isDraggingThis
+                                  ? 'ring-2 ring-blue-500 opacity-90 z-30 cursor-grabbing'
+                                  : rowCanDrag
+                                  ? 'cursor-grab active:cursor-grabbing transition-all'
+                                  : 'transition-all'
+                              } ${
                                 !isActive
                                   ? 'opacity-45 border border-dashed border-white/70'
                                   : ''
                               } ${
-                                conflicts.length > 0 || govWarnings.length > 0
+                                !isDraggingThis && (conflicts.length > 0 || govWarnings.length > 0)
                                   ? govWarnings.some((w) => w.severity === 'error')
                                     ? 'ring-2 ring-red-500 ring-offset-0'
                                     : 'ring-2 ring-amber-400 ring-offset-0'
@@ -1103,11 +1437,31 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                                 width: `${activeBar.widthPct}%`,
                                 backgroundColor: layerCfg.color
                               }}
-                              title={tooltipText}
+                              title={
+                                rowCanDrag
+                                  ? `${tooltipText}\n(Ziehen zum Verschieben)`
+                                  : tooltipText
+                              }
                             >
                               {activeBar.widthPct >= 9 && (
                                 <span className="truncate">
                                   {p.key} · {p.effortDays} PT
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          {isDraggingThis && (
+                            <div
+                              className="absolute -top-4 z-40 px-2 py-0.5 rounded bg-slate-900 text-white text-[10px] font-semibold whitespace-nowrap shadow-md pointer-events-none tabular-nums"
+                              style={{ left: `${Math.min(78, Math.max(0, activeBar.leftPct))}%` }}
+                            >
+                              {formatDateDE(dragState.previewStart)} –{' '}
+                              {formatDateDE(dragState.previewEnd)}
+                              {dragState.deltaDays !== 0 && (
+                                <span className="ml-1 text-blue-300">
+                                  ({dragState.deltaDays > 0 ? '+' : ''}
+                                  {dragState.deltaDays} T.)
                                 </span>
                               )}
                             </div>
@@ -1132,6 +1486,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                 </div>
               ))
             )}
+            </div>
           </div>
         </div>
 
@@ -1163,6 +1518,17 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
               <Flag className="w-3 h-3" />
               Harte Frist
             </span>
+            {todayPct !== null && (
+              <span className="inline-flex items-center gap-1.5 text-blue-700 font-medium">
+                <span className="w-0.5 h-3 bg-blue-600 inline-block" />
+                Heute ({formatDateDE(todayIso)})
+              </span>
+            )}
+            {canDragBars && (
+              <span className="no-print inline-flex items-center gap-1 text-slate-500">
+                ↔ Balken ziehen zum Verschieben
+              </span>
+            )}
           </div>
 
           {unscheduledCount > 0 && (

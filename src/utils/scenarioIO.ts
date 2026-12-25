@@ -2,7 +2,6 @@ import {
   DEFAULT_DEPARTMENTS,
   DEFAULT_LAYERS,
   Department,
-  EffortDistributionBasis,
   EffortProfile,
   LAYER_COLORS,
   LayerConfig,
@@ -48,7 +47,6 @@ export function exportScenarioJson(params: {
   isDemo: boolean;
   horizonMonths: 12 | 15 | 18;
   horizonStartMonth?: string | null;
-  distributionBasis?: EffortDistributionBasis;
   holidays?: string[];
   projects: Project[];
   layers: LayerConfig[];
@@ -74,7 +72,6 @@ export function exportScenarioJson(params: {
     isDemo: params.isDemo,
     horizonMonths: params.horizonMonths,
     horizonStartMonth: params.horizonStartMonth ?? null,
-    distributionBasis: params.distributionBasis ?? 'calendar_days',
     holidays: params.holidays ?? [],
     selectedDepartmentId: params.selectedDepartmentId ?? 'ALL',
     selectedTeam: params.selectedTeam,
@@ -756,8 +753,6 @@ export function parseScenarioJson(
         /^\d{4}-(0[1-9]|1[0-2])$/.test(parsed.horizonStartMonth.trim())
           ? parsed.horizonStartMonth.trim()
           : null,
-      distributionBasis:
-        parsed.distributionBasis === 'workdays' ? 'workdays' : 'calendar_days',
       holidays: normalizeHolidaysList(parsed.holidays),
       selectedDepartmentId,
       selectedTeam,

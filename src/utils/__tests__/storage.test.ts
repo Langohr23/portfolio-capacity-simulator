@@ -50,7 +50,6 @@ describe('storage & scenarioIO', () => {
       isDemo: false,
       horizonMonths: 12,
       horizonStartMonth: '2027-04',
-      distributionBasis: 'workdays',
       holidays: ['2027-01-01', '2027-12-25'],
       projects: [
         {
@@ -124,7 +123,6 @@ describe('storage & scenarioIO', () => {
     expect(loaded?.version).toBe(7);
     expect(loaded?.datasetName).toBe('Aktuelles Portfolio');
     expect(loaded?.horizonStartMonth).toBe('2027-04');
-    expect(loaded?.distributionBasis).toBe('workdays');
     expect(loaded?.holidays).toEqual(['2027-01-01', '2027-12-25']);
     expect(loaded?.projects[0].effortProfile).toBe('frontloaded');
     expect(loaded?.projects[0].requiredSkills).toEqual(['Cloud', 'IAM']);
@@ -164,7 +162,6 @@ describe('storage & scenarioIO', () => {
       datasetName: 'Test-Szenario',
       horizonMonths: 12,
       horizonStartMonth: '2027-05',
-      distributionBasis: 'workdays',
       holidays: ['2027-05-01'],
       projects: [
         {
@@ -218,7 +215,6 @@ describe('storage & scenarioIO', () => {
     if (result.ok) {
       expect(result.data.version).toBe(7);
       expect(result.data.horizonStartMonth).toBe('2027-05');
-      expect(result.data.distributionBasis).toBe('workdays');
       expect(result.data.holidays).toEqual(['2027-05-01']);
       expect(result.data.projects[0].effortProfile).toBe('bell');
       expect(result.data.projects[0].requiredSkills).toEqual(['Security']);

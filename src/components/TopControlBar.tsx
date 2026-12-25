@@ -21,7 +21,6 @@ import {
 import {
   AppView,
   Department,
-  EffortDistributionBasis,
   LayerConfig,
   PersonCapacity,
   PortfolioLayer,
@@ -63,8 +62,6 @@ interface TopControlBarProps {
   onChangeHorizon: (months: 12 | 15 | 18) => void;
   horizonStartMonth?: string | null;
   onChangeHorizonStartMonth?: (month: string | null) => void;
-  distributionBasis?: EffortDistributionBasis;
-  onChangeDistributionBasis?: (basis: EffortDistributionBasis) => void;
   scenarioView: ScenarioView;
   onChangeScenarioView: (view: ScenarioView) => void;
   scenarios?: ScenarioVariant[];
@@ -111,8 +108,6 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
   onChangeHorizon,
   horizonStartMonth = null,
   onChangeHorizonStartMonth,
-  distributionBasis = 'calendar_days',
-  onChangeDistributionBasis,
   scenarioView,
   onChangeScenarioView,
   scenarios = [],
@@ -250,13 +245,6 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
       key: 'startMonth',
       label: `Start: ${horizonStartMonth}`,
       onRemove: () => onChangeHorizonStartMonth(null)
-    });
-  }
-  if (distributionBasis === 'workdays' && onChangeDistributionBasis) {
-    activeFilterChips.push({
-      key: 'basis',
-      label: 'Werktage (Mo–Fr)',
-      onRemove: () => onChangeDistributionBasis('calendar_days')
     });
   }
 
@@ -656,41 +644,6 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
                               Ab heute
                             </button>
                           )}
-                        </div>
-                      </div>
-                    )}
-
-                    {onChangeDistributionBasis && (
-                      <div>
-                        <span className="block font-semibold text-slate-600 mb-1">
-                          Aufwandsverteilung
-                        </span>
-                        <div className="inline-flex w-full items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onChangeDistributionBasis('calendar_days')
-                            }
-                            className={`flex-1 px-2 py-1 rounded-md font-medium transition-colors ${
-                              distributionBasis === 'calendar_days'
-                                ? 'bg-white text-slate-900 shadow-sm font-semibold'
-                                : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                          >
-                            Kalendertage
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onChangeDistributionBasis('workdays')}
-                            className={`flex-1 px-2 py-1 rounded-md font-medium transition-colors ${
-                              distributionBasis === 'workdays'
-                                ? 'bg-blue-50 text-blue-800 shadow-sm font-semibold'
-                                : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                            title="Berücksichtigt Mo–Fr abzgl. konfigurierter Feiertage"
-                          >
-                            Werktage
-                          </button>
                         </div>
                       </div>
                     )}

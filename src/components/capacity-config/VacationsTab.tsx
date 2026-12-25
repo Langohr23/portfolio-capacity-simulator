@@ -355,7 +355,7 @@ export const VacationsTab: React.FC<VacationsTabProps> = ({
               </span>
             </span>
             <span className="text-[11px] font-normal text-slate-500">
-              Wirkt sofort im Modus „Werktage“
+              Wirkt sofort in der Werktags-Verteilung (Mo–Fr)
             </span>
           </button>
 

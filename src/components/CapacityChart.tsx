@@ -12,7 +12,7 @@ import {
   XAxis,
   YAxis
 } from 'recharts';
-import { AlertCircle, ChevronDown, ChevronUp, HelpCircle } from 'lucide-react';
+import { AlertCircle, ChevronDown, ChevronUp, HelpCircle, Wand2 } from 'lucide-react';
 import {
   DEFAULT_LAYERS,
   LayerConfig,
@@ -33,6 +33,7 @@ interface CapacityChartProps {
   compareScenarioColor?: string;
   collapsible?: boolean;
   onSelectMonth?: (monthKey: string) => void;
+  onOpenAutoLevel?: () => void;
 }
 
 interface CustomTooltipProps {
@@ -138,7 +139,8 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
   compareScenarioLabel,
   compareScenarioColor = '#7c3aed',
   collapsible = false,
-  onSelectMonth
+  onSelectMonth,
+  onOpenAutoLevel
 }) => {
   const [showOriginalLine, setShowOriginalLine] = useState(true);
   const [showCompareLine, setShowCompareLine] = useState(true);
@@ -397,6 +399,17 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
               </span>
             )}
           </div>
+          {scenarioView === 'simulated' && onOpenAutoLevel && (
+            <button
+              type="button"
+              onClick={onOpenAutoLevel}
+              className="ml-auto shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white hover:bg-red-100 border border-red-300 text-red-800 text-[11px] font-semibold shadow-xs transition-colors"
+              title="Regelbasierten Engpass-Assistenten mit Vorschau öffnen"
+            >
+              <Wand2 className="w-3.5 h-3.5" />
+              Engpass-Assistent
+            </button>
+          )}
         </div>
       )}
 

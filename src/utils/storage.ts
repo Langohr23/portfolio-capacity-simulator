@@ -1,6 +1,5 @@
 import {
   DEFAULT_LAYERS,
-  EffortDistributionBasis,
   EffortProfile,
   LayerConfig,
   PersistedState,
@@ -169,9 +168,6 @@ export function loadPersistedState(): PersistedState | null {
         /^\d{4}-(0[1-9]|1[0-2])$/.test(parsed.horizonStartMonth.trim())
           ? parsed.horizonStartMonth.trim()
           : null,
-      distributionBasis: (parsed.distributionBasis === 'workdays'
-        ? 'workdays'
-        : 'calendar_days') as EffortDistributionBasis,
       holidays: normalizeHolidaysList(parsed.holidays),
       layers: normalizeLayers(parsed.layers),
       departments: parsed.departments,

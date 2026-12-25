@@ -4,7 +4,6 @@ import {
   DepartmentLoadSummary,
   DepartmentMonthLoad,
   DependencyConflict,
-  EffortDistributionBasis,
   GovernanceWarning,
   LayerConfig,
   LayerMixItem,
@@ -35,6 +34,7 @@ import {
 } from '../types/portfolio';
 import {
   computeProjectMonthlyShares,
+  countWorkdaysInclusive,
   diffDaysInclusive,
   formatDateDE,
   getNextQuarterInfo,
@@ -42,7 +42,6 @@ import {
 } from './dateUtils';
 
 export interface EffortCalcOptions {
-  distributionBasis?: EffortDistributionBasis;
   holidays?: Set<string> | string[];
 }
 
@@ -191,6 +190,15 @@ export function getPersonBaseNetCapacityForMonth(
     return baseNet;
   }
 
+  const totalWorkdays = countWorkdaysInclusive(
+    monthBucket.startIso,
+    monthBucket.endIso
+  );
+  if (totalWorkdays > 0) {
+    const activeWorkdays = countWorkdaysInclusive(effStart, effEnd);
+    if (activeWorkdays <= 0) return 0;
+    return round1(baseNet * (activeWorkdays / totalWorkdays));
+  }
   const totalDays = diffDaysInclusive(monthBucket.startIso, monthBucket.endIso);
   const activeDays = diffDaysInclusive(effStart, effEnd);
   if (totalDays <= 0 || activeDays <= 0) return 0;
@@ -874,7 +882,6 @@ export function calculateMonthlySeries(
   calcOptions?: EffortCalcOptions
 ): MonthlyCapacityPoint[] {
   const holidaysSet = toHolidaysSet(calcOptions?.holidays);
-  const basis = calcOptions?.distributionBasis ?? 'calendar_days';
   const buckets: MonthlyCapacityPoint[] = months.map((m) => {
     const layerDemands: Record<string, number> = {};
     layers.forEach((l) => {
@@ -949,7 +956,6 @@ export function calculateMonthlySeries(
       endDate,
       totalEffort: applicableEffort,
       months,
-      basis,
       holidays: holidaysSet,
       profile: project.effortProfile ?? 'linear'
     });
@@ -1295,7 +1301,6 @@ export function calculatePersonLoadSummaries(
   calcOptions?: EffortCalcOptions
 ): PersonLoadSummary[] {
   const holidaysSet = toHolidaysSet(calcOptions?.holidays);
-  const basis = calcOptions?.distributionBasis ?? 'calendar_days';
   const filteredPeople = people.filter((p) => {
     if (teamFilter !== 'ALL' && p.teamName !== teamFilter) return false;
     if (
@@ -1355,7 +1360,6 @@ export function calculatePersonLoadSummaries(
         endDate,
         totalEffort: personEffort,
         months,
-        basis,
         holidays: holidaysSet,
         profile: project.effortProfile ?? 'linear'
       });
@@ -1833,7 +1837,6 @@ export function calculateMonthProjectBreakdown(params: {
     calcOptions
   } = params;
   const holidaysSet = toHolidaysSet(calcOptions?.holidays);
-  const basis = calcOptions?.distributionBasis ?? 'calendar_days';
 
   const departmentFilter =
     scope.kind === 'department' && scope.id ? scope.id : 'ALL';
@@ -1908,7 +1911,6 @@ export function calculateMonthProjectBreakdown(params: {
       endDate,
       totalEffort: applicableEffort,
       months: [monthBucket],
-      basis,
       holidays: holidaysSet,
       profile: project.effortProfile ?? 'linear'
     })[0];
@@ -2037,7 +2039,6 @@ export function calculateSkillGapSummaries(
   calcOptions?: EffortCalcOptions
 ): SkillGapSummary[] {
   const holidaysSet = toHolidaysSet(calcOptions?.holidays);
-  const basis = calcOptions?.distributionBasis ?? 'calendar_days';
 
   const skillMeta = new Map<
     string,
@@ -2105,7 +2106,6 @@ export function calculateSkillGapSummaries(
       endDate,
       totalEffort: sharePerSkill,
       months,
-      basis,
       holidays: holidaysSet,
       profile: project.effortProfile ?? 'linear'
     });

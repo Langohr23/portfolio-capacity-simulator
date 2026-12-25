@@ -59,8 +59,6 @@ export const DEFAULT_DEPARTMENTS: Department[] = [
   { id: 'dept-service-lizenzen', name: 'Service & Lizenzen', color: '#d97706' }
 ];
 
-export type EffortDistributionBasis = 'calendar_days' | 'workdays';
-
 export type EffortProfile = 'linear' | 'frontloaded' | 'backloaded' | 'bell';
 
 export interface PersonMonthlyCapacityOverride {
@@ -411,7 +409,6 @@ export interface PersistedState {
   isDemo: boolean;
   horizonMonths: 12 | 15 | 18;
   horizonStartMonth?: string | null;
-  distributionBasis?: EffortDistributionBasis;
   holidays?: string[];
   projects: Project[];
   layers: LayerConfig[];

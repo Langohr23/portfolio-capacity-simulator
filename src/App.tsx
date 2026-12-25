@@ -12,6 +12,7 @@ import {
   Users,
   X
 } from 'lucide-react';
+import { AutoLevelPreviewModal } from './components/AutoLevelPreviewModal';
 import { CabDecisionModal } from './components/CabDecisionModal';
 import { CapacityChart } from './components/CapacityChart';
 import { CapacityConfigView, ConfigTab } from './components/CapacityConfigView';
@@ -50,7 +51,6 @@ import {
   DEFAULT_DEPARTMENTS,
   DEFAULT_LAYERS,
   Department,
-  EffortDistributionBasis,
   LayerConfig,
   PersonCapacity,
   PersonMonthlyCapacityOverride,
@@ -89,6 +89,14 @@ import {
   normalizeHolidaysList,
   normalizeVacationsMap
 } from './utils/capacityEngine';
+import {
+  ValidatedAiPatchItem,
+  applyAiPatchItems
+} from './utils/aiPatchImporter';
+import {
+  LevelingProposal,
+  applyLevelingProposals
+} from './utils/levelingEngine';
 import {
   AnonymizedExportOptions,
   buildAnonymizedPlanExport
@@ -183,10 +191,6 @@ export function App() {
   const [horizonStartMonth, setHorizonStartMonth] = useState<string>(
     () => initialPersisted?.horizonStartMonth ?? ''
   );
-  const [distributionBasis, setDistributionBasis] =
-    useState<EffortDistributionBasis>(
-      () => initialPersisted?.distributionBasis ?? 'calendar_days'
-    );
   const [holidays, setHolidays] = useState<string[]>(() =>
     normalizeHolidaysList(initialPersisted?.holidays ?? [])
   );
@@ -258,6 +262,7 @@ export function App() {
     targetProjectId?: string;
   } | null>(null);
   const [cascadeMode, setCascadeMode] = useState<CascadeShiftMode>('months');
+  const [autoLevelModalOpen, setAutoLevelModalOpen] = useState(false);
   const [scenarioModal, setScenarioModal] = useState<
     | { mode: 'create'; sourceScenarioId: string }
     | { mode: 'edit'; scenarioId: string }
@@ -280,6 +285,7 @@ export function App() {
     !vacationModalPersonId &&
     !scenarioModal &&
     !createProjectModal.open &&
+    !autoLevelModalOpen &&
     !bottleneckDrilldown;
 
   const {
@@ -407,7 +413,6 @@ export function App() {
         isDemo,
         horizonMonths,
         horizonStartMonth: horizonStartMonth || undefined,
-        distributionBasis,
         holidays,
         projects,
         layers,
@@ -431,7 +436,6 @@ export function App() {
     isDemo,
     horizonMonths,
     horizonStartMonth,
-    distributionBasis,
     holidays,
     jiraBaseUrl,
     scenarios,
@@ -476,10 +480,9 @@ export function App() {
 
   const calcOptions = useMemo<EffortCalcOptions>(
     () => ({
-      distributionBasis,
       holidays
     }),
-    [distributionBasis, holidays]
+    [holidays]
   );
 
   const handleLoadDemo = () => {
@@ -534,7 +537,6 @@ export function App() {
     setDatasetName('');
     setIsDemo(false);
     setHorizonStartMonth('');
-    setDistributionBasis('calendar_days');
     setHolidays([]);
     resetAllFilters();
     setScenarioView('simulated');
@@ -664,6 +666,116 @@ export function App() {
     setNotification({
       type: 'success',
       message: `Neue Variante „${trimmedName}“ aus „${source.name}“ angelegt.`
+    });
+  };
+
+  const createScenarioVariantWithProjects = (
+    rawName: string,
+    description: string,
+    nextProjects: Project[]
+  ) => {
+    if (scenarios.length >= MAX_SCENARIOS) return;
+    const source = activeScenario;
+    const trimmedName = rawName.trim() || 'Neue Variante';
+    if (!source) return;
+    const baseIds = new Set(baseProjects.map((p) => p.id));
+    const nextBaseSlice = nextProjects.filter((p) => baseIds.has(p.id));
+    const nextAdded = nextProjects
+      .filter((p) => !baseIds.has(p.id) && p.isWhatIf)
+      .map((p) => ({ ...p, isWhatIf: true }));
+    const id = createScenarioId(trimmedName, scenarios);
+    const color = SCENARIO_COLORS[scenarios.length % SCENARIO_COLORS.length];
+    const variant: ScenarioVariant = {
+      id,
+      name: trimmedName,
+      description,
+      color,
+      overrides: computeOverridesFromProjects(baseProjects, nextBaseSlice),
+      ...(nextAdded.length > 0 ? { addedProjects: nextAdded } : {}),
+      appliedChangeIds: []
+    };
+    commitHistory(`Variante „${trimmedName}“ angelegt`, (prev) => ({
+      scenarios: [...prev.scenarios, variant],
+      activeScenarioId: id,
+      compareScenarioId: source.id
+    }));
+    setScenarioView('simulated');
+    setActiveView('projects');
+    setNotification({
+      type: 'success',
+      message: `Neue Variante „${trimmedName}“ angelegt und mit „${source.name}“ verglichen.`
+    });
+  };
+
+  const handleApplyLevelingProposals = (
+    proposals: LevelingProposal[],
+    target: 'active' | 'new-variant',
+    variantName?: string
+  ) => {
+    if (proposals.length === 0) return;
+    const nextProjects = applyLevelingProposals(projects, proposals);
+    const touchedIds = new Set<string>();
+    proposals.forEach((p) => {
+      touchedIds.add(p.projectId);
+      p.cascadedChanges.forEach((c) => touchedIds.add(c.projectId));
+    });
+    setAutoLevelModalOpen(false);
+    if (target === 'new-variant') {
+      createScenarioVariantWithProjects(
+        variantName || 'Entzerrung',
+        `Auto-Entzerrung (${proposals.length} Maßnahmen)`,
+        nextProjects
+      );
+      return;
+    }
+    commitProjectChange(
+      `Auto-Entzerrung (${proposals.length} Maßnahmen)`,
+      () => nextProjects,
+      Array.from(touchedIds)
+    );
+    setNotification({
+      type: 'success',
+      message: `${proposals.length} Entlastungsvorschläge in „${
+        activeScenario?.name || 'Simuliert'
+      }“ übernommen.`,
+      undoAction: () => {
+        undo();
+        setNotification(null);
+      }
+    });
+  };
+
+  const handleApplyAiPatch = (
+    items: ValidatedAiPatchItem[],
+    target: 'active' | 'new-variant',
+    variantName?: string
+  ) => {
+    if (items.length === 0) return;
+    const nextProjects = applyAiPatchItems(projects, items);
+    const touchedIds = items.map((i) => i.projectId);
+    if (target === 'new-variant') {
+      createScenarioVariantWithProjects(
+        variantName || 'KI-Vorschlag',
+        `KI-Round-Trip (${items.length} Änderungen)`,
+        nextProjects
+      );
+      return;
+    }
+    commitProjectChange(
+      `KI-Vorschlag (${items.length} Änderungen)`,
+      () => nextProjects,
+      touchedIds
+    );
+    setActiveView('projects');
+    setNotification({
+      type: 'success',
+      message: `${items.length} KI-Änderungen in „${
+        activeScenario?.name || 'Simuliert'
+      }“ übernommen.`,
+      undoAction: () => {
+        undo();
+        setNotification(null);
+      }
     });
   };
 
@@ -1607,7 +1719,6 @@ export function App() {
       isDemo,
       horizonMonths,
       horizonStartMonth: horizonStartMonth || undefined,
-      distributionBasis,
       holidays,
       projects,
       layers,
@@ -1662,7 +1773,6 @@ export function App() {
     setIsDemo(loaded.isDemo);
     setHorizonMonths(loaded.horizonMonths);
     setHorizonStartMonth(loaded.horizonStartMonth ?? '');
-    setDistributionBasis(loaded.distributionBasis ?? 'calendar_days');
     setHolidays(normalizeHolidaysList(loaded.holidays ?? []));
     applyFilterState({
       selectedDepartmentId: loaded.selectedDepartmentId ?? 'ALL',
@@ -2573,8 +2683,6 @@ export function App() {
               onChangeHorizon={setHorizonMonths}
               horizonStartMonth={horizonStartMonth}
               onChangeHorizonStartMonth={(m) => setHorizonStartMonth(m ?? '')}
-              distributionBasis={distributionBasis}
-              onChangeDistributionBasis={setDistributionBasis}
               scenarioView={scenarioView}
               onChangeScenarioView={setScenarioView}
               scenarios={scenarios}
@@ -2724,6 +2832,7 @@ export function App() {
                   compareScenarioLabel={compareScenario?.name ?? null}
                   compareScenarioColor={compareScenario?.color}
                   collapsible
+                  onOpenAutoLevel={() => setAutoLevelModalOpen(true)}
                   onSelectMonth={(monthKey) => {
                     if (
                       selectedPersonId !== 'ALL' &&
@@ -3054,6 +3163,15 @@ export function App() {
                 scenarioView={scenarioView}
                 horizonMonths={horizonMonths}
                 onBuildAnonymizedExport={handleBuildAnonymizedExport}
+                projects={projects}
+                layers={layers}
+                teamCapacities={teamCapacities}
+                people={people}
+                months={months}
+                calcOptions={calcOptions}
+                scenariosCount={scenarios.length}
+                maxScenarios={MAX_SCENARIOS}
+                onApplyAiPatch={handleApplyAiPatch}
                 onResetSimulation={handleResetSimulation}
                 onClearLocalData={handleClearLocalData}
                 onBackToProjects={() => setActiveView('projects')}
@@ -3147,6 +3265,26 @@ export function App() {
         onShiftMonths={handleShiftMonths}
         onPauseProject={(projectId) => handleChangeStatus(projectId, 'paused')}
         onOpenProjectDrawer={handleOpenProjectDrawer}
+      />
+
+      <AutoLevelPreviewModal
+        isOpen={autoLevelModalOpen}
+        projects={projects}
+        layers={layers}
+        teamCapacities={teamCapacities}
+        people={people}
+        months={months}
+        teamFilter={selectedTeam}
+        layerFilter={selectedLayer}
+        personFilter={selectedPersonId}
+        resourceTypeFilter={selectedResourceType}
+        departmentFilter={selectedDepartmentId}
+        calcOptions={calcOptions}
+        scenariosCount={scenarios.length}
+        maxScenarios={MAX_SCENARIOS}
+        activeScenarioName={activeScenario?.name}
+        onClose={() => setAutoLevelModalOpen(false)}
+        onApply={handleApplyLevelingProposals}
       />
 
       <CreateProjectModal

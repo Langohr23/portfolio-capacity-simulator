@@ -278,7 +278,6 @@ function distributeEffortByMonth(
     endDate,
     totalEffort: effort,
     months,
-    basis: calcOptions?.distributionBasis ?? 'calendar_days',
     holidays: holidaysSet,
     profile: profile ?? 'linear'
   });
@@ -862,7 +861,7 @@ export function buildAnonymizedAiPrompt(
     '1. Kurzdiagnose der größten Engpassmonate (Gesamt, Abteilungen, Teams, Urlaubseffekte).',
     '2. Konkrete Maßnahmenliste (Projekt-Key, Aktion: verschieben/pausieren/rebalancen, neuer Zeitraum, Begründung, betroffenes Team).',
     '3. Offene Risiken (Verletzung von `hardDeadline`, `dependencies`, `exclusiveGroup`, `skillPools`).',
-    '4. Optional am Ende einen kompakten JSON-Vorschlag im Format `[{ "key": "...", "startDate": "YYYY-MM-DD", "endDate": "YYYY-MM-DD", "status": "active|paused", "reason": "..." }]`.',
+    '4. Optional am Ende einen kompakten JSON-Vorschlag im Format `[{ "key": "...", "startDate": "YYYY-MM-DD", "endDate": "YYYY-MM-DD", "status": "active|paused", "reason": "..." }]` (direkt wieder importierbar unter Daten → KI-Vorschlag importieren).',
     '',
     'Datenbasis (JSON):',
     '```json',

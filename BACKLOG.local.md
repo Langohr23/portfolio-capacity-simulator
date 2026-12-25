@@ -3,20 +3,18 @@
 
 ## Priorität Hoch
 
-### Phase 5: Auto-Entzerrung, KI-Round-Trip & Interaktives Gantt
-
-- [ ] **Regelbasierter Engpass-Assistent (`src/utils/levelingEngine.ts`, `AutoLevelPreviewModal.tsx`):** Deterministische Entlastungsvorschläge unter Wahrung von `isMandatory`, `hardDeadline` und `dependencies` (nach niedrigstem `score`), einzeln an-/abwählbar mit KPI-Vorschau und Übernahme ins Szenario oder als neue Variante
-- [ ] **KI-Round-Trip / Patch-Import (`src/utils/aiPatchImporter.ts`, `DataManagementView.tsx`):** Import und Validierung anonymisierter JSON-Vorschläge (`key`, `startDate`, `endDate`, `status`, `reason`) inkl. Diff-/KPI-Vorschau und Übernahme als neue What-If-Szenario-Variante
-- [ ] **Interaktives Gantt (`PresentationView.tsx`):** Horizontales Verschieben per Drag & Drop (mit CAB-Guard & Kaskaden-Vorschau), vertikale „Heute“-Linie sowie optional einblendbare SVG-Abhängigkeitspfeile
-
 ## Ideen / Mittelfristig
 
 ## Später / Nice-to-have
 
 ## Erledigt
 
+- [x] **Regelbasierter Engpass-Assistent (`src/utils/levelingEngine.ts`, `AutoLevelPreviewModal.tsx`):** Deterministische Entlastungsvorschläge unter Wahrung von `isMandatory`, `hardDeadline` und `dependencies` (nach niedrigstem `score`), einzeln an-/abwählbar mit KPI-Vorschau und Übernahme ins Szenario oder als neue Variante (Einstieg im Überlastungs-Banner des Kapazitäts-Charts)
+- [x] **KI-Round-Trip / Patch-Import (`src/utils/aiPatchImporter.ts`, `AiPatchImportCard.tsx`, `DataManagementView.tsx`):** Import und Validierung anonymisierter JSON-Vorschläge (`key`, `startDate`, `endDate`, `status`, `reason` — inkl. Markdown-Codeblock-Extraktion) mit Diff-/KPI-Vorschau, Pflicht-/Frist-Warnungen und Übernahme ins Szenario oder als neue What-If-Szenario-Variante
+- [x] **Interaktives Gantt (`PresentationView.tsx`):** Horizontales Verschieben per Drag & Drop (mit CAB-Guard & Kaskaden-Vorschau), vertikale „Heute“-Linie sowie optional einblendbare SVG-Abhängigkeitspfeile (Konflikte rot markiert)
+
 - [x] **Wählbarer Planungs-Startmonat & Quartalsansicht:** Optionales `horizonStartMonth` (`YYYY-MM`) mit Schnell-Reset „Ab heute“ in `TopControlBar.tsx` sowie Umschalter `Monate / Quartale` in Abteilungs-/Team-/Personen-/Skill-Heatmaps und `PresentationView.tsx`
-- [x] **Werktags-Verteilung & Aufwandsprofile:** Optionale globale Verteilungsbasis `workdays` (inkl. optionaler Feiertagsliste & DE-Feiertage-Loader in `VacationsTab.tsx`) sowie Aufwandsprofile pro Projekt (`linear`, `frontloaded`, `backloaded`, `bell`) im `ProjectDetailDrawer.tsx`
+- [x] **Werktags-Verteilung & Aufwandsprofile:** Durchgehende Werktags-Verteilung (Mo–Fr, inkl. optionaler Feiertagsliste & DE-Feiertage-Loader in `VacationsTab.tsx`) sowie Aufwandsprofile pro Projekt (`linear`, `frontloaded`, `backloaded`, `bell`) im `ProjectDetailDrawer.tsx`
 - [x] **Zeitlich begrenzte Kapazitäten (Eintrittsdatum & Monats-Overrides):** Optionales `startDate` und `capacityOverrides` (`gross`, `runPct`) pro Person in `getPersonBaseNetCapacityForMonth` sowie Pflege in `PeopleTab.tsx` und `PersonVacationModal.tsx`
 - [x] **Skill-Bedarf & Skill-Gap-Analyse:** Optionale `requiredSkills` pro Projekt, `Skill-Match`-Hervorhebung im `ProjectDetailDrawer.tsx` und neuer Tab *Skills & SPOF* (`SkillGapOverview.tsx`) mit Warnungen bei fehlenden Skills, SPOF (Headcount = 1) und Engpässen
 - [x] **Optionale externe Kosten / Budget-Sicht:** Optionales `dayRate` (€/PT) für externe Ressourcen (strikt ausgeschlossen im KI-Export!) mit Kosten-/Delta-Spalte im `ScenarioComparisonPanel.tsx` und optionaler 5. KPI-Karte `Ext. Budget (Horizont)` in `KpiCards.tsx`

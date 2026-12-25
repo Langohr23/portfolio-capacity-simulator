@@ -1,5 +1,4 @@
 import {
-  EffortDistributionBasis,
   EffortProfile,
   MonthBucket,
   QuarterBucket
@@ -257,8 +256,9 @@ function getEffortProfileWeight(
 
 /**
  * Computes each visible MonthBucket's unrounded effort share for an active project,
- * respecting distribution basis ('calendar_days' vs 'workdays' minus holidays)
- * and effort profile ('linear', 'frontloaded', 'backloaded', 'bell').
+ * always based on workdays (Mon–Fri, minus optional holidays) and the project's
+ * effort profile ('linear', 'frontloaded', 'backloaded', 'bell').
+ * Falls back to calendar days only if a range contains 0 workdays (e.g. weekend-only).
  * Normalizes weights across the project's FULL duration so total sum across all
  * project months equals totalEffort.
  */
@@ -267,7 +267,6 @@ export function computeProjectMonthlyShares(params: {
   endDate: string;
   totalEffort: number;
   months: MonthBucket[];
-  basis?: EffortDistributionBasis;
   holidays?: Set<string>;
   profile?: EffortProfile;
 }): number[] {
@@ -276,7 +275,6 @@ export function computeProjectMonthlyShares(params: {
     endDate,
     totalEffort,
     months,
-    basis = 'calendar_days',
     holidays,
     profile = 'linear'
   } = params;
@@ -302,10 +300,7 @@ export function computeProjectMonthlyShares(params: {
     const ovStart = startDate > mStart ? startDate : mStart;
     const ovEnd = endDate < mEnd ? endDate : mEnd;
     const calDays = diffDaysInclusive(ovStart, ovEnd);
-    const workDays =
-      basis === 'workdays'
-        ? countWorkdaysInclusive(ovStart, ovEnd, holidays)
-        : calDays;
+    const workDays = countWorkdaysInclusive(ovStart, ovEnd, holidays);
     span.push({
       key: `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}`,
       calDays,
@@ -321,7 +316,7 @@ export function computeProjectMonthlyShares(params: {
   if (span.length === 0) return shares;
 
   const totalWorkDays = span.reduce((s, item) => s + item.workDays, 0);
-  const useWorkdays = basis === 'workdays' && totalWorkDays > 0;
+  const useWorkdays = totalWorkDays > 0;
 
   const weightsByKey = new Map<string, number>();
   let totalWeight = 0;

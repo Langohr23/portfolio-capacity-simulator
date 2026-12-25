@@ -22,10 +22,13 @@ import {
 import {
   Department,
   LayerConfig,
+  MonthBucket,
   PersonCapacity,
+  Project,
   ScenarioView,
   TeamCapacity
 } from '../types/portfolio';
+import { ValidatedAiPatchItem } from '../utils/aiPatchImporter';
 import {
   AnonymizedExportOptions,
   AnonymizedPortfolioExport,
@@ -33,6 +36,7 @@ import {
   exportAnonymizedPlanCsv,
   exportAnonymizedPlanJson
 } from '../utils/anonymizedExporter';
+import { EffortCalcOptions } from '../utils/capacityEngine';
 import {
   CapacityImportMode,
   ParsedCapacitiesData,
@@ -40,6 +44,7 @@ import {
 } from '../utils/capacityIO';
 import { triggerTextDownload } from '../utils/csvExporter';
 import { generateSampleJiraCsv } from '../utils/csvImporter';
+import { AiPatchImportCard } from './AiPatchImportCard';
 
 interface DataManagementViewProps {
   datasetName: string;
@@ -72,6 +77,19 @@ interface DataManagementViewProps {
   onBuildAnonymizedExport: (
     options: AnonymizedExportOptions
   ) => AnonymizedPortfolioExport;
+  projects: Project[];
+  layers: LayerConfig[];
+  teamCapacities: TeamCapacity[];
+  people: PersonCapacity[];
+  months: MonthBucket[];
+  calcOptions?: EffortCalcOptions;
+  scenariosCount: number;
+  maxScenarios: number;
+  onApplyAiPatch: (
+    items: ValidatedAiPatchItem[],
+    target: 'active' | 'new-variant',
+    variantName?: string
+  ) => void;
   onResetSimulation: () => void;
   onClearLocalData: () => void;
   onBackToProjects: () => void;
@@ -99,6 +117,15 @@ export const DataManagementView: React.FC<DataManagementViewProps> = ({
   scenarioView,
   horizonMonths,
   onBuildAnonymizedExport,
+  projects,
+  layers,
+  teamCapacities,
+  people,
+  months,
+  calcOptions,
+  scenariosCount,
+  maxScenarios,
+  onApplyAiPatch,
   onResetSimulation,
   onClearLocalData,
   onBackToProjects
@@ -795,6 +822,19 @@ export const DataManagementView: React.FC<DataManagementViewProps> = ({
               )}
             </div>
           </div>
+
+          {/* Card 6 (Full Width): AI Round-Trip Patch Import */}
+          <AiPatchImportCard
+            projects={projects}
+            layers={layers}
+            teamCapacities={teamCapacities}
+            people={people}
+            months={months}
+            calcOptions={calcOptions}
+            scenariosCount={scenariosCount}
+            maxScenarios={maxScenarios}
+            onApply={onApplyAiPatch}
+          />
         </div>
       </div>
     </section>
