@@ -14,9 +14,10 @@
 ## Später / Nice-to-have
 
 - [ ] Automatischer CI-Build-Check bei jedem Push auf `main` (`.github/workflows/ci.yml`)
-- [ ] Abwesenheiten / Urlaubszeiten pro Person monatsgenau pflegen
 
 ## Erledigt
+
+- [x] **Abwesenheiten / Urlaubszeiten pro Person monatsgenau pflegen:** `vacations: Record<string, number>` im Datenmodell (`v6`), automatische Werktags-Verteilung (`Mo–Fr`) über Zeitraum-Assistent, Matrix-Tab **Urlaube** unter *Organisation & Kapazitäten*, Schnellzugriff-Dialog direkt an der Personen-Heatmap, transparente Heatmap-/Chart-Markierung, Kapazitäts-Begrenzung auf min. `0 PT` sowie Persistenz in `localStorage`, Kapazitäten-JSON und Szenario-JSON
 
 - [x] **KI-Export (ohne Personenbezug):** Aggregierter Export (`src/utils/anonymizedExporter.ts`) ohne Personennamen, Personen-IDs, Projektleiter, Dienstleister, Notizen oder Jira-URLs — mit Team-/Abteilungs-/Skill-Pools, Intern/Extern-Aufteilung, JSON-Download, Zwischenablage-Kopie, reduzierter CSV-Projektliste, Option „Projekttitel auslassen“ und Vorschau in *Import / Export & Datenverwaltung*
 - [x] `README.md` um 6 aktuelle Screenshots der Anwendung (mit Beispiel-Portfolio unter `docs/screenshots/`) erweitert

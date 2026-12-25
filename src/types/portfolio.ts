@@ -70,6 +70,7 @@ export interface PersonCapacity {
   resourceType?: ResourceType;
   vendor?: string;
   contractEndDate?: string | null;
+  vacations?: Record<string, number>; // YYYY-MM -> planned vacation/absence PT
 }
 
 export function getPersonResourceType(person: PersonCapacity): ResourceType {
@@ -86,6 +87,8 @@ export interface PersonMonthLoad {
   shortLabel: string;
   label: string;
   demand: number;
+  baseNetCapacity?: number;
+  vacationPt?: number;
   netCapacity?: number;
   utilizationPct: number;
   isOverloaded: boolean;
@@ -100,6 +103,7 @@ export interface PersonLoadSummary {
   peakMonthLabel: string | null;
   overloadedMonthsCount: number;
   afterContractEndMonthsCount?: number;
+  totalVacationPtInHorizon?: number;
   activeProjectsCount: number;
   totalAssignedEffortPt: number;
   monthlyLoads: PersonMonthLoad[];
@@ -110,6 +114,8 @@ export interface DepartmentMonthLoad {
   shortLabel: string;
   label: string;
   demand: number;
+  baseNetCapacity?: number;
+  vacationPt?: number;
   netCapacity?: number;
   utilizationPct: number;
   isOverloaded: boolean;
@@ -222,6 +228,7 @@ export interface MonthlyCapacityPoint {
   layerDemands: Record<string, number>;
   totalDemand: number;
   netCapacity: number;
+  vacationPt?: number;
   utilizationPct: number;
   isOverloaded: boolean;
   overloadDelta: number;

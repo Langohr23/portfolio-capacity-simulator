@@ -54,6 +54,12 @@ function demoContractEnd(offsetMonths: number): string {
   return toIsoDate(ey, em, daysInMonth(ey, em));
 }
 
+function demoMonthKey(offsetMonths: number): string {
+  const { year, month } = getCurrentMonthStart();
+  const baseFirst = toIsoDate(year, month, 1);
+  return addMonthsISO(baseFirst, offsetMonths).slice(0, 7);
+}
+
 export const DEMO_PEOPLE: PersonCapacity[] = [
   {
     id: 'p-anna-weber',
@@ -62,7 +68,11 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     skills: ['NIS2', 'KRITIS', 'Compliance'],
     grossCapacityPerMonth: 20,
     runPct: 40,
-    resourceType: 'internal'
+    resourceType: 'internal',
+    vacations: {
+      [demoMonthKey(3)]: 10,
+      [demoMonthKey(7)]: 5
+    }
   },
   {
     id: 'p-lukas-klein',
@@ -71,7 +81,11 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     skills: ['IAM', 'Zero-Trust', 'Vault'],
     grossCapacityPerMonth: 20,
     runPct: 40,
-    resourceType: 'internal'
+    resourceType: 'internal',
+    vacations: {
+      [demoMonthKey(4)]: 8,
+      [demoMonthKey(8)]: 4
+    }
   },
   {
     id: 'p-miriam-koch',
@@ -80,7 +94,8 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     skills: ['SIEM', 'SOC', 'SOAR'],
     grossCapacityPerMonth: 18,
     runPct: 40,
-    resourceType: 'internal'
+    resourceType: 'internal',
+    vacations: {}
   },
   {
     id: 'p-jonas-becker',
@@ -89,7 +104,10 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     skills: ['Kubernetes', 'AWS', 'Landing Zone'],
     grossCapacityPerMonth: 20,
     runPct: 40,
-    resourceType: 'internal'
+    resourceType: 'internal',
+    vacations: {
+      [demoMonthKey(2)]: 10
+    }
   },
   {
     id: 'p-elena-wagner',
@@ -98,7 +116,8 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     skills: ['Terraform', 'FinOps', 'CI/CD'],
     grossCapacityPerMonth: 20,
     runPct: 40,
-    resourceType: 'internal'
+    resourceType: 'internal',
+    vacations: {}
   },
   {
     id: 'p-timo-schulz',
@@ -109,7 +128,8 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     runPct: 10,
     resourceType: 'external',
     vendor: 'SecConsult GmbH',
-    contractEndDate: demoContractEnd(3)
+    contractEndDate: demoContractEnd(3),
+    vacations: {}
   },
   {
     id: 'p-stefan-hoffmann',
@@ -118,7 +138,11 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     skills: ['SAP S/4HANA', 'ABAP', 'Interfaces'],
     grossCapacityPerMonth: 20,
     runPct: 40,
-    resourceType: 'internal'
+    resourceType: 'internal',
+    vacations: {
+      [demoMonthKey(5)]: 10,
+      [demoMonthKey(9)]: 5
+    }
   },
   {
     id: 'p-katrin-bauer',
@@ -129,7 +153,8 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     runPct: 10,
     resourceType: 'external',
     vendor: 'ERP Partners AG',
-    contractEndDate: demoContractEnd(5)
+    contractEndDate: demoContractEnd(5),
+    vacations: {}
   },
   {
     id: 'p-markus-neumann',
@@ -138,7 +163,10 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     skills: ['Data Mesh', 'Governance', 'BI'],
     grossCapacityPerMonth: 20,
     runPct: 40,
-    resourceType: 'internal'
+    resourceType: 'internal',
+    vacations: {
+      [demoMonthKey(3)]: 6
+    }
   },
   {
     id: 'p-sophie-richter',
@@ -147,7 +175,8 @@ export const DEMO_PEOPLE: PersonCapacity[] = [
     skills: ['GenAI', 'MLOps', 'Fraud'],
     grossCapacityPerMonth: 18,
     runPct: 40,
-    resourceType: 'internal'
+    resourceType: 'internal',
+    vacations: {}
   }
 ];
 
@@ -549,6 +578,10 @@ export function createDemoPortfolio(): {
     layers: DEFAULT_LAYERS.map((l) => ({ ...l })),
     departments: DEMO_DEPARTMENTS.map((d) => ({ ...d })),
     teams: DEMO_TEAMS.map((t) => ({ ...t })),
-    people: DEMO_PEOPLE.map((p) => ({ ...p, skills: [...p.skills] }))
+    people: DEMO_PEOPLE.map((p) => ({
+      ...p,
+      skills: [...p.skills],
+      vacations: p.vacations ? { ...p.vacations } : {}
+    }))
   };
 }

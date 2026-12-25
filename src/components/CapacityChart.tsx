@@ -96,6 +96,12 @@ const CustomChartTooltip: React.FC<CustomTooltipProps> = ({
           <span>Project-Kapazität</span>
           <span>{point.netCapacity.toFixed(1)} PT</span>
         </div>
+        {(point.vacationPt ?? 0) > 0 && (
+          <div className="flex items-center justify-between text-sky-700 font-medium">
+            <span>Urlaube / Abwesenheiten</span>
+            <span>−{(point.vacationPt ?? 0).toFixed(1)} PT</span>
+          </div>
+        )}
         {scenarioView === 'simulated' &&
           point.originalTotalDemand !== undefined &&
           Math.abs(point.originalTotalDemand - point.totalDemand) > 0.1 && (
@@ -162,6 +168,10 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
     });
     return { min, max, varies: Math.abs(max - min) > 0.05 };
   }, [data]);
+  const hasVacationsInSeries = useMemo(
+    () => data.some((d) => (d.vacationPt ?? 0) > 0),
+    [data]
+  );
   const overloadedMonths = useMemo(
     () => data.filter((d) => d.isOverloaded),
     [data]
@@ -230,11 +240,17 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
             </span>
             /Mon.
           </span>
-          {capacityRange.varies && (
+          {capacityRange.varies ? (
             <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 font-semibold">
-              Veränderliche Kapazität (Vertragsende Externer)
+              {hasVacationsInSeries
+                ? 'Variable Kapazität (Urlaube / Vertragsenden)'
+                : 'Veränderliche Kapazität (Vertragsende Externer)'}
             </span>
-          )}
+          ) : hasVacationsInSeries ? (
+            <span className="text-[11px] px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-800 font-semibold">
+              Urlaube berücksichtigt
+            </span>
+          ) : null}
           {collapsed && overloadedMonths.length > 0 && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-red-700 text-[11px] font-semibold">
               <AlertCircle className="w-3 h-3" />

@@ -130,6 +130,61 @@ export function diffDaysInclusive(startIso: string, endIso: string): number {
 }
 
 /**
+ * Counts weekdays (Mon-Fri) inclusive between two ISO dates using UTC dates.
+ * Returns 0 if either date is invalid or endIso < startIso.
+ */
+export function countWeekdaysInclusive(startIso: string, endIso: string): number {
+  const s = isoToUtcMs(startIso);
+  const e = isoToUtcMs(endIso);
+  if (Number.isNaN(s) || Number.isNaN(e) || e < s) return 0;
+  let count = 0;
+  for (let ms = s; ms <= e; ms += MS_PER_DAY) {
+    const day = new Date(ms).getUTCDay();
+    if (day !== 0 && day !== 6) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * Splits a vacation date range [startIso, endIso] into Mon-Fri working days
+ * per affected calendar month (YYYY-MM -> workdays). Omits months with 0 workdays.
+ */
+export function distributeVacationRangeByMonth(
+  startIso: string,
+  endIso: string
+): Record<string, number> {
+  const startParts = parseIsoParts(startIso);
+  const endParts = parseIsoParts(endIso);
+  if (!startParts || !endParts || endIso < startIso) {
+    return {};
+  }
+  const result: Record<string, number> = {};
+  let year = startParts.year;
+  let month = startParts.month;
+
+  while (year < endParts.year || (year === endParts.year && month <= endParts.month)) {
+    const monthStart = toIsoDate(year, month, 1);
+    const monthEnd = toIsoDate(year, month, daysInMonth(year, month));
+    const overlapStart = startIso > monthStart ? startIso : monthStart;
+    const overlapEnd = endIso < monthEnd ? endIso : monthEnd;
+    const workdays = countWeekdaysInclusive(overlapStart, overlapEnd);
+    if (workdays > 0) {
+      const monthKey = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`;
+      result[monthKey] = workdays;
+    }
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+  }
+
+  return result;
+}
+
+/**
  * Adds deltaDays (UTC) to an ISO date string (YYYY-MM-DD).
  */
 export function addDaysISO(iso: string, deltaDays: number): string {

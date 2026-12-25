@@ -19,6 +19,7 @@ import { DataManagementView } from './components/DataManagementView';
 import { DepartmentWorkloadOverview } from './components/DepartmentWorkloadOverview';
 import { EmptyStateLanding } from './components/EmptyStateLanding';
 import { KpiCards } from './components/KpiCards';
+import { PersonVacationModal } from './components/PersonVacationModal';
 import { PersonWorkloadOverview } from './components/PersonWorkloadOverview';
 import { PresentationView } from './components/PresentationView';
 import {
@@ -69,7 +70,8 @@ import {
   getProjectLeadIdForMode,
   getUnassignedProjectEffort,
   isProjectMandatory,
-  isProjectModified
+  isProjectModified,
+  normalizeVacationsMap
 } from './utils/capacityEngine';
 import {
   AnonymizedExportOptions,
@@ -246,6 +248,9 @@ export function App() {
   const [isPresentationFocus, setIsPresentationFocus] = useState(false);
   const [capacityConfigTab, setCapacityConfigTab] =
     useState<ConfigTab>('people');
+  const [vacationModalPersonId, setVacationModalPersonId] = useState<
+    string | null
+  >(null);
   const [projectDrawer, setProjectDrawer] = useState<{
     projectId: string;
     initialTab: ProjectDrawerTab;
@@ -287,7 +292,7 @@ export function App() {
   useEffect(() => {
     if (baseProjects.length > 0) {
       savePersistedState({
-        version: 5,
+        version: 6,
         datasetName,
         isDemo,
         horizonMonths,
@@ -1139,7 +1144,11 @@ export function App() {
   };
 
   const handleQuickAddPerson = (newPerson: PersonCapacity) => {
-    setPeople((prev) => [...prev, newPerson]);
+    const normalizedPerson: PersonCapacity = {
+      ...newPerson,
+      vacations: normalizeVacationsMap(newPerson.vacations)
+    };
+    setPeople((prev) => [...prev, normalizedPerson]);
     setTeamCapacities((prev) => {
       if (
         prev.some(
@@ -1157,6 +1166,28 @@ export function App() {
           runPct: newPerson.runPct
         }
       ];
+    });
+  };
+
+  const handleSavePersonVacations = (
+    personId: string,
+    vacations: Record<string, number>
+  ) => {
+    const normalized = normalizeVacationsMap(vacations);
+    let targetName = '';
+    setPeople((prev) =>
+      prev.map((p) => {
+        if (p.id !== personId) return p;
+        targetName = p.name;
+        return { ...p, vacations: normalized };
+      })
+    );
+    setVacationModalPersonId(null);
+    setNotification({
+      type: 'success',
+      message: targetName
+        ? `Urlaube / Abwesenheiten für ${targetName} gespeichert.`
+        : 'Urlaube / Abwesenheiten gespeichert.'
     });
   };
 
@@ -2281,6 +2312,13 @@ export function App() {
                         setCapacityConfigTab('people');
                         setActiveView('capacity-config');
                       }}
+                      onEditPersonVacations={(personId) =>
+                        setVacationModalPersonId(personId)
+                      }
+                      onOpenVacationsTab={() => {
+                        setCapacityConfigTab('vacations');
+                        setActiveView('capacity-config');
+                      }}
                       embedded
                     />
                   ) : analysisTab === 'scenarios' ? (
@@ -2419,6 +2457,7 @@ export function App() {
                 departments={departments}
                 teams={teamCapacities}
                 people={people}
+                months={months}
                 projectCountByTeam={projectCountByTeam}
                 projectCountByLayer={projectCountByLayer}
                 assignedPersonIds={assignedPersonIds}
@@ -2430,6 +2469,18 @@ export function App() {
           </main>
         </>
       )}
+
+      <PersonVacationModal
+        isOpen={vacationModalPersonId !== null}
+        person={
+          vacationModalPersonId
+            ? people.find((p) => p.id === vacationModalPersonId) || null
+            : null
+        }
+        months={months}
+        onClose={() => setVacationModalPersonId(null)}
+        onSave={handleSavePersonVacations}
+      />
 
       <CsvImportModal
         isOpen={csvModalOpen}

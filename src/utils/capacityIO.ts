@@ -9,7 +9,7 @@ import {
   TeamCapacity,
   isDefaultMandatoryLayerId
 } from '../types/portfolio';
-import { round1 } from './capacityEngine';
+import { normalizeVacationsMap, round1 } from './capacityEngine';
 import { triggerTextDownload } from './csvExporter';
 import { parseFlexibleDate } from './dateUtils';
 import { SCENARIO_FORMAT } from './scenarioIO';
@@ -21,7 +21,7 @@ export type CapacityImportMode = 'merge' | 'replace';
 
 export interface CapacityPresetSnapshot {
   format: typeof CAPACITY_FORMAT;
-  version: 5;
+  version: 6;
   exportedAt: string;
   layers: LayerConfig[];
   departments: Department[];
@@ -113,7 +113,7 @@ export function exportCapacitiesJson(
 ): string {
   const snapshot: CapacityPresetSnapshot = {
     format: CAPACITY_FORMAT,
-    version: 5,
+    version: 6,
     exportedAt: new Date().toISOString(),
     layers: layers.map((l) => ({
       id: l.id,
@@ -146,7 +146,8 @@ export function exportCapacitiesJson(
       runPct: p.runPct,
       resourceType: p.resourceType === 'external' ? 'external' : 'internal',
       vendor: p.vendor?.trim() || undefined,
-      contractEndDate: p.contractEndDate || null
+      contractEndDate: p.contractEndDate || null,
+      vacations: normalizeVacationsMap(p.vacations)
     }))
   };
 
@@ -349,7 +350,8 @@ export function parseCapacitiesJson(rawText: string): CapacitiesParseResult {
       runPct,
       resourceType,
       vendor,
-      contractEndDate
+      contractEndDate,
+      vacations: normalizeVacationsMap(rawPerson.vacations)
     });
 
     if (!teamsByLower.has(teamName.toLowerCase())) {
@@ -548,7 +550,8 @@ export function mergeImportedCapacities(params: {
         runPct: imp.runPct,
         resourceType: imp.resourceType === 'external' ? 'external' : 'internal',
         vendor: imp.vendor || '',
-        contractEndDate: imp.contractEndDate ?? null
+        contractEndDate: imp.contractEndDate ?? null,
+        vacations: normalizeVacationsMap(imp.vacations)
       });
     } else {
       addedPeopleCount += 1;
@@ -563,7 +566,8 @@ export function mergeImportedCapacities(params: {
         runPct: imp.runPct,
         resourceType: imp.resourceType === 'external' ? 'external' : 'internal',
         vendor: imp.vendor || '',
-        contractEndDate: imp.contractEndDate ?? null
+        contractEndDate: imp.contractEndDate ?? null,
+        vacations: normalizeVacationsMap(imp.vacations)
       });
     }
   });
@@ -572,10 +576,18 @@ export function mergeImportedCapacities(params: {
   currentPeople.forEach((curr) => {
     if (matchedCurrentIds.has(curr.id)) return;
     if (mode === 'merge') {
-      resultPeopleById.set(curr.id, { ...curr, skills: [...curr.skills] });
+      resultPeopleById.set(curr.id, {
+        ...curr,
+        skills: [...curr.skills],
+        vacations: normalizeVacationsMap(curr.vacations)
+      });
     } else if (assignedSet.has(curr.id)) {
       preservedReferencedCount += 1;
-      resultPeopleById.set(curr.id, { ...curr, skills: [...curr.skills] });
+      resultPeopleById.set(curr.id, {
+        ...curr,
+        skills: [...curr.skills],
+        vacations: normalizeVacationsMap(curr.vacations)
+      });
     }
   });
 

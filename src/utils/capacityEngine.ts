@@ -48,11 +48,46 @@ export function getPersonNetCapacity(person: PersonCapacity): number {
   );
 }
 
+const VALID_MONTH_KEY_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+
 /**
- * Computes a person's net project capacity for a specific calendar month,
- * respecting contractEndDate on external resources (pro-rated by calendar days).
+ * Normalizes a vacations record to valid YYYY-MM keys with positive PT rounded to 0.1.
  */
-export function getPersonNetCapacityForMonth(
+export function normalizeVacationsMap(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {};
+  }
+  const out: Record<string, number> = {};
+  const entries = Object.entries(raw as Record<string, unknown>);
+  for (let i = 0; i < entries.length; i += 1) {
+    const [key, val] = entries[i];
+    if (!VALID_MONTH_KEY_RE.test(key)) continue;
+    if (typeof val === 'number' && isFinite(val) && val > 0) {
+      const rounded = round1(val);
+      if (rounded > 0) {
+        out[key] = rounded;
+      }
+    }
+  }
+  return out;
+}
+
+export function getPersonVacationPtForMonth(
+  person: PersonCapacity,
+  monthKey: string
+): number {
+  const val = person.vacations?.[monthKey];
+  if (typeof val !== 'number' || !isFinite(val) || val <= 0) {
+    return 0;
+  }
+  return round1(val);
+}
+
+/**
+ * Computes a person's base net project capacity for a specific calendar month
+ * BEFORE vacation deduction (respecting contractEndDate on external resources).
+ */
+export function getPersonBaseNetCapacityForMonth(
   person: PersonCapacity,
   monthBucket: MonthBucket
 ): number {
@@ -71,6 +106,81 @@ export function getPersonNetCapacityForMonth(
   const activeDays = diffDaysInclusive(monthBucket.startIso, endIso);
   if (totalDays <= 0 || activeDays <= 0) return 0;
   return round1(baseNet * (activeDays / totalDays));
+}
+
+/**
+ * Computes a person's available net project capacity for a specific calendar month,
+ * respecting contractEndDate on external resources AND deducting planned vacations
+ * (clamped at minimum 0 PT).
+ */
+export function getPersonNetCapacityForMonth(
+  person: PersonCapacity,
+  monthBucket: MonthBucket
+): number {
+  const baseNet = getPersonBaseNetCapacityForMonth(person, monthBucket);
+  if (baseNet <= 0) return 0;
+  const vacPt = getPersonVacationPtForMonth(person, monthBucket.key);
+  return Math.max(0, round1(baseNet - vacPt));
+}
+
+/**
+ * Sums planned vacation PT across all people matching the active filter scope
+ * (only counting vacations for months in which the person has baseNet > 0).
+ */
+export function getTeamVacationPtForMonth(
+  teamCapacities: TeamCapacity[],
+  teamFilter: string,
+  monthBucket: MonthBucket,
+  people: PersonCapacity[] = [],
+  personFilter: string = 'ALL',
+  resourceTypeFilter: ResourceTypeFilter = 'ALL',
+  departmentFilter: string = 'ALL'
+): number {
+  if (personFilter === 'UNASSIGNED') return 0;
+
+  const matchesResource = (p: PersonCapacity) =>
+    resourceTypeFilter === 'ALL' ||
+    getPersonResourceType(p) === resourceTypeFilter;
+
+  const personVacInMonth = (p: PersonCapacity) => {
+    const baseNet = getPersonBaseNetCapacityForMonth(p, monthBucket);
+    if (baseNet <= 0) return 0;
+    return getPersonVacationPtForMonth(p, monthBucket.key);
+  };
+
+  if (personFilter !== 'ALL') {
+    const person = people.find((p) => p.id === personFilter);
+    if (!person || !matchesResource(person)) return 0;
+    if (
+      departmentFilter !== 'ALL' &&
+      !matchesDepartment(
+        getEffectivePersonDepartmentId(person, teamCapacities),
+        departmentFilter
+      )
+    ) {
+      return 0;
+    }
+    return personVacInMonth(person);
+  }
+
+  const matchingPeople = people.filter((p) => {
+    if (!matchesResource(p)) return false;
+    if (teamFilter !== 'ALL' && p.teamName !== teamFilter) return false;
+    if (
+      departmentFilter !== 'ALL' &&
+      !matchesDepartment(
+        getEffectivePersonDepartmentId(p, teamCapacities),
+        departmentFilter
+      )
+    ) {
+      return false;
+    }
+    return true;
+  });
+
+  return round1(
+    matchingPeople.reduce((sum, p) => sum + personVacInMonth(p), 0)
+  );
 }
 
 export function getTeamNetCapacityForMonth(
@@ -641,6 +751,15 @@ export function calculateMonthlySeries(
       resourceTypeFilter,
       departmentFilter
     );
+    const monthVacationPt = getTeamVacationPtForMonth(
+      teamCapacities,
+      teamFilter,
+      m,
+      people,
+      personFilter,
+      resourceTypeFilter,
+      departmentFilter
+    );
     return {
       monthKey: m.key,
       label: m.label,
@@ -650,6 +769,7 @@ export function calculateMonthlySeries(
       layerDemands,
       totalDemand: 0,
       netCapacity: monthNetCapacity,
+      vacationPt: monthVacationPt,
       utilizationPct: 0,
       isOverloaded: false,
       overloadDelta: 0
@@ -1105,11 +1225,15 @@ export function calculatePersonLoadSummaries(
     let peakMonthLabel: string | null = null;
     let overloadedMonthsCount = 0;
     let afterContractEndMonthsCount = 0;
+    let totalVacationPtInHorizon = 0;
     const isExternal = getPersonResourceType(person) === 'external';
     const contractEndDate = isExternal ? person.contractEndDate || null : null;
 
     const monthlyLoads: PersonMonthLoad[] = months.map((m, i) => {
       const demand = round1(monthlyDemand[i]);
+      const baseNet = getPersonBaseNetCapacityForMonth(person, m);
+      const vacationPt =
+        baseNet > 0 ? getPersonVacationPtForMonth(person, m.key) : 0;
       const monthNetCap = getPersonNetCapacityForMonth(person, m);
       const utilizationPct =
         monthNetCap > 0
@@ -1125,6 +1249,7 @@ export function calculatePersonLoadSummaries(
 
       if (isOverloaded) overloadedMonthsCount += 1;
       if (afterContractEnd) afterContractEndMonthsCount += 1;
+      totalVacationPtInHorizon += vacationPt;
       if (utilizationPct > maxUtilizationPct) {
         maxUtilizationPct = utilizationPct;
         peakMonthLabel = m.label;
@@ -1135,6 +1260,8 @@ export function calculatePersonLoadSummaries(
         shortLabel: m.shortLabel,
         label: m.label,
         demand,
+        baseNetCapacity: baseNet,
+        vacationPt,
         netCapacity: monthNetCap,
         utilizationPct,
         isOverloaded,
@@ -1150,6 +1277,7 @@ export function calculatePersonLoadSummaries(
       peakMonthLabel,
       overloadedMonthsCount,
       afterContractEndMonthsCount,
+      totalVacationPtInHorizon: round1(totalVacationPtInHorizon),
       activeProjectsCount,
       totalAssignedEffortPt: round1(totalAssignedEffortPt),
       monthlyLoads

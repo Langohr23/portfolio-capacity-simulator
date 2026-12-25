@@ -5,9 +5,9 @@ import {
   ScenarioVariant,
   isDefaultMandatoryLayerId
 } from '../types/portfolio';
+import { normalizeVacationsMap } from './capacityEngine';
 
-const STORAGE_KEY = 'portfolio_capacity_simulator_v5';
-const LEGACY_STORAGE_KEY = 'portfolio_capacity_simulator_v4';
+const STORAGE_KEY = 'portfolio_capacity_simulator_v6';
 
 function normalizeRunPct(val: unknown): number {
   return typeof val === 'number' && isFinite(val)
@@ -60,9 +60,7 @@ function normalizeLayers(raw: unknown): LayerConfig[] {
 export function loadPersistedState(): PersistedState | null {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return null;
-    const raw =
-      window.localStorage.getItem(STORAGE_KEY) ||
-      window.localStorage.getItem(LEGACY_STORAGE_KEY);
+    const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as PersistedState;
     if (
@@ -102,7 +100,8 @@ export function loadPersistedState(): PersistedState | null {
             contractEndDate:
               typeof p.contractEndDate === 'string' && p.contractEndDate.trim()
                 ? p.contractEndDate.trim()
-                : null
+                : null,
+            vacations: normalizeVacationsMap(p.vacations)
           }))
         : [],
       jiraBaseUrl:
@@ -200,7 +199,6 @@ export function clearPersistedState(): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
     window.localStorage.removeItem(STORAGE_KEY);
-    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
   } catch {
     // Ignore
   }

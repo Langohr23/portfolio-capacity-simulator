@@ -18,6 +18,7 @@ import {
   TeamCapacity,
   isDefaultMandatoryLayerId
 } from '../types/portfolio';
+import { normalizeVacationsMap } from './capacityEngine';
 import { triggerTextDownload } from './csvExporter';
 import { parseFlexibleDate } from './dateUtils';
 
@@ -59,7 +60,7 @@ export function exportScenarioJson(params: {
 }): string {
   const snapshot: ScenarioSnapshot = {
     format: SCENARIO_FORMAT,
-    version: 5,
+    version: 6,
     exportedAt: new Date().toISOString(),
     datasetName: params.datasetName,
     isDemo: params.isDemo,
@@ -333,7 +334,8 @@ export function parseScenarioJson(
           runPct,
           resourceType,
           vendor,
-          contractEndDate
+          contractEndDate,
+          vacations: normalizeVacationsMap(rawPerson.vacations)
         });
       }
     }
