@@ -7,8 +7,7 @@
 
 ## Ideen / Mittelfristig
 
-
-- [ ] README um Screenshots der Anwendung erweitern
+- [ ] 
 
 
 
@@ -19,7 +18,8 @@
 
 ## Erledigt
 
-- [x] **UI-Übersichtlichkeit – Schritt 3 (Projekttabelle, Chart & Header entschlacken):** Kompakt-/Details-Toggle in der Projekttabelle, ruhigere Badges & kompakte Personen-Kurznamen, `⋯`-Kontextmenü pro Zeile, integrierte Layer-Mix-Legende mit schlankem 6px-Balken, einzeiliges Überlastungs-Banner sowie `?`-Tooltips statt langer Untertitel
+- [x] `README.md` um 6 aktuelle Screenshots der Anwendung (mit Beispiel-Portfolio unter `docs/screenshots/`) erweitert
+- [x] **UI-Übersichtlichkeit – Schritt 3 (Projekttabelle, Chart & Header entschlacken):** Kompakt-/Details-Toggle in der Projekttabelle, ruhigere Badges & vollständige Personen-Namen, `⋯`-Kontextmenü pro Zeile, integrierte Layer-Mix-Legende mit schlankem 6px-Balken, einzeiliges Überlastungs-Banner sowie `?`-Tooltips statt langer Untertitel
 - [x] **UI-Übersichtlichkeit – Schritt 2 (Einheitlicher Projekt-Detail-Drawer):** `ProjectAssignmentModal`, `ProjectDetailsModal` und Notiz-Edit in einem rechten Slide-Over-Panel (`ProjectDetailDrawer`, 3 Tabs: *Ressourcen · Governance & CAB · Termine & Status*) zusammengeführt; `CabDecisionModal` bleibt als reiner Pflicht-Schutz-Guard
 - [x] **UI-Übersichtlichkeit – Schritt 1 (Header & 3-Zonen-Layout):** Schlanke 2-Zeilen-Kopfzeile mit Filter-Popover & entfernbaren Filter-Chips, kompakte KPIs & ein-/umschaltbares Kapazitäts-Chart nach oben über die Projekttabelle sowie gemeinsamer Analyse-Tab-Container (*Abteilungen / Personen / Szenario-Vergleich / Backlog*) mit Überlastungs-Badges
 - [x] Eigenständige Ansicht „Import / Export & Datenverwaltung“ getrennt von „Organisation & Kapazitäten“ (Jira-CSV, Szenario-JSON, Kapazitäts-Vorlage, Entscheidungsliste-CSV, Jira-Basis-URL & lokaler Browser-Reset) inkl. aufgeräumter Kopfzeile

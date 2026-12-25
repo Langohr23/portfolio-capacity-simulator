@@ -2,6 +2,28 @@
 
 Reine Frontend-Web-Applikation für die lokale IT-Portfolio-Kapazitätsplanung auf Basis von **Jira-Structure-CSV-Exporten**. Alle Daten werden ausschließlich lokal im Browser verarbeitet und im `localStorage` gespeichert – ohne Backend, ohne Login und Read-Only gegenüber Jira.
 
+## Screenshots
+
+*(Alle Abbildungen zeigen das integrierte Beispiel-Portfolio mit fiktiven Demo-Daten.)*
+
+### 1. Projekte-Übersicht (KPIs, kompakte Steuerungstabelle & Timeline)
+![Projekte-Übersicht mit KPIs und Projekt-Steuerungstabelle](docs/screenshots/01-projekte-uebersicht.png)
+
+### 2. Monatliche Kapazitätsauslastung & Abteilungs-Heatmap
+![Kapazitäts-Chart mit integriertem Layer-Mix und Abteilungs-Auslastung](docs/screenshots/02-kapazitaet-und-abteilungen.png)
+
+### 3. Einheitliches Projekt-Detail-Panel (Drawer)
+![Projekt-Detail-Panel mit Tabs für Ressourcen, Governance/CAB und Termine](docs/screenshots/03-projekt-detail-drawer.png)
+
+### 4. Präsentation (Executive-Gantt mit synchronisierter Kapazitätsachse)
+![Präsentations-Ansicht mit synchronisierter Monatsachse und Gantt-Roadmap](docs/screenshots/04-praesentation-gantt.png)
+
+### 5. Änderungen (Jira-Checkliste mit Vorher/Nachher-Diff)
+![Änderungs-Checkliste mit Vorher/Nachher-Vergleich für die manuelle Jira-Pflege](docs/screenshots/06-aenderungen-checkliste.png)
+
+### 6. Organisation & Kapazitäten (Abteilungen, Teams, Personen & Layer)
+![Organisation und Kapazitäten mit Personen-Tabelle und Run/Project-Aufteilung](docs/screenshots/05-organisation-kapazitaeten.png)
+
 ## Kernfunktionen
 
 - **Intelligenter Jira-Structure-CSV-Importer**
@@ -12,7 +34,7 @@ Reine Frontend-Web-Applikation für die lokale IT-Portfolio-Kapazitätsplanung a
   - Integriertes **Beispiel-Portfolio** (15 IT- & Security-Projekte) sowie Download einer Beispiel-CSV.
 - **Kapazitäts-Konfiguration, Projekt-Layer & Personenplanung**
   - Planung auf **Abteilungs-, Team- und Personenebene**: Oberhalb der Teams lassen sich **Abteilungen** pflegen (Standard: *Portfolio & PM*, *Applications*, *Netzwerk*, *Service & Lizenzen*). Teams (und optional einzelne Personen per Override) werden einer Abteilung zugeordnet; Kapazität und Bedarf werden automatisch pro Bereich aggregiert.
-  - **Konfigurierbare Projekt-Layer:** Standardmäßig stehen *Mandatory / Compliance*, *TechDebt*, *Grow*, *Transform* und *Run* zur Verfügung. Im Reiter **Organisation & Kapazitäten → Projekt-Layer** lassen sich Layer frei anlegen, umbenennen, farblich anpassen, umsortieren (steuert Stapelreihenfolge im Chart & Gruppierung im Gantt) oder auf die Standardwerte zurücksetzen. Unbekannte Layer-Werte aus CSV-Importen werden automatisch übernommen. Einzelne Projekte können zudem im Zuweisungsdialog einem anderen Layer zugeordnet werden (inkl. Vorher/Nachher-Diff im Reiter *Änderungen*).
+  - **Konfigurierbare Projekt-Layer:** Standardmäßig stehen *Mandatory / Compliance*, *TechDebt*, *Grow*, *Transform* und *Run* zur Verfügung. Im Reiter **Organisation & Kapazitäten → Projekt-Layer** lassen sich Layer frei anlegen, umbenennen, farblich anpassen, umsortieren (steuert Stapelreihenfolge im Chart & Gruppierung im Gantt) oder auf die Standardwerte zurücksetzen. Unbekannte Layer-Werte aus CSV-Importen werden automatisch übernommen. Einzelne Projekte können zudem direkt in der Tabelle oder im rechten **Projekt-Detail-Panel (Drawer)** einem anderen Layer zugeordnet werden (inkl. Vorher/Nachher-Diff im Reiter *Änderungen*).
   - Einzelpersonen mit individueller Monats-Kapazität (Brutto-PT sowie Aufteilung in **Run %** und **Project %**), Spezialthemen/Skills und **Ressourcentyp (`Intern` / `Extern`)** inkl. optionaler Metadaten für **Dienstleister** und **Vertragsende** pflegen; Team- und Abteilungskapazitäten berechnen sich automatisch aus den zugeordneten Personen.
   - Globale Filter für **Abteilung**, **Team**, **Person**, **Layer** und **`Alle / Intern / Extern`** wirken synchron auf KPIs, Chart, Abteilungs-Heatmap, Personen-Heatmap, Präsentations-Gantt und Projekttabelle.
   - Multi-Personen-Zuweisung pro Projekt mit individuellen PT-Anteilen (auch teamübergreifend) sowie CSV-Import von `Bearbeiter`/`Assignee`-Spalten.
