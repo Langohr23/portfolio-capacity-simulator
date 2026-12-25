@@ -62,7 +62,7 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
       className={
         embedded
           ? 'no-print'
-          : 'no-print bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden'
+          : 'no-print bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden'
       }
     >
       <div className="px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5 bg-slate-50/70">
@@ -166,12 +166,12 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
                             {row.name}
                           </span>
                           {row.isActive && (
-                            <span className="px-1.5 py-0.2 rounded bg-blue-600 text-white text-[10px] font-bold">
+                            <span className="px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-bold">
                               Aktiv
                             </span>
                           )}
                           {row.isCompared && (
-                            <span className="px-1.5 py-0.2 rounded bg-violet-100 text-violet-800 border border-violet-200 text-[10px] font-bold">
+                            <span className="px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 border border-violet-200 text-[10px] font-bold">
                               Chart-Vergleich
                             </span>
                           )}

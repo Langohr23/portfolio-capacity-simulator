@@ -61,7 +61,7 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
     >
       {/* KPI 1: Überlastete Monate */}
       <div
-        className={`rounded-xl border ${cardPad} bg-white shadow-xs ${
+        className={`rounded-xl border ${cardPad} bg-white shadow-sm ${
           displayedOverload > 0 ? 'border-red-200' : 'border-emerald-200'
         }`}
       >
@@ -115,7 +115,7 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
       </div>
 
       {/* KPI 2: Freie Kapazität nächstes Quartal */}
-      <div className={`rounded-xl border border-slate-200 ${cardPad} bg-white shadow-xs`}>
+      <div className={`rounded-xl border border-slate-200 ${cardPad} bg-white shadow-sm`}>
         <div className={`flex items-center justify-between ${mbHead}`}>
           <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
             Freie Kapazität {kpis.quarterLabel}
@@ -146,7 +146,7 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
       </div>
 
       {/* KPI 3: Pausierte / Gestoppte Projekte */}
-      <div className={`rounded-xl border border-slate-200 ${cardPad} bg-white shadow-xs`}>
+      <div className={`rounded-xl border border-slate-200 ${cardPad} bg-white shadow-sm`}>
         <div className={`flex items-center justify-between ${mbHead}`}>
           <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
             Pausiert / Gestoppt
@@ -179,7 +179,7 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
 
       {/* KPI 4: Änderungen & Abhängigkeitskonflikte */}
       <div
-        className={`rounded-xl border ${cardPad} bg-white shadow-xs ${
+        className={`rounded-xl border ${cardPad} bg-white shadow-sm ${
           kpis.totalConflictsCount > 0 || kpis.governanceWarningsCount > 0
             ? 'border-amber-300'
             : 'border-slate-200'
@@ -233,7 +233,7 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
 
       {/* KPI 5 (optional): Externes Budget */}
       {showExternalBudget && (
-        <div className={`rounded-xl border border-amber-200 ${cardPad} bg-white shadow-xs`}>
+        <div className={`rounded-xl border border-amber-200 ${cardPad} bg-white shadow-sm`}>
           <div className={`flex items-center justify-between ${mbHead}`}>
             <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
               Ext. Budget (Horizont)

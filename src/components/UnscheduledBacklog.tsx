@@ -150,7 +150,7 @@ export const UnscheduledBacklog: React.FC<UnscheduledBacklogProps> = ({
       className={
         embedded
           ? ''
-          : 'bg-white rounded-xl border border-amber-200 shadow-xs overflow-hidden'
+          : 'bg-white rounded-xl border border-amber-200 shadow-sm overflow-hidden'
       }
     >
       {embedded ? (

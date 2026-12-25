@@ -65,7 +65,7 @@ export const CascadePreviewModal: React.FC<CascadePreviewModalProps> = ({
   const canApplyRoot = !requiresRootReason || trimmed.length > 0;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between gap-3">
@@ -177,13 +177,13 @@ export const CascadePreviewModal: React.FC<CascadePreviewModalProps> = ({
                           {c.title}
                         </span>
                         {c.isMandatory && (
-                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-slate-100 border border-slate-300 text-slate-800 text-[10px] font-semibold">
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-800 text-[10px] font-semibold">
                             <Lock className="w-2.5 h-2.5" />
                             Pflicht
                           </span>
                         )}
                         {c.exceedsHardDeadline && (
-                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-red-100 border border-red-300 text-red-700 text-[10px] font-bold">
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-red-100 border border-red-300 text-red-700 text-[10px] font-bold">
                             <Flag className="w-2.5 h-2.5" />
                             Frist überschritten ({formatDateShortDE(c.hardDeadline)})
                           </span>

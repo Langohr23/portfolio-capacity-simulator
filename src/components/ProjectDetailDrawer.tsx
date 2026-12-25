@@ -1611,8 +1611,8 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
         <div className="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2.5 shrink-0">
           <span className="text-[11px] text-slate-500">
             {activeTab === 'schedule'
-              ? 'Status- und Termin-Änderungen wirken sofort (inkl. CAB-Schutz).'
-              : 'Ressourcen, Layer & CAB-Details werden gemeinsam gespeichert.'}
+              ? 'Status & Termine wirken sofort · Aufwandsprofil über „Änderungen speichern“ übernehmen.'
+              : 'Ressourcen, Layer, Skill-Bedarf & CAB-Details werden gemeinsam gespeichert.'}
           </span>
           <div className="flex items-center gap-2">
             <button
@@ -1626,8 +1626,14 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
               <button
                 type="button"
                 onClick={handleSave}
-                className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm"
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm"
               >
+                {draftEffortProfile !== (project.effortProfile ?? 'linear') && (
+                  <span
+                    className="w-1.5 h-1.5 rounded-full bg-amber-300"
+                    title="Ungespeichertes Aufwandsprofil"
+                  />
+                )}
                 Änderungen speichern
               </button>
             )}

@@ -258,10 +258,11 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
       onSelectLayer('ALL');
       onSelectResourceType('ALL');
     }
+    onChangeHorizonStartMonth?.(null);
   };
 
   return (
-    <header className="no-print bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
+    <header className="no-print bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Row 1: Compact Single App Bar (Brand + Main Navigation + Import/Export) */}
         <div className="py-2.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-3">
@@ -293,7 +294,7 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
             <button
               type="button"
               onClick={() => onChangeView('projects')}
-              title="Projekte & Kapazitäten (Gantt)"
+              title="Projekte, Backlog & Kapazitätsanalyse"
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
                 activeView === 'projects'
                   ? 'bg-white text-slate-900 shadow-sm'

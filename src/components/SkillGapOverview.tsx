@@ -12,15 +12,26 @@ import { aggregateMonthlyLoadsByQuarter } from '../utils/capacityEngine';
 interface SkillGapOverviewProps {
   summaries: SkillGapSummary[];
   months: MonthBucket[];
+  timeScale?: 'months' | 'quarters';
+  onChangeTimeScale?: (scale: 'months' | 'quarters') => void;
   embedded?: boolean;
 }
 
 export const SkillGapOverview: React.FC<SkillGapOverviewProps> = ({
   summaries,
   months,
+  timeScale: controlledTimeScale,
+  onChangeTimeScale,
   embedded = false
 }) => {
-  const [timeScale, setTimeScale] = useState<'months' | 'quarters'>('months');
+  const [internalTimeScale, setInternalTimeScale] = useState<
+    'months' | 'quarters'
+  >('months');
+  const timeScale = controlledTimeScale ?? internalTimeScale;
+  const setTimeScale = (next: 'months' | 'quarters') => {
+    setInternalTimeScale(next);
+    onChangeTimeScale?.(next);
+  };
   const [onlyRisks, setOnlyRisks] = useState(false);
 
   const visibleSummaries = onlyRisks
@@ -43,7 +54,7 @@ export const SkillGapOverview: React.FC<SkillGapOverviewProps> = ({
       className={
         embedded
           ? ''
-          : 'bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden'
+          : 'bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden'
       }
     >
       <div className="px-5 py-3.5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
@@ -106,7 +117,7 @@ export const SkillGapOverview: React.FC<SkillGapOverviewProps> = ({
               onClick={() => setTimeScale('months')}
               className={`px-2 py-1 rounded-md font-semibold transition-all ${
                 timeScale === 'months'
-                  ? 'bg-white text-slate-900 shadow-xs'
+                  ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -117,7 +128,7 @@ export const SkillGapOverview: React.FC<SkillGapOverviewProps> = ({
               onClick={() => setTimeScale('quarters')}
               className={`px-2 py-1 rounded-md font-semibold transition-all ${
                 timeScale === 'quarters'
-                  ? 'bg-white text-slate-900 shadow-xs'
+                  ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >

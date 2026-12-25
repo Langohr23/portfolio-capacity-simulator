@@ -265,7 +265,7 @@ export const DataManagementView: React.FC<DataManagementViewProps> = ({
   };
 
   return (
-    <section className="bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden">
+    <section className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
       {/* Hidden file inputs */}
       <input
         ref={scenarioFileInputRef}

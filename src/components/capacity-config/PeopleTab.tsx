@@ -20,15 +20,19 @@ interface PeopleTabProps {
   assignedPersonSet: Set<string>;
   newPersonName: string;
   newPersonType: ResourceType;
+  newPersonStartDate: string;
   newPersonVendor: string;
   newPersonContractEnd: string;
+  newPersonDayRate: string;
   newPersonTeam: string;
   newPersonSkills: string;
   newPersonGross: number;
   onChangeNewPersonName: (value: string) => void;
   onChangeNewPersonType: (value: ResourceType) => void;
+  onChangeNewPersonStartDate: (value: string) => void;
   onChangeNewPersonVendor: (value: string) => void;
   onChangeNewPersonContractEnd: (value: string) => void;
+  onChangeNewPersonDayRate: (value: string) => void;
   onChangeNewPersonTeam: (value: string) => void;
   onChangeNewPersonSkills: (value: string) => void;
   onChangeNewPersonGross: (value: number) => void;
@@ -49,15 +53,19 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
   assignedPersonSet,
   newPersonName,
   newPersonType,
+  newPersonStartDate,
   newPersonVendor,
   newPersonContractEnd,
+  newPersonDayRate,
   newPersonTeam,
   newPersonSkills,
   newPersonGross,
   onChangeNewPersonName,
   onChangeNewPersonType,
+  onChangeNewPersonStartDate,
   onChangeNewPersonVendor,
   onChangeNewPersonContractEnd,
+  onChangeNewPersonDayRate,
   onChangeNewPersonTeam,
   onChangeNewPersonSkills,
   onChangeNewPersonGross,
@@ -157,20 +165,25 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
                           <option value="internal">Intern</option>
                           <option value="external">Extern</option>
                         </select>
-                        <input
-                          type="date"
-                          value={person.startDate || ''}
-                          onChange={(e) =>
-                            onUpdatePerson(person.id, {
-                              startDate: e.target.value || null
-                            })
-                          }
-                          title="Eintrittsdatum / verfügbar ab (optional)"
-                          aria-label={`Eintrittsdatum für ${person.name}`}
-                          className="w-full px-2 py-1 rounded border border-slate-200 bg-slate-50 text-[10px] text-slate-700"
-                        />
+                        <label className="block space-y-0.5">
+                          <span className="block text-[9px] font-semibold uppercase tracking-wide text-slate-400">
+                            Eintritt (opt.)
+                          </span>
+                          <input
+                            type="date"
+                            value={person.startDate || ''}
+                            onChange={(e) =>
+                              onUpdatePerson(person.id, {
+                                startDate: e.target.value || null
+                              })
+                            }
+                            title="Eintrittsdatum / verfügbar ab (optional)"
+                            aria-label={`Eintrittsdatum für ${person.name}`}
+                            className="w-full px-2 py-1 rounded border border-slate-200 bg-slate-50 text-[10px] text-slate-700"
+                          />
+                        </label>
                         {isExt && (
-                          <div className="space-y-1">
+                          <div className="space-y-1.5 pt-0.5">
                             <input
                               type="text"
                               value={person.vendor || ''}
@@ -182,42 +195,53 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
                               placeholder="Dienstleister (opt.)"
                               className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-[11px] text-slate-800"
                             />
-                            <input
-                              type="date"
-                              value={person.contractEndDate || ''}
-                              onChange={(e) =>
-                                onUpdatePerson(person.id, {
-                                  contractEndDate: e.target.value || null
-                                })
-                              }
-                              title="Vertragsende (optional)"
-                              className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-[11px] text-slate-800"
-                            />
-                            <div className="flex items-center gap-1">
-                              <input
-                                type="number"
-                                min={0}
-                                max={10000}
-                                step={10}
-                                value={person.dayRate ?? ''}
-                                onChange={(e) => {
-                                  const raw = e.target.value.trim();
-                                  const num = Number(raw);
-                                  onUpdatePerson(person.id, {
-                                    dayRate:
-                                      raw && isFinite(num) && num >= 0
-                                        ? Math.round(num)
-                                        : undefined
-                                  });
-                                }}
-                                placeholder="Tagessatz"
-                                title="Optionaler Tagessatz in €/PT (nur lokal, nie im KI-Export)"
-                                className="w-full px-2 py-1 rounded border border-amber-200 bg-amber-50/40 text-[11px] text-slate-800 tabular-nums"
-                              />
-                              <span className="text-[10px] font-semibold text-amber-800 shrink-0">
-                                €/PT
+                            <label className="block space-y-0.5">
+                              <span className="block text-[9px] font-semibold uppercase tracking-wide text-amber-700/80">
+                                Vertragsende (opt.)
                               </span>
-                            </div>
+                              <input
+                                type="date"
+                                value={person.contractEndDate || ''}
+                                onChange={(e) =>
+                                  onUpdatePerson(person.id, {
+                                    contractEndDate: e.target.value || null
+                                  })
+                                }
+                                title="Vertragsende (optional)"
+                                aria-label={`Vertragsende für ${person.name}`}
+                                className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-[11px] text-slate-800"
+                              />
+                            </label>
+                            <label className="block space-y-0.5">
+                              <span className="block text-[9px] font-semibold uppercase tracking-wide text-amber-700/80">
+                                Tagessatz (lokal)
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={10000}
+                                  step={10}
+                                  value={person.dayRate ?? ''}
+                                  onChange={(e) => {
+                                    const raw = e.target.value.trim();
+                                    const num = Number(raw);
+                                    onUpdatePerson(person.id, {
+                                      dayRate:
+                                        raw && isFinite(num) && num >= 0
+                                          ? Math.round(num)
+                                          : undefined
+                                    });
+                                  }}
+                                  placeholder="z.B. 1100"
+                                  title="Optionaler Tagessatz in €/PT (nur lokal, nie im KI-Export)"
+                                  className="w-full px-2 py-1 rounded border border-amber-200 bg-amber-50/40 text-[11px] text-slate-800 tabular-nums"
+                                />
+                                <span className="text-[10px] font-semibold text-amber-800 shrink-0">
+                                  €/PT
+                                </span>
+                              </div>
+                            </label>
                           </div>
                         )}
                       </div>
@@ -316,7 +340,7 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
                             runPct
                           });
                         }}
-                        className="w-18 px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-900 tabular-nums"
+                        className="w-[72px] px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-900 tabular-nums"
                         title="Run-Anteil in % (ergänzt sich mit Project % auf 100 %)"
                       />
                     </td>
@@ -336,7 +360,7 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
                             runPct: Math.max(0, 100 - nextProjectPct)
                           });
                         }}
-                        className="w-18 px-2 py-1.5 rounded-lg border border-blue-300 bg-blue-50/40 text-xs font-semibold text-blue-900 tabular-nums"
+                        className="w-[72px] px-2 py-1.5 rounded-lg border border-blue-300 bg-blue-50/40 text-xs font-semibold text-blue-900 tabular-nums"
                         title="Project-Anteil in % (ergänzt sich mit Run % auf 100 %)"
                       />
                     </td>
@@ -419,6 +443,17 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
             <option value="external">Extern</option>
           </select>
         </div>
+        <div className="w-36">
+          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+            Eintritt (opt.)
+          </label>
+          <input
+            type="date"
+            value={newPersonStartDate}
+            onChange={(e) => onChangeNewPersonStartDate(e.target.value)}
+            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
+          />
+        </div>
         {newPersonType === 'external' && (
           <>
             <div className="min-w-[140px]">
@@ -442,6 +477,21 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
                 value={newPersonContractEnd}
                 onChange={(e) => onChangeNewPersonContractEnd(e.target.value)}
                 className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
+              />
+            </div>
+            <div className="w-28">
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Tagessatz (€/PT)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={10000}
+                step={10}
+                value={newPersonDayRate}
+                onChange={(e) => onChangeNewPersonDayRate(e.target.value)}
+                placeholder="opt."
+                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 tabular-nums"
               />
             </div>
           </>

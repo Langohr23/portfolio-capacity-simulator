@@ -383,7 +383,7 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Header & Progress Card */}
-      <section className="bg-white rounded-xl border border-slate-200 shadow-xs p-5">
+      <section className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
@@ -520,7 +520,7 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
       {/* Filter & Search Bar */}
       {stats.total > 0 && (
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="inline-flex flex-wrap items-center rounded-lg border border-slate-200 bg-white p-1 gap-1 text-xs shadow-xs w-fit">
+          <div className="inline-flex flex-wrap items-center rounded-lg border border-slate-200 bg-white p-1 gap-1 text-xs shadow-sm w-fit">
             {(
               [
                 { id: 'all', label: `Alle (${stats.total})` },
@@ -535,7 +535,7 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
                 onClick={() => setFilter(item.id)}
                 className={`px-3 py-1 rounded-md font-semibold transition-colors ${
                   filter === item.id
-                    ? 'bg-slate-900 text-white shadow-xs'
+                    ? 'bg-slate-900 text-white shadow-sm'
                     : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                 }`}
               >
@@ -551,7 +551,7 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Key, Titel, Team oder Person..."
-              className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-400 w-64 shadow-xs"
+              className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-400 w-64 shadow-sm"
             />
           </div>
         </div>
@@ -559,7 +559,7 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
 
       {/* Empty State: No changes at all */}
       {stats.total === 0 ? (
-        <section className="bg-white rounded-xl border border-slate-200 shadow-xs p-12 text-center">
+        <section className="bg-white rounded-xl border border-slate-200 shadow-sm p-12 text-center">
           <div className="w-12 h-12 mx-auto rounded-full bg-slate-100 text-slate-500 flex items-center justify-center mb-3">
             <ListChecks className="w-6 h-6" />
           </div>
@@ -581,7 +581,7 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
           </button>
         </section>
       ) : visibleChanges.length === 0 ? (
-        <section className="bg-white rounded-xl border border-slate-200 shadow-xs p-10 text-center text-xs text-slate-500">
+        <section className="bg-white rounded-xl border border-slate-200 shadow-sm p-10 text-center text-xs text-slate-500">
           Keine Änderungen passen zum aktuellen Filter oder Suchbegriff.
         </section>
       ) : (
@@ -622,7 +622,7 @@ export const ChangesChecklistView: React.FC<ChangesChecklistViewProps> = ({
             return (
               <article
                 key={p.id}
-                className={`rounded-xl border transition-all shadow-xs overflow-hidden ${
+                className={`rounded-xl border transition-all shadow-sm overflow-hidden ${
                   isDone
                     ? 'bg-emerald-50/35 border-emerald-200'
                     : conflicts.length > 0

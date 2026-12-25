@@ -152,7 +152,7 @@ export const LayersTab: React.FC<LayersTabProps> = ({
                               layer.color.toLowerCase() ===
                               hex.toLowerCase()
                                 ? 'border-slate-900 scale-110'
-                                : 'border-white shadow-xs'
+                                : 'border-white shadow-sm'
                             }`}
                             style={{ backgroundColor: hex }}
                             title={hex}

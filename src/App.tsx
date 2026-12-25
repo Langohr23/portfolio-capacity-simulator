@@ -224,6 +224,9 @@ export function App() {
   const [analysisTab, setAnalysisTab] = useState<
     'departments' | 'teams' | 'people' | 'skills' | 'scenarios'
   >('departments');
+  const [analysisTimeScale, setAnalysisTimeScale] = useState<
+    'months' | 'quarters'
+  >('months');
   const [isPresentationFocus, setIsPresentationFocus] = useState(false);
   const [capacityConfigTab, setCapacityConfigTab] =
     useState<ConfigTab>('people');
@@ -1301,6 +1304,7 @@ export function App() {
                 p.originalEffortDays !== undefined
                   ? p.originalEffortDays
                   : p.effortDays,
+              effortProfile: 'linear',
               shiftMonths: 0,
               multiTeamMode: 'split',
               pinnedTeam: undefined,
@@ -1391,6 +1395,7 @@ export function App() {
               p.originalEffortDays !== undefined
                 ? p.originalEffortDays
                 : p.effortDays,
+            effortProfile: 'linear',
             shiftMonths: 0,
             multiTeamMode: 'split',
             pinnedTeam: undefined,
@@ -2722,7 +2727,7 @@ export function App() {
                 <KpiCards kpis={kpis} scenarioView={scenarioView} compact />
 
                 {/* Zone 2: Projects & Backlog */}
-                <section className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+                <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
                   <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
@@ -2870,7 +2875,7 @@ export function App() {
                 />
 
                 {/* Zone 3: Unified Analysis Tab Container */}
-                <section className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+                <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
                   <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
@@ -2992,6 +2997,8 @@ export function App() {
                           monthKey
                         })
                       }
+                      timeScale={analysisTimeScale}
+                      onChangeTimeScale={setAnalysisTimeScale}
                       embedded
                     />
                   ) : analysisTab === 'teams' ? (
@@ -3013,6 +3020,8 @@ export function App() {
                           monthKey
                         })
                       }
+                      timeScale={analysisTimeScale}
+                      onChangeTimeScale={setAnalysisTimeScale}
                       embedded
                     />
                   ) : analysisTab === 'people' ? (
@@ -3042,12 +3051,16 @@ export function App() {
                           monthKey
                         })
                       }
+                      timeScale={analysisTimeScale}
+                      onChangeTimeScale={setAnalysisTimeScale}
                       embedded
                     />
                   ) : analysisTab === 'skills' ? (
                     <SkillGapOverview
                       summaries={skillGapSummaries}
                       months={months}
+                      timeScale={analysisTimeScale}
+                      onChangeTimeScale={setAnalysisTimeScale}
                       embedded
                     />
                   ) : (
@@ -3096,6 +3109,7 @@ export function App() {
                 onResolveDependencyConflicts={() => handleOpenResolveConflicts()}
                 compareScenarioLabel={compareScenario?.name ?? null}
                 compareScenarioColor={compareScenario?.color}
+                onOpenAutoLevel={() => setAutoLevelModalOpen(true)}
                 onOpenPlanningView={() => {
                   setIsPresentationFocus(false);
                   setActiveView('projects');

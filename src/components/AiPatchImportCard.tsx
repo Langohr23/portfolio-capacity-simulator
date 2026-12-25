@@ -66,14 +66,22 @@ export const AiPatchImportCard: React.FC<AiPatchImportCardProps> = ({
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [rawText, setRawText] = useState('');
+  const [debouncedRawText, setDebouncedRawText] = useState('');
   const [variantName, setVariantName] = useState('KI-Vorschlag');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [parseTriggered, setParseTriggered] = useState(false);
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedRawText(rawText);
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [rawText]);
+
   const parseResult = useMemo(() => {
-    if (!rawText.trim()) return null;
-    return parseAiPatchJson(rawText, projects, layers);
-  }, [rawText, projects, layers]);
+    if (!debouncedRawText.trim()) return null;
+    return parseAiPatchJson(debouncedRawText, projects, layers);
+  }, [debouncedRawText, projects, layers]);
 
   useEffect(() => {
     if (!parseResult) {
@@ -179,6 +187,7 @@ export const AiPatchImportCard: React.FC<AiPatchImportCardProps> = ({
     try {
       const text = await file.text();
       setRawText(text);
+      setDebouncedRawText(text);
       setParseTriggered(true);
     } catch {
       // Ignore unreadable file
@@ -202,6 +211,7 @@ export const AiPatchImportCard: React.FC<AiPatchImportCardProps> = ({
       target === 'new-variant' ? variantName.trim() || 'KI-Vorschlag' : undefined
     );
     setRawText('');
+    setDebouncedRawText('');
     setParseTriggered(false);
   };
 
@@ -318,7 +328,7 @@ export const AiPatchImportCard: React.FC<AiPatchImportCardProps> = ({
                       kpiComparison.beforeKpis.maxUtilizationPct
                   },
                   {
-                    label: `Frei ${kpiComparison.beforeKpis.quarterLabel}`,
+                    label: `Freie Kap. ${kpiComparison.beforeKpis.quarterLabel}`,
                     before: `${kpiComparison.beforeKpis.freeQuarterCapacityPt} PT`,
                     after: `${kpiComparison.afterKpis.freeQuarterCapacityPt} PT`,
                     better:

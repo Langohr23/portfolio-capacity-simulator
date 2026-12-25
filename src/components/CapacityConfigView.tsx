@@ -110,8 +110,10 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   const [newPersonSkills, setNewPersonSkills] = useState('');
   const [newPersonGross, setNewPersonGross] = useState(20);
   const [newPersonType, setNewPersonType] = useState<ResourceType>('internal');
+  const [newPersonStartDate, setNewPersonStartDate] = useState('');
   const [newPersonVendor, setNewPersonVendor] = useState('');
   const [newPersonContractEnd, setNewPersonContractEnd] = useState('');
+  const [newPersonDayRate, setNewPersonDayRate] = useState('');
 
   // Vacation date-range assistant state
   const [vacPersonId, setVacPersonId] = useState('');
@@ -159,8 +161,10 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
     setNewPersonSkills('');
     setNewPersonGross(20);
     setNewPersonType('internal');
+    setNewPersonStartDate('');
     setNewPersonVendor('');
     setNewPersonContractEnd('');
+    setNewPersonDayRate('');
     setVacPersonId(copiedPeople[0]?.id || '');
     setVacRangeStart('');
     setVacRangeEnd('');
@@ -431,6 +435,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
     const id = makeUniquePersonId(trimmedName, draftPeople);
 
     const isExternal = newPersonType === 'external';
+    const parsedRate = newPersonDayRate.trim() ? Number(newPersonDayRate) : NaN;
     const newPerson: PersonCapacity = {
       id,
       name: trimmedName,
@@ -439,8 +444,13 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
       grossCapacityPerMonth: Math.max(0, newPersonGross),
       runPct: isExternal ? 10 : 40,
       resourceType: newPersonType,
+      startDate: newPersonStartDate.trim() || null,
       vendor: isExternal ? newPersonVendor.trim() : '',
       contractEndDate: isExternal && newPersonContractEnd ? newPersonContractEnd : null,
+      dayRate:
+        isExternal && isFinite(parsedRate) && parsedRate >= 0
+          ? Math.round(parsedRate)
+          : undefined,
       vacations: {}
     };
 
@@ -470,8 +480,10 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
     setNewPersonName('');
     setNewPersonSkills('');
     setNewPersonType('internal');
+    setNewPersonStartDate('');
     setNewPersonVendor('');
     setNewPersonContractEnd('');
+    setNewPersonDayRate('');
   };
 
   const handleDeletePerson = (id: string) => {
@@ -714,7 +726,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   ).filter((name) => name.trim().length > 0);
 
   return (
-    <section className="bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden">
+    <section className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
       {/* Header */}
       <div className="px-6 py-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -895,15 +907,19 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
             assignedPersonSet={assignedPersonSet}
             newPersonName={newPersonName}
             newPersonType={newPersonType}
+            newPersonStartDate={newPersonStartDate}
             newPersonVendor={newPersonVendor}
             newPersonContractEnd={newPersonContractEnd}
+            newPersonDayRate={newPersonDayRate}
             newPersonTeam={newPersonTeam}
             newPersonSkills={newPersonSkills}
             newPersonGross={newPersonGross}
             onChangeNewPersonName={setNewPersonName}
             onChangeNewPersonType={setNewPersonType}
+            onChangeNewPersonStartDate={setNewPersonStartDate}
             onChangeNewPersonVendor={setNewPersonVendor}
             onChangeNewPersonContractEnd={setNewPersonContractEnd}
+            onChangeNewPersonDayRate={setNewPersonDayRate}
             onChangeNewPersonTeam={setNewPersonTeam}
             onChangeNewPersonSkills={setNewPersonSkills}
             onChangeNewPersonGross={setNewPersonGross}

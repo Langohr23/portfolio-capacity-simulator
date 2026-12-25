@@ -360,7 +360,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
       className={
         embedded
           ? ''
-          : 'bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden'
+          : 'bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden'
       }
     >
       {/* Table Toolbar */}
@@ -850,7 +850,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                                         onClick={() =>
                                           onResolveDependencyConflicts(p.id)
                                         }
-                                        className="ml-0.5 px-1.5 py-0.2 rounded bg-white border border-red-300 text-red-700 hover:bg-red-100 text-[10px] font-semibold"
+                                        className="ml-0.5 px-1.5 py-0.5 rounded bg-white border border-red-300 text-red-700 hover:bg-red-100 text-[10px] font-semibold"
                                         title="Dieses Projekt und nachfolgende Abhängigkeiten automatisch nachziehen"
                                       >
                                         Nachziehen
@@ -879,7 +879,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => onPauseExclusivePeers(p)}
-                                        className="ml-1 px-1.5 py-0.2 rounded bg-white border border-violet-300 text-violet-800 hover:bg-violet-100 text-[10px] font-semibold"
+                                        className="ml-1 px-1.5 py-0.5 rounded bg-white border border-violet-300 text-violet-800 hover:bg-violet-100 text-[10px] font-semibold"
                                         title="Alle anderen aktiven Projekte dieser Entweder-oder-Gruppe pausieren"
                                       >
                                         Andere Option pausieren
@@ -1218,6 +1218,20 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                       <div className="font-semibold text-slate-900">
                         {p.effortDays} PT
                       </div>
+                      {p.effortProfile && p.effortProfile !== 'linear' && (
+                        <div className="mt-0.5 flex justify-end">
+                          <span
+                            className="inline-flex items-center px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-700 text-[9px] font-semibold"
+                            title="Nicht-lineares Aufwandsprofil"
+                          >
+                            {p.effortProfile === 'frontloaded'
+                              ? 'Frontloaded'
+                              : p.effortProfile === 'backloaded'
+                              ? 'Backloaded'
+                              : 'Glocke'}
+                          </span>
+                        </div>
+                      )}
                       {(selectedDepartmentId !== 'ALL' ||
                         selectedTeam !== 'ALL' ||
                         selectedPersonId !== 'ALL' ||

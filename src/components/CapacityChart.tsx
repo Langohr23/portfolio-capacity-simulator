@@ -220,7 +220,7 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
   }, [data, netCapacity]);
 
   return (
-    <section className="bg-white rounded-xl border border-slate-200 shadow-xs p-4 sm:p-5">
+    <section className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-5">
       {/* Chart Header */}
       <div className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 ${collapsed ? '' : 'mb-2.5'}`}>
         <div className="flex items-center gap-2 flex-wrap">
@@ -229,7 +229,7 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
           </h2>
           <span
             className="text-slate-400 hover:text-slate-600 cursor-help"
-            title={`Lineare Verteilung aktiver Projekte auf überlappende Monate nach Portfolio-Layer (${
+            title={`Werktags-Verteilung (Mo–Fr) aktiver Projekte nach Portfolio-Layer und Aufwandsprofil (${
               scenarioView === 'original' ? 'Original CSV-Stand' : 'Simuliertes Szenario'
             })`}
           >
@@ -315,6 +315,17 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
                 );
               })}
             </div>
+          )}
+          {scenarioView === 'simulated' && onOpenAutoLevel && (
+            <button
+              type="button"
+              onClick={onOpenAutoLevel}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-[11px] font-semibold transition-colors"
+              title="Regelbasierten Engpass-Assistenten mit Vorschau öffnen"
+            >
+              <Wand2 className="w-3.5 h-3.5" />
+              Engpass-Assistent
+            </button>
           )}
           {collapsible && (
             <div className="inline-flex items-center gap-1 shrink-0">
@@ -403,7 +414,7 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
             <button
               type="button"
               onClick={onOpenAutoLevel}
-              className="ml-auto shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white hover:bg-red-100 border border-red-300 text-red-800 text-[11px] font-semibold shadow-xs transition-colors"
+              className="ml-auto shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white hover:bg-red-100 border border-red-300 text-red-800 text-[11px] font-semibold shadow-sm transition-colors"
               title="Regelbasierten Engpass-Assistenten mit Vorschau öffnen"
             >
               <Wand2 className="w-3.5 h-3.5" />

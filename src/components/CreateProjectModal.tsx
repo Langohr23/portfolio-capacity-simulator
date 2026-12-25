@@ -223,6 +223,10 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
       endDate: finalEnd,
       originalEffortDays: roundedEffort,
       effortDays: roundedEffort,
+      effortProfile: duplicateFrom?.effortProfile ?? 'linear',
+      requiredSkills: duplicateFrom?.requiredSkills
+        ? [...duplicateFrom.requiredSkills]
+        : undefined,
       score: normalizedScore,
       dependencies: duplicateFrom ? [...duplicateFrom.dependencies] : [],
       originalStatus: 'active',

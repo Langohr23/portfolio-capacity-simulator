@@ -546,7 +546,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   });
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden">
         {/* Modal Header */}
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
@@ -905,7 +905,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                                 className="px-3 py-1.5 flex flex-wrap items-center gap-2"
                               >
                                 <span
-                                  className={`px-1.5 py-0.2 rounded font-bold text-[10px] ${
+                                  className={`px-1.5 py-0.5 rounded font-bold text-[10px] ${
                                     item.kind === 'added'
                                       ? 'bg-emerald-100 text-emerald-800'
                                       : item.kind === 'updated'
@@ -1067,7 +1067,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                             >
                               <div>{h}</div>
                               {mappedTarget && mappedTarget.length > 0 && (
-                                <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded bg-blue-100 text-blue-800 text-[10px] font-bold">
+                                <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px] font-bold">
                                   → {mappedTarget.join(', ')}
                                 </span>
                               )}

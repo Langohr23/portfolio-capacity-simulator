@@ -160,7 +160,7 @@ export const PersonVacationModal: React.FC<PersonVacationModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4"
       onClick={onClose}
     >
       <div
@@ -175,7 +175,7 @@ export const PersonVacationModal: React.FC<PersonVacationModalProps> = ({
             </div>
             <div>
               <h3 className="text-base font-bold text-slate-900">
-                Urlaube &amp; Abwesenheiten — {person.name}
+                Urlaube &amp; Kapazitäts-Overrides — {person.name}
               </h3>
               <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
                 {person.teamName} · Reguläre Project-Kapazität:{' '}

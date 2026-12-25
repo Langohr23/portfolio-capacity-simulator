@@ -18,6 +18,8 @@ interface TeamWorkloadOverviewProps {
   onSelectTeam: (teamName: string) => void;
   onOpenTeamsConfig: () => void;
   onClickMonthCell?: (teamName: string, monthKey: string) => void;
+  timeScale?: 'months' | 'quarters';
+  onChangeTimeScale?: (scale: 'months' | 'quarters') => void;
   embedded?: boolean;
 }
 
@@ -29,9 +31,18 @@ export const TeamWorkloadOverview: React.FC<TeamWorkloadOverviewProps> = ({
   onSelectTeam,
   onOpenTeamsConfig,
   onClickMonthCell,
+  timeScale: controlledTimeScale,
+  onChangeTimeScale,
   embedded = false
 }) => {
-  const [timeScale, setTimeScale] = useState<'months' | 'quarters'>('months');
+  const [internalTimeScale, setInternalTimeScale] = useState<
+    'months' | 'quarters'
+  >('months');
+  const timeScale = controlledTimeScale ?? internalTimeScale;
+  const setTimeScale = (next: 'months' | 'quarters') => {
+    setInternalTimeScale(next);
+    onChangeTimeScale?.(next);
+  };
   const overloadedCount = summaries.filter(
     (s) => s.overloadedMonthsCount > 0
   ).length;
@@ -41,7 +52,7 @@ export const TeamWorkloadOverview: React.FC<TeamWorkloadOverviewProps> = ({
       className={
         embedded
           ? ''
-          : 'bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden'
+          : 'bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden'
       }
     >
       <div className="px-5 py-3.5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
@@ -85,7 +96,7 @@ export const TeamWorkloadOverview: React.FC<TeamWorkloadOverviewProps> = ({
               onClick={() => setTimeScale('months')}
               className={`px-2 py-1 rounded-md font-semibold transition-all ${
                 timeScale === 'months'
-                  ? 'bg-white text-slate-900 shadow-xs'
+                  ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -96,7 +107,7 @@ export const TeamWorkloadOverview: React.FC<TeamWorkloadOverviewProps> = ({
               onClick={() => setTimeScale('quarters')}
               className={`px-2 py-1 rounded-md font-semibold transition-all ${
                 timeScale === 'quarters'
-                  ? 'bg-white text-slate-900 shadow-xs'
+                  ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -286,6 +297,13 @@ export const TeamWorkloadOverview: React.FC<TeamWorkloadOverviewProps> = ({
                                 title={`${summary.teamName} · ${ql.label}: ${ql.demand} / ${ql.netCapacity} PT (${ql.utilizationPct}%)${
                                   hasVacation
                                     ? ` · Urlaub: −${ql.vacationPt} PT`
+                                    : ''
+                                }${
+                                  ql.monthKeys[0]
+                                    ? ` · Klick: Engpass-Details für ${
+                                        months.find((m) => m.key === ql.monthKeys[0])
+                                          ?.label || ql.monthKeys[0]
+                                      }`
                                     : ''
                                 }`}
                               >

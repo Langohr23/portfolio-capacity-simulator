@@ -257,7 +257,7 @@ export const AutoLevelPreviewModal: React.FC<AutoLevelPreviewModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4"
       onClick={onClose}
     >
       <div
@@ -345,99 +345,83 @@ export const AutoLevelPreviewModal: React.FC<AutoLevelPreviewModalProps> = ({
           </div>
 
           {/* KPI Before / After Preview */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                Überlastete Monate (&gt;100%)
-              </div>
-              <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
-                <span className="text-sm text-slate-400 line-through">
-                  {beforeKpis.overloadedMonthsCount}
-                </span>
-                <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
-                <span
-                  className={`text-xl font-bold ${
-                    afterKpis.overloadedMonthsCount > 0
-                      ? 'text-red-600'
-                      : 'text-emerald-600'
-                  }`}
-                >
-                  {afterKpis.overloadedMonthsCount}
-                </span>
-                {overloadDiff !== 0 && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {[
+              {
+                label: 'Überlast-Monate',
+                before: `${beforeKpis.overloadedMonthsCount}`,
+                after: `${afterKpis.overloadedMonthsCount}`,
+                diff: overloadDiff,
+                diffText: overloadDiff > 0 ? `+${overloadDiff}` : `${overloadDiff}`,
+                good: overloadDiff < 0
+              },
+              {
+                label: 'Peak-Auslastung',
+                before: `${beforeKpis.maxUtilizationPct}%`,
+                after: `${afterKpis.maxUtilizationPct}%`,
+                diff: peakDiff,
+                diffText: peakDiff > 0 ? `+${peakDiff}%` : `${peakDiff}%`,
+                good: peakDiff < 0
+              },
+              {
+                label: `Freie Kap. ${beforeKpis.quarterLabel}`,
+                before: `${beforeKpis.freeQuarterCapacityPt} PT`,
+                after: `${afterKpis.freeQuarterCapacityPt} PT`,
+                diff: freeDiff,
+                diffText: freeDiff > 0 ? `+${freeDiff}` : `${freeDiff}`,
+                good: freeDiff > 0
+              },
+              {
+                label: 'Konflikte',
+                before: `${beforeKpis.totalConflictsCount}`,
+                after: `${afterKpis.totalConflictsCount}`,
+                diff:
+                  afterKpis.totalConflictsCount - beforeKpis.totalConflictsCount,
+                diffText:
+                  afterKpis.totalConflictsCount - beforeKpis.totalConflictsCount > 0
+                    ? `+${
+                        afterKpis.totalConflictsCount -
+                        beforeKpis.totalConflictsCount
+                      }`
+                    : `${
+                        afterKpis.totalConflictsCount -
+                        beforeKpis.totalConflictsCount
+                      }`,
+                good:
+                  afterKpis.totalConflictsCount < beforeKpis.totalConflictsCount
+              }
+            ].map((m) => (
+              <div
+                key={m.label}
+                className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5"
+              >
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  {m.label}
+                </div>
+                <div className="mt-1 flex items-baseline gap-1.5 tabular-nums flex-wrap">
+                  <span className="text-xs text-slate-400 line-through">
+                    {m.before}
+                  </span>
+                  <ArrowRight className="w-3 h-3 text-slate-400 shrink-0" />
                   <span
-                    className={`text-[11px] font-bold ${
-                      overloadDiff < 0 ? 'text-emerald-700' : 'text-red-600'
+                    className={`text-base font-bold ${
+                      m.good ? 'text-emerald-700' : 'text-slate-900'
                     }`}
                   >
-                    ({overloadDiff > 0 ? `+${overloadDiff}` : overloadDiff})
+                    {m.after}
                   </span>
-                )}
+                  {m.diff !== 0 && (
+                    <span
+                      className={`text-[10px] font-bold ${
+                        m.good ? 'text-emerald-700' : 'text-red-600'
+                      }`}
+                    >
+                      ({m.diffText})
+                    </span>
+                  )}
+                </div>
               </div>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                Peak-Auslastung
-              </div>
-              <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
-                <span className="text-sm text-slate-400 line-through">
-                  {beforeKpis.maxUtilizationPct}%
-                </span>
-                <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
-                <span
-                  className={`text-xl font-bold ${
-                    afterKpis.maxUtilizationPct > 100
-                      ? 'text-red-600'
-                      : 'text-emerald-600'
-                  }`}
-                >
-                  {afterKpis.maxUtilizationPct}%
-                </span>
-                {peakDiff !== 0 && (
-                  <span
-                    className={`text-[11px] font-bold ${
-                      peakDiff < 0 ? 'text-emerald-700' : 'text-red-600'
-                    }`}
-                  >
-                    ({peakDiff > 0 ? `+${peakDiff}` : peakDiff}%)
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                Freie Kapazität {beforeKpis.quarterLabel}
-              </div>
-              <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
-                <span className="text-sm text-slate-400 line-through">
-                  {beforeKpis.freeQuarterCapacityPt} PT
-                </span>
-                <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
-                <span
-                  className={`text-xl font-bold ${
-                    afterKpis.freeQuarterCapacityPt < 0
-                      ? 'text-red-600'
-                      : 'text-slate-900'
-                  }`}
-                >
-                  {afterKpis.freeQuarterCapacityPt > 0
-                    ? `+${afterKpis.freeQuarterCapacityPt}`
-                    : afterKpis.freeQuarterCapacityPt}{' '}
-                  PT
-                </span>
-                {freeDiff !== 0 && (
-                  <span
-                    className={`text-[11px] font-bold ${
-                      freeDiff > 0 ? 'text-emerald-700' : 'text-red-600'
-                    }`}
-                  >
-                    ({freeDiff > 0 ? `+${freeDiff}` : freeDiff})
-                  </span>
-                )}
-              </div>
-            </div>
+            ))}
           </div>
 
           {/* Proposals List */}

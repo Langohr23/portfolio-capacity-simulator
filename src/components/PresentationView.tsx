@@ -84,6 +84,7 @@ interface PresentationViewProps {
   onResolveDependencyConflicts?: () => void;
   compareScenarioLabel?: string | null;
   compareScenarioColor?: string;
+  onOpenAutoLevel?: () => void;
   onOpenPlanningView: () => void;
 }
 
@@ -121,6 +122,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
   onResolveDependencyConflicts,
   compareScenarioLabel,
   compareScenarioColor,
+  onOpenAutoLevel,
   onOpenPlanningView
 }) => {
   const [grouping, setGrouping] = useState<GanttGrouping>('layer');
@@ -514,7 +516,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
       </div>
 
       {/* Executive Toolbar */}
-      <section className="no-print bg-white rounded-xl border border-slate-200 shadow-xs px-5 py-3.5 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
+      <section className="no-print bg-white rounded-xl border border-slate-200 shadow-sm px-5 py-3.5 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           {isFocusMode ? (
             <div className="flex items-center gap-2.5 flex-wrap">
@@ -538,7 +540,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                   onClick={() => onChangeScenarioView('original')}
                   className={`px-2.5 py-1 rounded-md font-semibold ${
                     isOriginalView
-                      ? 'bg-white text-slate-900 shadow-xs'
+                      ? 'bg-white text-slate-900 shadow-sm'
                       : 'text-slate-600'
                   }`}
                 >
@@ -549,7 +551,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                   onClick={() => onChangeScenarioView('simulated')}
                   className={`px-2.5 py-1 rounded-md font-semibold ${
                     !isOriginalView
-                      ? 'bg-blue-600 text-white shadow-xs'
+                      ? 'bg-blue-600 text-white shadow-sm'
                       : 'text-slate-600'
                   }`}
                 >
@@ -589,7 +591,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
               onClick={() => setTimeScale('months')}
               className={`px-2 py-1 rounded-md font-semibold transition-all ${
                 timeScale === 'months'
-                  ? 'bg-white text-slate-900 shadow-xs'
+                  ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -600,7 +602,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
               onClick={() => setTimeScale('quarters')}
               className={`px-2 py-1 rounded-md font-semibold transition-all ${
                 timeScale === 'quarters'
-                  ? 'bg-white text-slate-900 shadow-xs'
+                  ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -614,7 +616,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
               onClick={() => setGrouping('layer')}
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-all ${
                 grouping === 'layer'
-                  ? 'bg-white text-slate-900 shadow-xs'
+                  ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -626,7 +628,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
               onClick={() => setGrouping('department')}
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-all ${
                 grouping === 'department'
-                  ? 'bg-white text-slate-900 shadow-xs'
+                  ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -638,7 +640,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
               onClick={() => setGrouping('team')}
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-all ${
                 grouping === 'team'
-                  ? 'bg-white text-slate-900 shadow-xs'
+                  ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -650,7 +652,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
               onClick={() => setGrouping('priority')}
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-all ${
                 grouping === 'priority'
-                  ? 'bg-white text-slate-900 shadow-xs'
+                  ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -762,7 +764,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
       <KpiCards kpis={kpis} scenarioView={scenarioView} />
 
       {/* Synchronized Gantt & Monthly Capacity Matrix */}
-      <section className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+      <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <div className="min-w-[980px]">
             {/* Sticky Month & Capacity Header Row */}
@@ -784,7 +786,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                       style={{ left: `${todayPct}%` }}
                     >
                       <span
-                        className={`absolute top-0 px-1.5 py-0.5 rounded-b bg-blue-600 text-white text-[9px] font-bold shadow-xs whitespace-nowrap ${
+                        className={`absolute top-0 px-1.5 py-0.5 rounded-b bg-blue-600 text-white text-[9px] font-bold shadow-sm whitespace-nowrap ${
                           todayPct < 5
                             ? 'left-0'
                             : todayPct > 95
@@ -840,7 +842,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                         </div>
                         <div className="tabular-nums leading-tight">
                           <div
-                            className={`inline-block px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                            className={`inline-block px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
                               q.isOverloaded
                                 ? 'bg-red-600 text-white'
                                 : 'text-slate-600'
@@ -866,7 +868,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                       style={{ left: `${todayPct}%` }}
                     >
                       <span
-                        className={`absolute top-0 px-1.5 py-0.5 rounded-b bg-blue-600 text-white text-[9px] font-bold shadow-xs whitespace-nowrap ${
+                        className={`absolute top-0 px-1.5 py-0.5 rounded-b bg-blue-600 text-white text-[9px] font-bold shadow-sm whitespace-nowrap ${
                           todayPct < 5
                             ? 'left-0'
                             : todayPct > 95
@@ -911,7 +913,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
 
                         <div className="tabular-nums leading-tight">
                           <div
-                            className={`inline-block px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                            className={`inline-block px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
                               pt.isOverloaded
                                 ? 'bg-red-600 text-white'
                                 : 'text-slate-600'
@@ -1089,6 +1091,15 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                           }: ${formatDateDE(p.hardDeadline)}`
                         : null,
                       `Aufwand: ${p.effortDays} PT`,
+                      p.effortProfile && p.effortProfile !== 'linear'
+                        ? `Profil: ${
+                            p.effortProfile === 'frontloaded'
+                              ? 'Frontloaded'
+                              : p.effortProfile === 'backloaded'
+                              ? 'Backloaded'
+                              : 'Glockenkurve'
+                          }`
+                        : null,
                       `Teams: ${getEffectiveTeams(p).join(', ')}`,
                       leadPerson ? `Projektleiter: ${leadPerson.name}` : null,
                       p.cabDecisionReason?.trim()
@@ -1120,11 +1131,11 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                               className="w-2 h-2 rounded-full shrink-0"
                               style={{ backgroundColor: layerCfg.color }}
                             />
-                            <span className="font-mono text-[10px] font-bold text-slate-700 bg-slate-100 px-1.5 py-0.2 rounded shrink-0">
+                            <span className="font-mono text-[10px] font-bold text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded shrink-0">
                               {p.key}
                             </span>
                             {p.isWhatIf && (
-                              <span className="px-1 py-0.2 rounded bg-fuchsia-100 text-fuchsia-800 border border-fuchsia-200 text-[9px] font-bold shrink-0">
+                              <span className="px-1 py-0.5 rounded bg-fuchsia-100 text-fuchsia-800 border border-fuchsia-200 text-[9px] font-bold shrink-0">
                                 What-If
                               </span>
                             )}
@@ -1415,7 +1426,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                                   previewEnd: endDate
                                 });
                               }}
-                              className={`absolute top-2.5 h-6 rounded-md px-2 flex items-center gap-1.5 text-[10px] font-semibold text-white shadow-xs overflow-hidden select-none ${
+                              className={`absolute top-2.5 h-6 rounded-md px-2 flex items-center gap-1.5 text-[10px] font-semibold text-white shadow-sm overflow-hidden select-none ${
                                 isDraggingThis
                                   ? 'ring-2 ring-blue-500 opacity-90 z-30 cursor-grabbing'
                                   : rowCanDrag
@@ -1553,6 +1564,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
         hasChanges={hasChanges}
         compareScenarioLabel={compareScenarioLabel}
         compareScenarioColor={compareScenarioColor}
+        onOpenAutoLevel={onOpenAutoLevel}
       />
     </div>
   );

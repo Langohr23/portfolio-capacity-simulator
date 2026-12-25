@@ -28,6 +28,8 @@ interface DepartmentWorkloadOverviewProps {
     departmentName: string,
     monthKey: string
   ) => void;
+  timeScale?: 'months' | 'quarters';
+  onChangeTimeScale?: (scale: 'months' | 'quarters') => void;
   embedded?: boolean;
 }
 
@@ -41,10 +43,19 @@ export const DepartmentWorkloadOverview: React.FC<
   onSelectDepartment,
   onOpenDepartmentsConfig,
   onClickMonthCell,
+  timeScale: controlledTimeScale,
+  onChangeTimeScale,
   embedded = false
 }) => {
   const [expanded, setExpanded] = useState(true);
-  const [timeScale, setTimeScale] = useState<'months' | 'quarters'>('months');
+  const [internalTimeScale, setInternalTimeScale] = useState<
+    'months' | 'quarters'
+  >('months');
+  const timeScale = controlledTimeScale ?? internalTimeScale;
+  const setTimeScale = (next: 'months' | 'quarters') => {
+    setInternalTimeScale(next);
+    onChangeTimeScale?.(next);
+  };
   const isExpanded = embedded || expanded;
 
   const overloadedCount = summaries.filter(
@@ -56,7 +67,7 @@ export const DepartmentWorkloadOverview: React.FC<
       className={
         embedded
           ? ''
-          : 'bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden'
+          : 'bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden'
       }
     >
       {/* Header */}
@@ -101,7 +112,7 @@ export const DepartmentWorkloadOverview: React.FC<
               onClick={() => setTimeScale('months')}
               className={`px-2 py-1 rounded-md font-semibold transition-all ${
                 timeScale === 'months'
-                  ? 'bg-white text-slate-900 shadow-xs'
+                  ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -112,7 +123,7 @@ export const DepartmentWorkloadOverview: React.FC<
               onClick={() => setTimeScale('quarters')}
               className={`px-2 py-1 rounded-md font-semibold transition-all ${
                 timeScale === 'quarters'
-                  ? 'bg-white text-slate-900 shadow-xs'
+                  ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -319,6 +330,13 @@ export const DepartmentWorkloadOverview: React.FC<
                                   title={`${department.name} · ${ql.label}: ${ql.demand} / ${ql.netCapacity} PT (${ql.utilizationPct}%)${
                                     hasVacation
                                       ? ` · Urlaub: −${ql.vacationPt} PT`
+                                      : ''
+                                  }${
+                                    ql.monthKeys[0]
+                                      ? ` · Klick: Engpass-Details für ${
+                                          months.find((m) => m.key === ql.monthKeys[0])
+                                            ?.label || ql.monthKeys[0]
+                                        }`
                                       : ''
                                   }`}
                                 >

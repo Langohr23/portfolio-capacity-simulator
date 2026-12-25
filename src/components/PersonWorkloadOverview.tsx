@@ -34,6 +34,8 @@ interface PersonWorkloadOverviewProps {
     personName: string,
     monthKey: string
   ) => void;
+  timeScale?: 'months' | 'quarters';
+  onChangeTimeScale?: (scale: 'months' | 'quarters') => void;
   embedded?: boolean;
 }
 
@@ -48,10 +50,19 @@ export const PersonWorkloadOverview: React.FC<PersonWorkloadOverviewProps> = ({
   onEditPersonVacations,
   onOpenVacationsTab,
   onClickMonthCell,
+  timeScale: controlledTimeScale,
+  onChangeTimeScale,
   embedded = false
 }) => {
   const [expanded, setExpanded] = useState(true);
-  const [timeScale, setTimeScale] = useState<'months' | 'quarters'>('months');
+  const [internalTimeScale, setInternalTimeScale] = useState<
+    'months' | 'quarters'
+  >('months');
+  const timeScale = controlledTimeScale ?? internalTimeScale;
+  const setTimeScale = (next: 'months' | 'quarters') => {
+    setInternalTimeScale(next);
+    onChangeTimeScale?.(next);
+  };
   const isExpanded = embedded || expanded;
 
   const overloadedPeopleCount = summaries.filter(
@@ -76,7 +87,7 @@ export const PersonWorkloadOverview: React.FC<PersonWorkloadOverviewProps> = ({
       className={
         embedded
           ? ''
-          : 'bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden'
+          : 'bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden'
       }
     >
       {/* Header */}
@@ -127,8 +138,7 @@ export const PersonWorkloadOverview: React.FC<PersonWorkloadOverviewProps> = ({
             {totalVacationPt > 0 && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-800 text-[11px] font-semibold tabular-nums">
                 <Palmtree className="w-3 h-3 text-sky-600" />
-                {totalVacationPt} PT Urlaub ({peopleWithVacationCount}{' '}
-                {peopleWithVacationCount === 1 ? 'Pers.' : 'Pers.'})
+                {totalVacationPt} PT Urlaub ({peopleWithVacationCount} Pers.)
               </span>
             )}
             {unassignedProjectsCount > 0 && (
@@ -178,7 +188,7 @@ export const PersonWorkloadOverview: React.FC<PersonWorkloadOverviewProps> = ({
               onClick={() => setTimeScale('months')}
               className={`px-2 py-1 rounded-md font-semibold transition-all ${
                 timeScale === 'months'
-                  ? 'bg-white text-slate-900 shadow-xs'
+                  ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -189,7 +199,7 @@ export const PersonWorkloadOverview: React.FC<PersonWorkloadOverviewProps> = ({
               onClick={() => setTimeScale('quarters')}
               className={`px-2 py-1 rounded-md font-semibold transition-all ${
                 timeScale === 'quarters'
-                  ? 'bg-white text-slate-900 shadow-xs'
+                  ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -324,6 +334,31 @@ export const PersonWorkloadOverview: React.FC<PersonWorkloadOverviewProps> = ({
                           <span className="tabular-nums font-medium text-slate-700">
                             {summary.netCapacity} PT Project/Mon.
                           </span>
+                          {person.startDate &&
+                            months[0] &&
+                            person.startDate > months[0].startIso && (
+                              <>
+                                <span>·</span>
+                                <span className="tabular-nums font-medium text-indigo-700">
+                                  ab {formatDateDE(person.startDate)}
+                                </span>
+                              </>
+                            )}
+                          {person.capacityOverrides &&
+                            Object.keys(person.capacityOverrides).length > 0 && (
+                              <>
+                                <span>·</span>
+                                <span
+                                  className="inline-flex items-center px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-semibold tabular-nums"
+                                  title="Monatliche Kapazitäts-Overrides gepflegt"
+                                >
+                                  {Object.keys(person.capacityOverrides).length}{' '}
+                                  {Object.keys(person.capacityOverrides).length === 1
+                                    ? 'Override'
+                                    : 'Overrides'}
+                                </span>
+                              </>
+                            )}
                           {getPersonResourceType(person) === 'external' &&
                             person.contractEndDate && (
                               <>
@@ -454,6 +489,13 @@ export const PersonWorkloadOverview: React.FC<PersonWorkloadOverviewProps> = ({
                                   title={`${person.name} · ${ql.label}: ${ql.demand} / ${ql.netCapacity} PT (${ql.utilizationPct}%)${
                                     hasVacation
                                       ? ` · Urlaub: −${ql.vacationPt} PT`
+                                      : ''
+                                  }${
+                                    ql.monthKeys[0]
+                                      ? ` · Klick: Engpass-Details für ${
+                                          months.find((m) => m.key === ql.monthKeys[0])
+                                            ?.label || ql.monthKeys[0]
+                                        }`
                                       : ''
                                   }`}
                                 >
