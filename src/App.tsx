@@ -16,6 +16,7 @@ import { AutoLevelPreviewModal } from './components/AutoLevelPreviewModal';
 import { CabDecisionModal } from './components/CabDecisionModal';
 import { CapacityChart } from './components/CapacityChart';
 import { CapacityConfigView, ConfigTab } from './components/CapacityConfigView';
+import { PersonAssignedProjectInfo } from './components/capacity-config/types';
 import { CascadePreviewModal } from './components/CascadePreviewModal';
 import { ChangesChecklistView } from './components/ChangesChecklistView';
 import { CreateProjectModal } from './components/CreateProjectModal';
@@ -1618,6 +1619,12 @@ export function App() {
       handleSelectDepartment('ALL');
     }
 
+    const validPersonIds = new Set(updatedPeople.map((p) => p.id));
+    const removedPersonIds = new Set(
+      people.filter((p) => !validPersonIds.has(p.id)).map((p) => p.id)
+    );
+    const hasRemovedPeople = removedPersonIds.size > 0;
+
     const hasTeamRenames = Object.keys(teamRenames).length > 0;
     const remapProject = (p: Project): Project => {
       const nextTeams: string[] = [];
@@ -1644,10 +1651,38 @@ export function App() {
       const nextOrigLayer = validLayerIds.has(p.originalLayer)
         ? p.originalLayer
         : fallbackLayerId;
+      const nextAssignments = hasRemovedPeople
+        ? (p.assignments || []).filter((a) => !removedPersonIds.has(a.personId))
+        : p.assignments;
+      const nextOrigAssignments = hasRemovedPeople
+        ? (p.originalAssignments || []).filter(
+            (a) => !removedPersonIds.has(a.personId)
+          )
+        : p.originalAssignments;
+      const nextLeadId =
+        hasRemovedPeople && p.projectLeadId && removedPersonIds.has(p.projectLeadId)
+          ? null
+          : p.projectLeadId;
+      const nextOrigLeadId =
+        hasRemovedPeople &&
+        p.originalProjectLeadId &&
+        removedPersonIds.has(p.originalProjectLeadId)
+          ? null
+          : p.originalProjectLeadId;
+      const assignmentsChanged =
+        hasRemovedPeople &&
+        ((nextAssignments?.length ?? 0) !== (p.assignments?.length ?? 0) ||
+          (nextOrigAssignments?.length ?? 0) !==
+            (p.originalAssignments?.length ?? 0));
+      const leadChanged =
+        nextLeadId !== p.projectLeadId ||
+        nextOrigLeadId !== p.originalProjectLeadId;
       if (
         !hasTeamRenames &&
         nextLayer === p.layer &&
-        nextOrigLayer === p.originalLayer
+        nextOrigLayer === p.originalLayer &&
+        !assignmentsChanged &&
+        !leadChanged
       ) {
         return p;
       }
@@ -1657,7 +1692,11 @@ export function App() {
         originalTeams: nextOrigTeams,
         pinnedTeam: nextPinned,
         layer: nextLayer,
-        originalLayer: nextOrigLayer
+        originalLayer: nextOrigLayer,
+        assignments: nextAssignments,
+        originalAssignments: nextOrigAssignments,
+        projectLeadId: nextLeadId,
+        originalProjectLeadId: nextOrigLeadId
       };
     };
 
@@ -1668,7 +1707,8 @@ export function App() {
         prev.scenarios,
         teamRenames,
         validLayerIds,
-        fallbackLayerId
+        fallbackLayerId,
+        hasRemovedPeople ? removedPersonIds : undefined
       )
     }));
 
@@ -1693,7 +1733,11 @@ export function App() {
 
     setNotification({
       type: 'success',
-      message: `Einstellungen gespeichert (${updatedLayers.length} Layer, ${updatedTeams.length} Teams, ${updatedPeople.length} Personen).`
+      message: hasRemovedPeople
+        ? `Einstellungen gespeichert (${updatedLayers.length} Layer, ${updatedTeams.length} Teams, ${updatedPeople.length} Personen). Projektzuweisungen von ${removedPersonIds.size} entfernte${
+            removedPersonIds.size === 1 ? 'r Person' : 'n Personen'
+          } wurden bereinigt.`
+        : `Einstellungen gespeichert (${updatedLayers.length} Layer, ${updatedTeams.length} Teams, ${updatedPeople.length} Personen).`
     });
   };
 
@@ -2779,30 +2823,129 @@ export function App() {
     return counts;
   }, [baseProjects, scenarios]);
 
-  const assignedPersonIds = useMemo(() => {
-    const set = new Set<string>();
-    const collectProjectPeople = (p: Project) => {
+  const assignedProjectsByPersonId = useMemo(() => {
+    const byPerson = new Map<
+      string,
+      Map<
+        string,
+        {
+          projectId: string;
+          key: string;
+          title: string;
+          effortDays: number;
+          isAssignee: boolean;
+          isProjectLead: boolean;
+          isWhatIf: boolean;
+          inBase: boolean;
+          scenarioNames: Set<string>;
+        }
+      >
+    >();
+    const baseById = new Map<string, Project>();
+    baseProjects.forEach((p) => baseById.set(p.id, p));
+
+    const ensureEntry = (
+      personId: string,
+      project: { id: string; key: string; title: string; isWhatIf?: boolean },
+      sourceScenarioName?: string
+    ) => {
+      let personMap = byPerson.get(personId);
+      if (!personMap) {
+        personMap = new Map();
+        byPerson.set(personId, personMap);
+      }
+      let entry = personMap.get(project.id);
+      if (!entry) {
+        entry = {
+          projectId: project.id,
+          key: project.key,
+          title: project.title,
+          effortDays: 0,
+          isAssignee: false,
+          isProjectLead: false,
+          isWhatIf: Boolean(project.isWhatIf),
+          inBase: !sourceScenarioName,
+          scenarioNames: new Set()
+        };
+        personMap.set(project.id, entry);
+      }
+      if (sourceScenarioName) {
+        entry.scenarioNames.add(sourceScenarioName);
+      } else {
+        entry.inBase = true;
+      }
+      return entry;
+    };
+
+    const collectProject = (p: Project, sourceScenarioName?: string) => {
       (p.assignments || []).forEach((a) => {
-        if (a.effortDays > 0) set.add(a.personId);
+        if (a.effortDays > 0) {
+          const entry = ensureEntry(a.personId, p, sourceScenarioName);
+          entry.isAssignee = true;
+          entry.effortDays = Math.max(entry.effortDays, a.effortDays);
+        }
       });
       (p.originalAssignments || []).forEach((a) => {
-        if (a.effortDays > 0) set.add(a.personId);
+        if (a.effortDays > 0) {
+          const entry = ensureEntry(a.personId, p, sourceScenarioName);
+          entry.isAssignee = true;
+          entry.effortDays = Math.max(entry.effortDays, a.effortDays);
+        }
       });
-      if (p.projectLeadId) set.add(p.projectLeadId);
-      if (p.originalProjectLeadId) set.add(p.originalProjectLeadId);
+      if (p.projectLeadId) {
+        const entry = ensureEntry(p.projectLeadId, p, sourceScenarioName);
+        entry.isProjectLead = true;
+      }
+      if (p.originalProjectLeadId) {
+        const entry = ensureEntry(p.originalProjectLeadId, p, sourceScenarioName);
+        entry.isProjectLead = true;
+      }
     };
-    baseProjects.forEach(collectProjectPeople);
+
+    baseProjects.forEach((p) => collectProject(p));
     scenarios.forEach((sc) => {
-      Object.values(sc.overrides).forEach((patch) => {
+      Object.entries(sc.overrides).forEach(([projectId, patch]) => {
+        const base = baseById.get(projectId);
+        if (!base) return;
         (patch.assignments || []).forEach((a) => {
-          if (a.effortDays > 0) set.add(a.personId);
+          if (a.effortDays > 0) {
+            const entry = ensureEntry(a.personId, base, sc.name);
+            entry.isAssignee = true;
+            entry.effortDays = Math.max(entry.effortDays, a.effortDays);
+          }
         });
-        if (patch.projectLeadId) set.add(patch.projectLeadId);
+        if (patch.projectLeadId) {
+          const entry = ensureEntry(patch.projectLeadId, base, sc.name);
+          entry.isProjectLead = true;
+        }
       });
-      (sc.addedProjects || []).forEach(collectProjectPeople);
+      (sc.addedProjects || []).forEach((p) => collectProject(p, sc.name));
     });
-    return Array.from(set);
+
+    const result: Record<string, PersonAssignedProjectInfo[]> = {};
+    byPerson.forEach((projMap, personId) => {
+      result[personId] = Array.from(projMap.values())
+        .map((e) => ({
+          projectId: e.projectId,
+          key: e.key,
+          title: e.title,
+          ...(e.effortDays > 0 ? { effortDays: e.effortDays } : {}),
+          isAssignee: e.isAssignee,
+          isProjectLead: e.isProjectLead,
+          ...(e.isWhatIf ? { isWhatIf: true } : {}),
+          ...(!e.inBase && e.scenarioNames.size > 0
+            ? { scenarioNames: Array.from(e.scenarioNames) }
+            : {})
+        }))
+        .sort((a, b) => a.key.localeCompare(b.key, 'de'));
+    });
+    return result;
   }, [baseProjects, scenarios]);
+
+  const assignedPersonIds = useMemo(
+    () => Object.keys(assignedProjectsByPersonId),
+    [assignedProjectsByPersonId]
+  );
 
   const drawerProject = useMemo(
     () =>
@@ -3527,6 +3670,7 @@ export function App() {
                 projectCountByTeam={projectCountByTeam}
                 projectCountByLayer={projectCountByLayer}
                 assignedPersonIds={assignedPersonIds}
+                assignedProjectsByPersonId={assignedProjectsByPersonId}
                 initialTab={capacityConfigTab}
                 onDirtyChange={setCapacityConfigDirty}
                 onBackToProjects={() => setActiveView('projects')}

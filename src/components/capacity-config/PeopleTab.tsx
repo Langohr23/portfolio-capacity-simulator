@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronUp,
   Palmtree,
@@ -18,7 +19,8 @@ import {
 } from '../../types/portfolio';
 import { getPersonNetCapacity, round1 } from '../../utils/capacityEngine';
 import { formatDateShortDE } from '../../utils/dateUtils';
-import { TeamDraftItem } from './types';
+import { formatPt } from '../../utils/formatters';
+import { PersonAssignedProjectInfo, TeamDraftItem } from './types';
 
 interface PeopleTabProps {
   draftPeople: PersonCapacity[];
@@ -28,6 +30,7 @@ interface PeopleTabProps {
   months: MonthBucket[];
   skillsTextMap: Record<string, string>;
   assignedPersonSet: Set<string>;
+  assignedProjectsByPersonId?: Record<string, PersonAssignedProjectInfo[]>;
   newPersonName: string;
   newPersonType: ResourceType;
   newPersonStartDate: string;
@@ -61,6 +64,7 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
   months,
   skillsTextMap,
   assignedPersonSet,
+  assignedProjectsByPersonId = {},
   newPersonName,
   newPersonType,
   newPersonStartDate,
@@ -91,6 +95,20 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
   const [expandedDetailIds, setExpandedDetailIds] = useState<Set<string>>(
     new Set()
   );
+  const [pendingDeletePerson, setPendingDeletePerson] =
+    useState<PersonCapacity | null>(null);
+
+  useEffect(() => {
+    if (!pendingDeletePerson) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setPendingDeletePerson(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pendingDeletePerson]);
 
   const togglePersonDetails = (personId: string) => {
     setExpandedDetailIds((prev) => {
@@ -257,6 +275,10 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
                 );
                 const projectPct = Math.max(0, 100 - effectiveRunPct);
                 const isAssigned = assignedPersonSet.has(person.id);
+                const assignedProjects =
+                  assignedProjectsByPersonId[person.id] || [];
+                const hasAssignedWarning =
+                  assignedProjects.length > 0 || isAssigned;
                 const isExt = getPersonResourceType(person) === 'external';
                 const detailsExpanded = expandedDetailIds.has(person.id);
                 const hasOptionalMeta =
@@ -593,16 +615,21 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
                     <td className="py-2.5 px-2 text-right">
                       <button
                         type="button"
-                        disabled={isAssigned}
-                        onClick={() => onDeletePerson(person.id)}
-                        className={`p-1.5 rounded-lg ${
-                          isAssigned
-                            ? 'text-slate-300 cursor-not-allowed'
-                            : 'text-slate-400 hover:text-red-600 hover:bg-red-50'
-                        }`}
+                        onClick={() => {
+                          if (hasAssignedWarning) {
+                            setPendingDeletePerson(person);
+                          } else {
+                            onDeletePerson(person.id);
+                          }
+                        }}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
                         title={
-                          isAssigned
-                            ? 'Person ist noch Projekten zugewiesen'
+                          assignedProjects.length > 0
+                            ? `Person entfernen (${assignedProjects.length} zugewiesene${
+                                assignedProjects.length === 1 ? 's Projekt' : ' Projekte'
+                              } — Warnung mit Projektliste)`
+                            : isAssigned
+                            ? 'Person entfernen (noch Projekten zugewiesen — Warnung anzeigen)'
                             : 'Person entfernen'
                         }
                         aria-label={`Person ${person.name} entfernen`}
@@ -756,6 +783,142 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
           Person ergänzen
         </button>
       </div>
+
+      {/* Warning Modal for Deleting Assigned Team Member */}
+      {pendingDeletePerson && (() => {
+        const affectedProjects =
+          assignedProjectsByPersonId[pendingDeletePerson.id] || [];
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-person-modal-title"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) {
+                setPendingDeletePerson(null);
+              }
+            }}
+          >
+            <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-3 bg-amber-50/60">
+                <div className="flex items-start gap-3">
+                  <div className="w-9 h-9 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 mt-0.5">
+                    <AlertTriangle className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3
+                      id="delete-person-modal-title"
+                      className="text-sm sm:text-base font-bold text-slate-900"
+                    >
+                      „{pendingDeletePerson.name}“ wirklich entfernen?
+                    </h3>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      {pendingDeletePerson.teamName} ·{' '}
+                      {affectedProjects.length > 0
+                        ? `${affectedProjects.length} zugewiesene${
+                            affectedProjects.length === 1
+                              ? 's Projekt'
+                              : ' Projekte'
+                          }`
+                        : 'Noch Projekten zugewiesen'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPendingDeletePerson(null)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-amber-100/70"
+                  aria-label="Warnung schließen"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-3.5 text-xs">
+                <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-amber-950 leading-relaxed">
+                  Beim Speichern werden alle Zuweisungen (<strong>Bearbeiter</strong> und{' '}
+                  <strong>Projektleiter</strong>) von{' '}
+                  <strong>{pendingDeletePerson.name}</strong> aus den folgenden
+                  Projekten (inkl. aller Szenario-Varianten) entfernt. Der gesamte
+                  Projektaufwand bleibt erhalten und geht als offener Aufwand zurück
+                  an den Team-Pool.
+                </div>
+
+                {affectedProjects.length > 0 && (
+                  <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 max-h-60 overflow-y-auto">
+                    {affectedProjects.map((proj) => (
+                      <div
+                        key={proj.projectId}
+                        className="px-3.5 py-2.5 flex items-start justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 shrink-0">
+                              {proj.key}
+                            </span>
+                            {proj.isWhatIf && (
+                              <span className="px-1.5 py-0.5 rounded bg-fuchsia-100 text-fuchsia-800 border border-fuchsia-200 text-[10px] font-bold shrink-0">
+                                What-If
+                              </span>
+                            )}
+                            <span className="font-semibold text-slate-900 truncate">
+                              {proj.title}
+                            </span>
+                          </div>
+                          {proj.scenarioNames && proj.scenarioNames.length > 0 && (
+                            <div className="text-[10px] text-slate-500 mt-0.5">
+                              Szenarien: {proj.scenarioNames.join(', ')}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          {proj.isAssignee && (
+                            <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-semibold tabular-nums">
+                              Bearbeiter
+                              {typeof proj.effortDays === 'number' &&
+                              proj.effortDays > 0
+                                ? ` (${formatPt(proj.effortDays)})`
+                                : ''}
+                            </span>
+                          )}
+                          {proj.isProjectLead && (
+                            <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200 text-[10px] font-semibold">
+                              Projektleiter (PL)
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingDeletePerson(null)}
+                  className="px-3.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700"
+                >
+                  Abbrechen
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetId = pendingDeletePerson.id;
+                    setPendingDeletePerson(null);
+                    onDeletePerson(targetId);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-sm"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Trotzdem entfernen
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </>
   );
 };

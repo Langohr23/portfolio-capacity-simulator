@@ -40,6 +40,7 @@ import { VacationsTab } from './capacity-config/VacationsTab';
 import {
   ConfigTab,
   DEPT_COLORS,
+  PersonAssignedProjectInfo,
   TeamDraftItem,
   makeUniquePersonId
 } from './capacity-config/types';
@@ -57,6 +58,7 @@ interface CapacityConfigViewProps {
   projectCountByTeam: Record<string, number>;
   projectCountByLayer: Record<string, number>;
   assignedPersonIds: string[];
+  assignedProjectsByPersonId?: Record<string, PersonAssignedProjectInfo[]>;
   initialTab?: ConfigTab;
   onDirtyChange?: (dirty: boolean) => void;
   onBackToProjects: () => void;
@@ -80,6 +82,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   projectCountByTeam,
   projectCountByLayer,
   assignedPersonIds,
+  assignedProjectsByPersonId = {},
   initialTab = 'people',
   onDirtyChange,
   onBackToProjects,
@@ -1002,6 +1005,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
             months={months}
             skillsTextMap={skillsTextMap}
             assignedPersonSet={assignedPersonSet}
+            assignedProjectsByPersonId={assignedProjectsByPersonId}
             newPersonName={newPersonName}
             newPersonType={newPersonType}
             newPersonStartDate={newPersonStartDate}

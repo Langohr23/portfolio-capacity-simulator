@@ -345,9 +345,11 @@ export function remapScenarioOverridesOnConfigSave(
   scenarios: ScenarioVariant[],
   teamRenames: Record<string, string>,
   validLayerIds: Set<string>,
-  fallbackLayerId: string
+  fallbackLayerId: string,
+  removedPersonIds?: Set<string>
 ): ScenarioVariant[] {
   const hasRenames = Object.keys(teamRenames).length > 0;
+  const hasRemovedPeople = Boolean(removedPersonIds && removedPersonIds.size > 0);
   return scenarios.map((scenario) => {
     const nextOverrides: Record<string, ProjectScenarioPatch> = {};
     Object.keys(scenario.overrides).forEach((pid) => {
@@ -366,6 +368,16 @@ export function remapScenarioOverridesOnConfigSave(
       }
       if (patch.layer && !validLayerIds.has(patch.layer)) {
         nextPatch.layer = fallbackLayerId;
+      }
+      if (hasRemovedPeople && removedPersonIds) {
+        if (Array.isArray(patch.assignments)) {
+          nextPatch.assignments = patch.assignments.filter(
+            (a) => !removedPersonIds.has(a.personId)
+          );
+        }
+        if (patch.projectLeadId && removedPersonIds.has(patch.projectLeadId)) {
+          nextPatch.projectLeadId = null;
+        }
       }
       nextOverrides[pid] = nextPatch;
     });
@@ -386,13 +398,51 @@ export function remapScenarioOverridesOnConfigSave(
           const nextOrigLayer = validLayerIds.has(p.originalLayer)
             ? p.originalLayer
             : fallbackLayerId;
+          const nextAssignments =
+            hasRemovedPeople && removedPersonIds && Array.isArray(p.assignments)
+              ? p.assignments.filter((a) => !removedPersonIds.has(a.personId))
+              : p.assignments;
+          const nextOrigAssignments =
+            hasRemovedPeople &&
+            removedPersonIds &&
+            Array.isArray(p.originalAssignments)
+              ? p.originalAssignments.filter(
+                  (a) => !removedPersonIds.has(a.personId)
+                )
+              : p.originalAssignments;
+          const nextLeadId =
+            hasRemovedPeople &&
+            removedPersonIds &&
+            p.projectLeadId &&
+            removedPersonIds.has(p.projectLeadId)
+              ? null
+              : p.projectLeadId;
+          const nextOrigLeadId =
+            hasRemovedPeople &&
+            removedPersonIds &&
+            p.originalProjectLeadId &&
+            removedPersonIds.has(p.originalProjectLeadId)
+              ? null
+              : p.originalProjectLeadId;
           return {
             ...p,
             teams: nextTeams,
             originalTeams: nextOrigTeams,
             pinnedTeam: nextPinned,
             layer: nextLayer,
-            originalLayer: nextOrigLayer
+            originalLayer: nextOrigLayer,
+            ...(nextAssignments !== p.assignments
+              ? { assignments: nextAssignments }
+              : {}),
+            ...(nextOrigAssignments !== p.originalAssignments
+              ? { originalAssignments: nextOrigAssignments }
+              : {}),
+            ...(nextLeadId !== p.projectLeadId
+              ? { projectLeadId: nextLeadId }
+              : {}),
+            ...(nextOrigLeadId !== p.originalProjectLeadId
+              ? { originalProjectLeadId: nextOrigLeadId }
+              : {})
           };
         })
       : undefined;

@@ -197,4 +197,72 @@ describe('scenarioHelpers', () => {
       state.scenarios.find((s) => s.id === 'sc-alt')?.addedProjects?.map((p) => p.id)
     ).toEqual(['wi-legacy']);
   });
+
+  it('removes deleted person IDs from scenario overrides and addedProjects while keeping effort and other assignees', () => {
+    const base = makeBase();
+    const scenarios: ScenarioVariant[] = [
+      {
+        id: 'sc-del',
+        name: 'Variante',
+        color: '#2563eb',
+        overrides: {
+          p1: {
+            assignments: [
+              { personId: 'person-a', effortDays: 20 },
+              { personId: 'person-b', effortDays: 10 }
+            ],
+            projectLeadId: 'person-a'
+          }
+        },
+        addedProjects: [
+          {
+            ...makeBase(),
+            id: 'wi-del',
+            key: 'WHATIF-2',
+            effortDays: 40,
+            originalEffortDays: 40,
+            assignments: [
+              { personId: 'person-a', effortDays: 25 },
+              { personId: 'person-b', effortDays: 15 }
+            ],
+            originalAssignments: [
+              { personId: 'person-a', effortDays: 40 }
+            ],
+            projectLeadId: 'person-a',
+            originalProjectLeadId: 'person-a',
+            isWhatIf: true
+          }
+        ],
+        appliedChangeIds: []
+      }
+    ];
+
+    const remapped = remapScenarioOverridesOnConfigSave(
+      scenarios,
+      {},
+      new Set(['Grow', 'Run']),
+      'Grow',
+      new Set(['person-a'])
+    );
+
+    const sc = remapped[0];
+    expect(sc.overrides.p1.assignments).toEqual([
+      { personId: 'person-b', effortDays: 10 }
+    ]);
+    expect(sc.overrides.p1.projectLeadId).toBeNull();
+
+    const wi = sc.addedProjects![0];
+    expect(wi.effortDays).toBe(40);
+    expect(wi.assignments).toEqual([{ personId: 'person-b', effortDays: 15 }]);
+    expect(wi.originalAssignments).toEqual([]);
+    expect(wi.projectLeadId).toBeNull();
+    expect(wi.originalProjectLeadId).toBeNull();
+
+    const materialized = materializeProjectsForScenario([base], sc);
+    expect(materialized[0].effortDays).toBe(30);
+    expect(materialized[0].assignments).toEqual([
+      { personId: 'person-b', effortDays: 10 }
+    ]);
+    expect(materialized[0].projectLeadId).toBeNull();
+  });
 });

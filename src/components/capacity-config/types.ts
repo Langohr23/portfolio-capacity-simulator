@@ -12,6 +12,17 @@ export interface TeamDraftItem extends TeamCapacity {
   originalTeamName: string | null;
 }
 
+export interface PersonAssignedProjectInfo {
+  projectId: string;
+  key: string;
+  title: string;
+  effortDays?: number;
+  isAssignee: boolean;
+  isProjectLead: boolean;
+  isWhatIf?: boolean;
+  scenarioNames?: string[];
+}
+
 export const DEPT_COLORS = [
   '#7c3aed',
   '#2563eb',
