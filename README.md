@@ -1,71 +1,57 @@
 # Portfolio Capacity Simulator
 
-Reine Frontend-Web-Applikation für die lokale IT-Portfolio-Kapazitätsplanung auf Basis von **Jira-Structure-CSV-Exporten**. Alle Daten werden ausschließlich lokal im Browser verarbeitet und im `localStorage` gespeichert – ohne Backend, ohne Login und Read-Only gegenüber Jira.
+Reine Frontend-Web-Applikation für die lokale IT-Portfolio-Kapazitätsplanung auf Basis von **Jira-Structure-CSV-Exporten**. Alle Daten werden ausschließlich lokal im Browser verarbeitet und im `localStorage` gespeichert – ohne Backend, ohne Login und **Read-Only gegenüber Jira**.
+
+## Dokumentation
+
+Das vollständige **[Benutzerhandbuch](docs/BENUTZERHANDBUCH.md)** enthält detaillierte Anleitungen, Best Practices und Referenzen für die tägliche Arbeit mit dem Tool:
+
+- **[1. Überblick & Kapazitätsmodell](docs/BENUTZERHANDBUCH.md#1-überblick--kapazitätsmodell)** — Berechnungslogik für Kapazitäten, Urlaube, Feiertage, Monats-Overrides und Verteilungsprofile
+- **[2. Best Practice: Empfohlener Arbeitsablauf in 6 Schritten](docs/BENUTZERHANDBUCH.md#2-best-practice-empfohlener-arbeitsablauf-in-6-schritten)** — End-to-End-Prozess vom Jira-CSV-Import über Simulation bis zum Rücktransfer nach Jira
+- **[3. Die 5 Ansichten & Werkzeuge im Detail](docs/BENUTZERHANDBUCH.md#3-die-5-ansichten--werkzeuge-im-detail)** — *Projekte*, *Präsentation (Gantt)*, *Änderungen*, *Organisation & Kapazitäten* und *Import / Export*
+- **[4. Jira-Structure-CSV: Spaltenreferenz (16 Felder)](docs/BENUTZERHANDBUCH.md#4-jira-structure-csv-spaltenreferenz-16-felder)** — Alle gemappten Felder, Datums-/Einheitenformate und `IssueType`-Filterung
+- **[5. Praxis-Rezepte & Profi-Tipps](docs/BENUTZERHANDBUCH.md#5-praxis-rezepte--profi-tipps)** — Konkrete Lösungsmuster für typische Engpass- und Planungsszenarien
+- **[6. Häufige Fragen & Fehlerbehebung (FAQ)](docs/BENUTZERHANDBUCH.md#6-häufige-fragen--fehlerbehebung-faq)** — Antworten zu Datenhaltung, Delta-Merge, Exporten und typischen Stolperfallen
+
+---
+
+## Empfohlener Einstieg in 5 Schritten
+
+1. **Daten laden:** Demo starten (**Mit Beispiel-Portfolio starten**) oder einen Jira-Structure-CSV-Export importieren (ab dem 2. Zyklus im Modus **Delta-Re-Import / Merge**, um manuelle Zuweisungen, Fristen und Szenarien zu erhalten).
+2. **Stammdaten pflegen & sichern:** Unter **Organisation & Kapazitäten** Abteilungen, Teams, Personen (inkl. Skills, `Intern`/`Extern`, Vertragsende, Tagessatz), Urlaube, Feiertage und Projekt-Layer speichern — und als **Kapazitäten-Vorlage (JSON)** exportieren.
+3. **Engpässe top-down analysieren:** KPI-Leiste → Kapazitäts-Chart (Klick auf Balken öffnet Engpass-Drilldown) → Analyse-Tabs (*Abteilungen* → *Teams* → *Personen* → *Skills & SPOF*).
+4. **Szenarien simulieren:** *Base Case* sauber halten, Varianten klonen (`+ Variante`), Termine/Status/Feinplanung anpassen, **Engpass-Assistent** oder optional den anonymisierten **KI-Round-Trip** nutzen und Varianten im Chart vergleichen.
+5. **Präsentieren & nach Jira übertragen:** Im Reiter **Präsentation** (Fokus-Modus, Live-Drag-&-Drop, PDF-Druck) entscheiden und die Änderungen im Reiter **Änderungen** per Abhakliste, 1-Klick-Jira-Kommentar, CAB-Protokoll (MD) und Szenario-JSON abschließen.
+
+---
 
 ## Screenshots
 
-*(Alle Abbildungen zeigen das integrierte Beispiel-Portfolio mit fiktiven Demo-Daten.)*
+*(Alle Abbildungen zeigen den aktuellen Stand mit dem integrierten Beispiel-Portfolio.)*
 
-### 1. Projekte-Übersicht (KPIs, kompakte Steuerungstabelle & Timeline)
-![Projekte-Übersicht mit KPIs und Projekt-Steuerungstabelle](docs/screenshots/01-projekte-uebersicht.png)
+| Ansicht | Beschreibung |
+|---|---|
+| ![Projekte-Übersicht](docs/screenshots/01-projekte-uebersicht.png) | **Projekte:** 5 KPI-Karten (inkl. *Ext. Budget*), Tabs *Geplante Projekte / Backlog* und kompakte Steuerungstabelle mit Pflicht-/Frist-Badges & Timeline. |
+| ![Kapazität & Abteilungen](docs/screenshots/02-kapazitaet-und-abteilungen.png) | **Kapazitäts-Chart & Abteilungen:** Variable Projekt-Kapazitätslinie (Urlaube/Eintritt/Vertrag/Overrides), Überlast-Chips, Engpass-Assistent und 5 Analyse-Tabs. |
+| ![Skills & SPOF](docs/screenshots/07-skills-spof-analyse.png) | **Skills & SPOF:** Skill-Pool-Auslastung mit Kennzeichnung fehlender Kompetenzen (`0 Pers.`) und Single Points of Failure (`1 Pers.`). |
+| ![Engpass-Assistent](docs/screenshots/08-engpass-assistent.png) | **Engpass-Assistent:** Deterministische Entlastungsvorschläge nach niedrigstem Score mit Live-KPI-Vorschau und Schutz von Pflichtprojekten/Fristen. |
+| ![Projekt-Detail-Drawer](docs/screenshots/03-projekt-detail-drawer.png) | **Projekt-Detail-Panel (Drawer):** Ressourcen-Zuweisung mit Skill-Match, Feinplanung (Profil, Teilzeitraum, Monats-PT), Governance/CAB und Termine. |
+| ![Präsentation Gantt](docs/screenshots/04-praesentation-gantt.png) | **Präsentation (Executive-Gantt):** Synchronisierte Monats-/Quartalsachse, Heute-Linie, optionale SVG-Abhängigkeitspfeile, Live-Simulation, Fokus-Modus & PDF-Druck. |
+| ![Organisation & Kapazitäten](docs/screenshots/05-organisation-kapazitaeten.png) | **Organisation & Kapazitäten:** 5 Tabs im Entwurfsmodus (*Abteilungen*, *Teams*, *Personen*, *Urlaube* inkl. Feiertagen, *Projekt-Layer*). |
+| ![Änderungen Checkliste](docs/screenshots/06-aenderungen-checkliste.png) | **Änderungen (Jira-Checkliste):** Vorher/Nachher-Diff, Abhakliste, 1-Klick-Key/-Kommentar, CAB-Protokoll (MD) und Entscheidungsliste (CSV). |
+| ![Import/Export & KI](docs/screenshots/09-import-export-ki.png) | **Import / Export & KI-Round-Trip:** Jira-CSV, Szenario-JSON, Kapazitäten-Vorlage sowie anonymisierter KI-Export (ohne PII) mit Prompt und Re-Import. |
 
-### 2. Monatliche Kapazitätsauslastung & Abteilungs-Heatmap
-![Kapazitäts-Chart mit integriertem Layer-Mix und Abteilungs-Auslastung](docs/screenshots/02-kapazitaet-und-abteilungen.png)
+---
 
-### 3. Einheitliches Projekt-Detail-Panel (Drawer)
-![Projekt-Detail-Panel mit Tabs für Ressourcen, Governance/CAB und Termine](docs/screenshots/03-projekt-detail-drawer.png)
+## Funktionsübersicht
 
-### 4. Präsentation (Executive-Gantt mit synchronisierter Kapazitätsachse)
-![Präsentations-Ansicht mit synchronisierter Monatsachse und Gantt-Roadmap](docs/screenshots/04-praesentation-gantt.png)
+- **Jira-Structure-CSV-Import & Delta-Merge:** 16 gemappte Spalten, automatische Trennzeichen- (`;` / `,`) und Datums-Erkennung (`DD.MM.YYYY`, `YYYY-MM-DD`), `IssueType`-Filter gegen Doppelzählungen, Einheiten-Umrechnung (`PT`, `Stunden ÷ 8`, `Sekunden ÷ 28.800`), Jira-Prioritäts-Mapping sowie Delta-Re-Import mit Erhalt von IDs, Szenarien, Governance-Daten und manuellen Zuweisungen.
+- **5 spezialisierte Ansichten:** *Projekte* (inkl. Backlog & 5 Analyse-Tabs), *Präsentation (Gantt)*, *Änderungen (Jira-Checkliste)*, *Organisation & Kapazitäten* und *Import / Export*.
+- **Kapazitäts- & Verteilungsmodell:** Abteilungen → Teams → Personen (`Intern`/`Extern`, Eintrittsdatum, Vertragsende, lokaler Tagessatz, Monats-Overrides), Urlaube (Person × Monat-Matrix & Zeitraum-Assistent), Feiertage (inkl. DE-Loader), werktagsgenaue Verteilung mit 4 Profilen (`linear`, `frontloaded`, `backloaded`, `bell`) und individueller Personen-Feinplanung.
+- **Simulation, Governance & Kaskaden:** Bis zu 5 Szenario-Varianten mit Overlay-Linie im Chart, Ad-hoc *What-If*-Projekte, globales Undo/Redo (`Strg+Z`/`Strg+Y`), Pflichtschutz (*Mandatory*), harte Fristen (`hardDeadline`), Entweder-oder-Gruppen (`exclusiveGroup`), Abhängigkeits-Kaskaden & Zyklenerkennung, regelbasierter **Engpass-Assistent**.
+- **Datenschutzgerechte Exporte & KI-Round-Trip:** Szenario-JSON, unabhängige Kapazitäten-Vorlage (JSON), Entscheidungsliste (CSV), CAB-Protokoll (Markdown), Querformat-PDF-Druck sowie aggregierter **KI-Export ohne Personenbezug** inkl. Analyse-Prompt und validiertem Vorschlag-Import.
 
-### 5. Änderungen (Jira-Checkliste mit Vorher/Nachher-Diff)
-![Änderungs-Checkliste mit Vorher/Nachher-Vergleich für die manuelle Jira-Pflege](docs/screenshots/06-aenderungen-checkliste.png)
-
-### 6. Organisation & Kapazitäten (Abteilungen, Teams, Personen & Layer)
-![Organisation und Kapazitäten mit Personen-Tabelle und Run/Project-Aufteilung](docs/screenshots/05-organisation-kapazitaeten.png)
-
-## Kernfunktionen
-
-- **Intelligenter Jira-Structure-CSV-Importer**
-  - Drag-and-Drop-Upload mit automatischer Erkennung von Trennzeichen (`;` / `,`) sowie deutschen (`DD.MM.YYYY`) und englischen (`YYYY-MM-DD`) Datumsformaten.
-  - 5-Zeilen-Vorschau und automatisches Fuzzy-Spalten-Mapping (16 Felder: `Key`, `Title` inkl. Einrückungs-Bereinigung, `IssueType`, `Status`, `Layer`, `Department`, `Team`, `Assignee`, `ProjectLead`, `RequiredSkills`, `StartDate`, `EndDate`, `HardDeadline`, `Effort`, `Score`, `Dependencies`) mit manueller Korrektur.
-  - **Delta-Re-Import (Merge):** Aktualisiert bestehende Portfolios anhand des Ticket-Keys, erhält IDs, Szenario-Overrides, Governance-Metadaten und manuelle Personenzuweisungen.
-  - `IssueType`-Filter gegen Doppelzählungen durch Sub-Tasks sowie Einheiten-Umrechnung (`Personentage (PT)`, `Stunden ÷ 8`, `Jira Sekunden ÷ 28.800`).
-  - Automatische Umrechnung klassischer **Jira-Prioritäten** (`Highest` / `High` / `Medium` / `Low` / `Lowest`, `Höchste` / `Hoch` / `Mittel` / `Niedrig` / `Niedrigste`, `Blocker/Critical/Major/Minor/Trivial`, `P1–P5`) sowie numerischer `1–100`-Scores.
-  - Integriertes **Beispiel-Portfolio** (15 IT- & Security-Projekte) sowie Download einer Beispiel-CSV.
-- **Kapazitäts-Konfiguration, Projekt-Layer & Personenplanung**
-  - Planung auf **Abteilungs-, Team- und Personenebene**: Oberhalb der Teams lassen sich **Abteilungen** pflegen (Standard: *Portfolio & PM*, *Applications*, *Netzwerk*, *Service & Lizenzen*). Teams (und optional einzelne Personen per Override) werden einer Abteilung zugeordnet; Kapazität und Bedarf werden automatisch pro Bereich aggregiert.
-  - **Konfigurierbare Projekt-Layer:** Standardmäßig stehen *Mandatory / Compliance*, *TechDebt*, *Grow*, *Transform* und *Run* zur Verfügung. Im Reiter **Organisation & Kapazitäten → Projekt-Layer** lassen sich Layer frei anlegen, umbenennen, farblich anpassen, umsortieren (steuert Stapelreihenfolge im Chart & Gruppierung im Gantt) oder auf die Standardwerte zurücksetzen. Unbekannte Layer-Werte aus CSV-Importen werden automatisch übernommen. Einzelne Projekte können zudem direkt in der Tabelle oder im rechten **Projekt-Detail-Panel (Drawer)** einem anderen Layer zugeordnet werden (inkl. Vorher/Nachher-Diff im Reiter *Änderungen*).
-  - Einzelpersonen mit individueller Monats-Kapazität (Brutto-PT sowie Aufteilung in **Run %** und **Projekt %**), Spezialthemen/Skills, **Ressourcentyp (`Intern` / `Extern`)** inkl. optionaler Metadaten für **Dienstleister**, **Eintrittsdatum**, **Vertragsende**, **Monats-Overrides** und lokalem **Tagessatz (`€/PT`)** sowie **Urlauben / planbaren Abwesenheiten** pflegen; Team- und Abteilungskapazitäten berechnen sich automatisch aus den zugeordneten Personen.
-  - **Urlaube / planbare Abwesenheiten & Feiertage:** Monatsgenaue Pflege pro Person als **Person × Monat-Matrix** unter *Organisation & Kapazitäten → Urlaube* oder per **Schnellzugriff direkt in der Personen-Heatmap**. Ein integrierter **Zeitraum-Assistent** verteilt `von–bis`-Urlaube automatisch nach Werktagen (Mo–Fr abzgl. konfigurierter Feiertage inkl. DE-Feiertags-Loader) auf die betroffenen Monate. Verfügbare Monatskapazitäten werden auf mindestens `0 PT` begrenzt und wirken automatisch auf Team-/Bereichskapazität, Projektkapazitäts-Linie, Überlastungs-Warnungen (`>100%`) und den Szenario-Vergleich; die Speicherung erfolgt in `localStorage`, der Kapazitäten-Vorlage (JSON) und im Szenario-JSON.
-  - Globale Filter für **Abteilung**, **Team**, **Person**, **Layer** und **`Alle / Intern / Extern`** wirken synchron auf KPIs, Chart, Abteilungs-Heatmap, Personen-Heatmap, Präsentations-Gantt und Projekttabelle.
-  - Multi-Personen-Zuweisung pro Projekt mit individuellen PT-Anteilen (auch teamübergreifend) sowie CSV-Import von `Bearbeiter`/`Assignee`-Spalten.
-  - **Projektleiter-Zuordnung (teamübergreifend):** Jede Person aus allen Teams kann zusätzlich als **Projektleiter (`PL`)** hinterlegt werden (ohne doppelte PT-Anrechnung; optional per CSV-Spalte `Projektleiter` / `Project Lead` importierbar, sichtbar in Tabelle & Backlog, inkl. Vorher/Nachher-Diff im Reiter *Änderungen* und CSV-Export). Im CSV-Import-Dialog lässt sich zudem die **Standard-Zuweisung für Jira-`Assignee`/`Bearbeiter`-Spalten** dauerhaft festlegen (`Projektleiter` als Standard, `Projektleiter + Bearbeiter` oder `Nur Bearbeiter`, gespeichert im `localStorage`).
-  - Monatliche **Personen-Auslastungs-Heatmap** zum sofortigen Erkennen von Spezialisten-Engpässen (`> 100 %`) sowie **Vertragsende-Warnungen** bei Einsätzen externer Personen nach Ablauf ihres Vertrags.
-  - Werktags-Verteilung (Mo–Fr inkl. Feiertage) aktiver Projekte auf überlappende Monate (12, 15 oder 18 Monate Horizont ab wählbarem Startmonat, Monats- oder Quartalsansicht) mit 4 Aufwandsprofilen (`linear`, `frontloaded`, `backloaded`, `bell`) sowie individueller Personen-Feinplanung (Teilzeitraum, Profil, manuelle Monats-PT); ungeplante Themen landen im **Backlog** und lassen sich per Klick einplanen.
-- **Fünf spezialisierte Ansichten (Reiter)**
-  - **Projekte:** Filter nach Abteilung, Team/Rolle, Person, Ressourcentyp (`Alle / Intern / Extern`) und Portfolio-Layer, Szenario-Vergleich (**Original** vs. **Simuliert**), globales **Undo/Redo** (`Strg+Z`/`Strg+Y`), **What-If-Projekte**, KPI-Karten (inkl. optionalem externem Budget), gestapeltes Balkendiagramm (Recharts) mit Projekt-Kapazitätslinie, **Engpass-Assistent (Auto-Entzerrung)** und **Engpass-Drilldown-Modal**, Analyse-Tabs (*Abteilungen*, *Teams*, *Personen*, *Skills & SPOF*, *Szenario-Vergleich*), Backlog (inkl. taggenauer Einplanung per Datumswähler) sowie sortierbare Steuerungstabelle mit Status-Auswahl (**Aktiv/Pausiert/Gestoppt/Abgeschlossen**), monatlicher Verschiebung (`-1M` / `+1M`), **exakter Start-/Enddatum-Anpassung** per Inline-Datumswähler und Abhängigkeitskonflikt-Warnungen.
-  - **Präsentation (Gantt):** Aufgeräumte Executive-Ansicht für Management- & Steuerungskreis-Meetings mit **synchronisierter Monats-/Quartalsachse** über Kapazitäts-Header und Gantt-Roadmap (gruppierbar nach *Layer*, *Abteilung*, *Team* oder *Priorität*), **Heute-Linie**, optionalen **SVG-Abhängigkeitspfeilen**, durchgehenden roten Überlastungsspalten, optionalen Original-Geisterbalken, zuschaltbarer **Live-Simulation** (inkl. **Drag-&-Drop-Verschiebung**), **Fokus-Modus** (ohne Navigationsleiste) sowie Querformat-**Druck-/PDF-Export**.
-  - **Änderungen (Jira-Checkliste):** Kompakte Vorher/Nachher-Übersicht aller simulierten Anpassungen im gesamten Portfolio (Termine, Status, Personen-Zuweisungen, Team-Fokus) inkl. Abhängigkeits-Hinweisen. Mit **Abhakliste („In Jira eingetragen“)** und Fortschrittsanzeige (im `localStorage` & Szenario-JSON gespeichert), Filtern (*Alle / Offen / Erledigt / Konflikte*), **1-Klick-Kopieren** für Ticket-Key und Jira-Kommentar, optionaler **Jira-Basis-URL** für direkte Ticket-Links sowie einzelnem Verwerfen.
-  - **Organisation & Kapazitäten:** Reine Stammdaten-Pflege im Entwurfsmodus (*Speichern / Verwerfen*) für Abteilungen, Teams, Personen, Skills (Brutto-PT/Monat sowie **Run % / Project %**-Aufteilung) und **Projekt-Layer**.
-  - **Import / Export & Datenverwaltung** (eigenständige Ansicht über den Button *Import / Export* oben rechts): Zentrale Bündelung aller Sofort-Aktionen — Jira-CSV, komplettes Szenario-JSON, Stammdaten-/Kapazitäts-Vorlage, Entscheidungsliste-CSV, Jira-Basis-URL, Simulations-Reset und lokaler Browser-Speicher.
-- **Export & Szenario-Speicherung**
-  - **CSV-Export der Entscheidungsliste** zur Ablage oder Weiterbearbeitung in Excel.
-  - **Kapazitäten-Vorlage (JSON):** Exportiert/importiert Stammdaten (Abteilungen, Projekt-Layer, Teams, Personen, Skills, Run/Projekt-Aufteilung, Urlaube, Feiertage sowie Externen-Metadaten) – unabhängig von Projekten. Beim Import lassen sich bestehende Einträge *zusammenführen & aktualisieren* (inkl. Erhalt bestehender Projekt-Zuweisungen per Namens-Abgleich) oder *ungenutzte ersetzen*; auch komplette Szenario-JSON-Dateien werden als Quelle akzeptiert.
-  - Vollständiger **Szenario-Export und -Import als JSON-Datei** (inkl. aller Simulationseinstellungen, Personen-/Team-Kapazitäten, Jira-Basis-URL und Abhak-Status) zum dauerhaften Archivieren oder Teilen verschiedener Planungsstände.
-  - **KI-Export & Round-Trip (ohne Personenbezug):** Erzeugt unter *Import / Export & Datenverwaltung* ein kompaktes, aggregiertes JSON (`portfolio-plan-anonymized-YYYY-MM-DD.json`) sowie optional eine reduzierte Projektliste (`.csv`) — inklusive **Pflicht-Flags (`isMandatory`), harter Fristen (`hardDeadline`), Entweder-oder-Gruppen (`exclusiveGroup`) und monatlicher Urlaube (`vacationPT`)**, jedoch ohne Personennamen, Personen-IDs, Projektleiter, Dienstleisternamen, lokale Tagessätze, Freitextnotizen oder Jira-URLs. Mit *In die Zwischenablage kopieren*, **„Mit Analyse-Prompt kopieren“** (fertiger Optimierungs-Prompt vor dem JSON), **KI-Vorschlag-Import** (validierter Round-Trip-Import zurück in aktive oder neue Variante), JSON-Vorschau, Umschalter (*Simuliert* / *Original*) und Option *Projekttitel auslassen (nur Ticket-Key verwenden)*.
-- **Multi-Szenario-Vergleich (What-If-Varianten)**
-  - Bis zu 5 parallele Szenario-Varianten (z. B. *Base Case*, *Constrained*, *Accelerated*) klonen, umbenennen und löschen.
-  - Vergleichs-Overlay im Kapazitäts-Chart (gestrichelte Vergleichslinie) sowie KPI-Vergleichstabelle (*Überlast/Peak*, *Freie Kapazität Q+1*, *Pausiert/Gestoppt*, *Konflikte/Governance*, *Änderungen*) im Analyse-Tab *Szenario-Vergleich*.
-  - Alle Varianten werden in `localStorage` und im Szenario-JSON persistiert.
-- **CAB-Governance & Schutzmechanismen**
-  - **Pflichtschutz (`Mandatory`):** Schützt Compliance-/Pflichtprojekte (über Layer oder Projekt-Override) vor versehentlichem Pausieren, Stoppen oder Verschieben — Änderungen erfordern eine Begründung über den Pflicht-Schutz-Guard (`CabDecisionModal`).
-  - **Harte Fristen (`hardDeadline`):** Markiert Terminüberschreitungen und warnt bei Verschiebungen über Fristen (z. B. Audit- oder Support-Ende).
-  - **Entweder-oder-Gruppen (`exclusiveGroup`):** Erkennt parallel aktive Konkurrenzprojekte derselben Gruppe und bietet das direkte Pausieren der Gegenoption an.
-  - **CAB-Protokoll (Markdown):** Exportiert im Reiter *Änderungen* eine kopierbare Zusammenfassung aller beschlossenen Änderungen inkl. Override-Begründungen, KPI-Vergleich und offener Risiken.
-- **Abhängigkeits-Kaskaden & Konfliktlösung**
-  - Automatische Erkennung von Termin- und Statuskonflikten sowie **Zyklenerkennung** im Abhängigkeitsgraphen.
-  - Vorschau-Modal (`CascadePreviewModal`) vor dem Verschieben von Blockern oder beim Auslösen von *Konflikte auflösen* — wahlweise im **Monats-** oder **Tages-Modus** inkl. Hinweis auf betroffene Pflichtprojekte und harte Fristen.
+---
 
 ## Tech-Stack
 
@@ -83,13 +69,13 @@ npm install
 npm run dev
 ```
 
-Für einen Produktions-Build:
+Produktions-Build:
 
 ```powershell
 npm run build
 ```
 
-Für automatisierte Unit-Tests (Vitest, inkl. PII-Leak-Guard für den KI-Export):
+Automatisierte Unit-Tests (Vitest, inkl. PII-Leak-Guard für den KI-Export):
 
 ```powershell
 npm test
@@ -103,7 +89,7 @@ Um die komplette App ohne Webserver als eigenständige, per Doppelklick startbar
 npm run build:singlefile
 ```
 
-Das Ergebnis liegt anschließend unter `dist/portfolio-capacity-simulator.html` (CSS und JS vollständig eingebettet, 100 % offline nutzbar). Der Build führt `tsc --noEmit` (inkrementell gecacht), `esbuild` (JS-Bundling) und Tailwind/PostCSS parallel aus.
+Das Ergebnis liegt unter `dist/portfolio-capacity-simulator.html` (CSS und JS vollständig eingebettet, 100% offline nutzbar). Der Build führt `tsc --noEmit` (inkrementell gecacht), `esbuild` (JS-Bundling) und Tailwind/PostCSS parallel aus.
 
 ## Automatische GitHub Releases
 
@@ -112,8 +98,8 @@ Der Workflow [release.yml](.github/workflows/release.yml) baut `dist/portfolio-c
 - **Per Git-Tag:**
 
   ```powershell
-  git tag v1.0.0
-  git push origin v1.0.0
+  git tag v1.4.0
+  git push origin v1.4.0
   ```
 
 - **Manuell:** In GitHub unter **Actions → Release Single-File HTML → Run workflow** auslösen.
