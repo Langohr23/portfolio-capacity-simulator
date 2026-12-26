@@ -104,6 +104,10 @@ interface ProjectTableProps {
   onOpenCreateProject?: () => void;
   onDuplicateProject?: (project: Project) => void;
   onDeleteWhatIfProject?: (projectId: string) => void;
+  quickFilter?: TableQuickFilter;
+  onChangeQuickFilter?: (filter: TableQuickFilter) => void;
+  searchQuery?: string;
+  onChangeSearchQuery?: (query: string) => void;
   embedded?: boolean;
 }
 
@@ -133,10 +137,25 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
   onOpenCreateProject,
   onDuplicateProject,
   onDeleteWhatIfProject,
+  quickFilter: controlledQuickFilter,
+  onChangeQuickFilter,
+  searchQuery: controlledSearchQuery,
+  onChangeSearchQuery,
   embedded = false
 }) => {
-  const [searchQuery, setSearchQuery] = useState('');
-  const [quickFilter, setQuickFilter] = useState<TableQuickFilter>('all');
+  const [internalSearchQuery, setInternalSearchQuery] = useState('');
+  const [internalQuickFilter, setInternalQuickFilter] =
+    useState<TableQuickFilter>('all');
+  const searchQuery = controlledSearchQuery ?? internalSearchQuery;
+  const setSearchQuery = (next: string) => {
+    setInternalSearchQuery(next);
+    onChangeSearchQuery?.(next);
+  };
+  const quickFilter = controlledQuickFilter ?? internalQuickFilter;
+  const setQuickFilter = (next: TableQuickFilter) => {
+    setInternalQuickFilter(next);
+    onChangeQuickFilter?.(next);
+  };
   const [sortField, setSortField] = useState<SortField>('score');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
   const [density, setDensity] = useState<'compact' | 'detailed'>('compact');
@@ -246,7 +265,8 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
         const leadText = leadPerson ? `${leadPerson.name} PL Projektleiter` : '';
         const modeTeams = getEffectiveTeams(p, scenarioView).join(' ');
         const modeLayer = getProjectLayerForMode(p, scenarioView);
-        const hay = `${p.key} ${p.title} ${modeTeams} ${modeLayer} ${assignedNamesAndSkills} ${leadText}`.toLowerCase();
+        const reqSkills = (p.requiredSkills || []).join(' ');
+        const hay = `${p.key} ${p.title} ${modeTeams} ${modeLayer} ${reqSkills} ${assignedNamesAndSkills} ${leadText}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       const rowStatus = scenarioView === 'original' ? p.originalStatus : p.status;
@@ -446,9 +466,24 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Key, Titel, Team, Person..."
-              className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-400 w-52"
+              placeholder="Key, Titel, Team, Skill, Person..."
+              className={`pl-8 py-1.5 rounded-lg border text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-400 w-56 ${
+                searchQuery.trim()
+                  ? 'pr-7 border-blue-300 bg-blue-50/40'
+                  : 'pr-3 border-slate-200'
+              }`}
             />
+            {searchQuery.trim() && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Suche leeren"
+                title="Suche leeren"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-200/70"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
           </div>
 
           {/* Quick Filters */}
@@ -696,7 +731,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                             <button
                               type="button"
                               onClick={() =>
-                                onOpenProjectDrawer(p, 'governance')
+                                onOpenProjectDrawer(p, 'resources')
                               }
                               className={`font-semibold leading-snug text-left hover:text-blue-700 hover:underline underline-offset-2 transition-colors ${
                                 isPaused || isStopped

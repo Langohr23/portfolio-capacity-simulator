@@ -5,8 +5,10 @@ import {
   Building2,
   ChevronDown,
   Copy,
+  HelpCircle,
   Layers,
   ListChecks,
+  Lock,
   Pencil,
   Presentation,
   Redo2,
@@ -84,6 +86,7 @@ interface TopControlBarProps {
   onRedo?: () => void;
   onResetSimulation: () => void;
   onOpenDataTab: () => void;
+  onOpenHelp?: () => void;
   onClearAllFilters?: () => void;
 }
 
@@ -130,10 +133,40 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
   onRedo,
   onResetSimulation,
   onOpenDataTab,
+  onOpenHelp,
   onClearAllFilters
 }) => {
   const [filterOpen, setFilterOpen] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const filterPopoverRef = useRef<HTMLDivElement | null>(null);
+  const resetConfirmRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!confirmReset) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (
+        resetConfirmRef.current &&
+        !resetConfirmRef.current.contains(e.target as Node)
+      ) {
+        setConfirmReset(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setConfirmReset(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [confirmReset]);
+
+  useEffect(() => {
+    if (!hasChanges && confirmReset) {
+      setConfirmReset(false);
+    }
+  }, [hasChanges, confirmReset]);
 
   useEffect(() => {
     if (!filterOpen) return;
@@ -384,13 +417,37 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
               />
               Import / Export
             </button>
+            {onOpenHelp && (
+              <button
+                type="button"
+                onClick={onOpenHelp}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap transition-colors"
+                aria-label="Kurzhilfe & Legende öffnen"
+                title="Kurzhilfe, Workflow, Tastenkürzel & Symbol-Legende"
+              >
+                <HelpCircle className="w-3.5 h-3.5 text-slate-500" />
+                <span className="hidden sm:inline">Hilfe</span>
+              </button>
+            )}
           </div>
         </div>
 
         {/* Row 2: Compact Filter Popover + Active Chips & Scenario Switch */}
-        {(activeView === 'projects' || activeView === 'presentation') && (
+        {(activeView === 'projects' ||
+          activeView === 'presentation' ||
+          activeView === 'changes') && (
           <div className="py-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-            {/* Left: Filter Button + Active Filter Chips */}
+            {/* Left: Filter Button + Active Filter Chips (hidden in Changes view) */}
+            {activeView === 'changes' ? (
+              <div className="text-xs text-slate-500 flex items-center gap-1.5">
+                <span className="font-medium text-slate-700">
+                  Ungefilterte Gesamtübersicht
+                </span>
+                <span className="hidden sm:inline">
+                  für die Jira-Übergabe · Variante hier direkt umschaltbar
+                </span>
+              </div>
+            ) : (
             <div className="flex flex-wrap items-center gap-2 relative" ref={filterPopoverRef}>
               <button
                 type="button"
@@ -699,21 +756,24 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
                 </div>
               )}
             </div>
+            )}
 
             {/* Right: Compact Scenario Comparison & Reset */}
             <div className="flex flex-wrap items-center gap-1.5">
               <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5">
-                <button
-                  type="button"
-                  onClick={() => onChangeScenarioView('original')}
-                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all ${
-                    scenarioView === 'original'
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Original
-                </button>
+                {activeView !== 'changes' && (
+                  <button
+                    type="button"
+                    onClick={() => onChangeScenarioView('original')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all ${
+                      scenarioView === 'original'
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Original
+                  </button>
+                )}
                 {scenarios.length > 1 && onSelectScenario ? (
                   <select
                     aria-label="Aktives Szenario wählen"
@@ -727,7 +787,7 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
                       onChangeScenarioView('simulated');
                     }}
                     className={`px-2.5 py-1 rounded-md text-xs font-semibold focus:outline-none cursor-pointer ${
-                      scenarioView === 'simulated'
+                      activeView === 'changes' || scenarioView === 'simulated'
                         ? 'bg-blue-600 text-white shadow-sm'
                         : 'bg-transparent text-slate-700'
                     }`}
@@ -748,7 +808,7 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
                     title={scenarios[0]?.description || undefined}
                     onClick={() => onChangeScenarioView('simulated')}
                     className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all ${
-                      scenarioView === 'simulated'
+                      activeView === 'changes' || scenarioView === 'simulated'
                         ? 'bg-blue-600 text-white shadow-sm'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
@@ -759,7 +819,7 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
               </div>
 
               {onEditScenario &&
-                scenarioView === 'simulated' &&
+                (activeView === 'changes' || scenarioView === 'simulated') &&
                 scenarios.length > 0 && (() => {
                   const currentSc =
                     scenarios.find((s) => s.id === activeScenarioId) ||
@@ -796,7 +856,9 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
                 </button>
               )}
 
-              {scenarios.length > 1 && onSelectCompareScenario && (
+              {activeView !== 'changes' &&
+                scenarios.length > 1 &&
+                onSelectCompareScenario && (
                 <select
                   aria-label="Vergleichsszenario im Chart"
                   value={compareScenarioId || ''}
@@ -858,23 +920,76 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
                 </div>
               )}
 
-              <button
-                type="button"
-                disabled={!hasChanges}
-                onClick={onResetSimulation}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
-                  hasChanges
-                    ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                    : 'border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed'
-                }`}
-                title="Alle Änderungen im aktiven Szenario auf den CSV-Ausgangsstand zurücksetzen"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Reset</span>
-              </button>
+              <div className="relative" ref={resetConfirmRef}>
+                {!confirmReset ? (
+                  <button
+                    type="button"
+                    disabled={!hasChanges}
+                    onClick={() => setConfirmReset(true)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+                      hasChanges
+                        ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                        : 'border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed'
+                    }`}
+                    title="Alle Änderungen im aktiven Szenario auf den CSV-Ausgangsstand zurücksetzen"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span className="hidden md:inline">Reset</span>
+                  </button>
+                ) : (
+                  <div className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-amber-300 bg-amber-50 text-[11px] shadow-sm">
+                    <span className="font-semibold text-amber-900">
+                      Reset?
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmReset(false);
+                        onResetSimulation();
+                      }}
+                      className="px-1.5 py-0.5 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold"
+                    >
+                      Ja
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmReset(false)}
+                      aria-label="Reset abbrechen"
+                      className="p-0.5 rounded hover:bg-amber-200 text-amber-800"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
+
+        {/* Read-only banner in Original mode */}
+        {scenarioView === 'original' &&
+          (activeView === 'projects' || activeView === 'presentation') && (
+            <div className="no-print -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-1.5 bg-amber-50 border-t border-amber-200 text-amber-900 text-xs flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                <span>
+                  <strong>Ansicht: Original</strong> (CSV-Ausgangsstand · schreibgeschützt) — Änderungen sind in dieser Ansicht deaktiviert.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onChangeScenarioView('simulated')}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 font-semibold transition-colors"
+              >
+                Zu „
+                {(
+                  scenarios.find((s) => s.id === activeScenarioId) ||
+                  scenarios[0]
+                )?.name || 'Simuliert'}
+                “ wechseln
+              </button>
+            </div>
+          )}
       </div>
     </header>
   );

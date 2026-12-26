@@ -15,6 +15,8 @@ interface SkillGapOverviewProps {
   months: MonthBucket[];
   timeScale?: 'months' | 'quarters';
   onChangeTimeScale?: (scale: 'months' | 'quarters') => void;
+  activeSkillQuery?: string;
+  onSelectSkill?: (skill: string) => void;
   embedded?: boolean;
 }
 
@@ -23,6 +25,8 @@ export const SkillGapOverview: React.FC<SkillGapOverviewProps> = ({
   months,
   timeScale: controlledTimeScale,
   onChangeTimeScale,
+  activeSkillQuery = '',
+  onSelectSkill,
   embedded = false
 }) => {
   const [internalTimeScale, setInternalTimeScale] = useState<
@@ -146,7 +150,29 @@ export const SkillGapOverview: React.FC<SkillGapOverviewProps> = ({
             : 'Keine Skill-Risiken oder Single Points of Failure gefunden.'}
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        <>
+          <div className="px-5 py-1.5 border-b border-slate-100 bg-slate-50/60 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+            <span>
+              {onSelectSkill
+                ? 'Zeile klicken = Projekte mit diesem Skill in der Tabelle filtern'
+                : 'Auslastung pro Skill-Pool im gewählten Bereich'}
+            </span>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-sm bg-emerald-100 border border-emerald-200" />
+                &lt;80 %
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-sm bg-amber-100 border border-amber-200" />
+                80–100 %
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-sm bg-red-100 border border-red-200" />
+                &gt;100 %
+              </span>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -177,24 +203,48 @@ export const SkillGapOverview: React.FC<SkillGapOverviewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {visibleSummaries.map((s) => (
+              {visibleSummaries.map((s) => {
+                const isSelectedSkill =
+                  Boolean(activeSkillQuery.trim()) &&
+                  activeSkillQuery.trim().toLowerCase() ===
+                    s.skill.trim().toLowerCase();
+                return (
                 <tr
                   key={s.skill}
-                  className={
-                    s.isMissingSkill
-                      ? 'bg-rose-50/40'
-                      : s.overloadedMonthsCount > 0
-                      ? 'bg-red-50/20'
-                      : s.isSinglePointOfFailure
-                      ? 'bg-amber-50/25'
-                      : 'hover:bg-slate-50'
+                  onClick={
+                    onSelectSkill ? () => onSelectSkill(s.skill) : undefined
                   }
+                  title={
+                    onSelectSkill
+                      ? isSelectedSkill
+                        ? `Skill-Filter „${s.skill}“ aufheben`
+                        : `Projekte mit Skill „${s.skill}“ in der Tabelle filtern`
+                      : undefined
+                  }
+                  className={`transition-colors ${
+                    onSelectSkill ? 'cursor-pointer ' : ''
+                  }${
+                    isSelectedSkill
+                      ? 'bg-fuchsia-50/80 ring-1 ring-inset ring-fuchsia-300'
+                      : s.isMissingSkill
+                      ? 'bg-rose-50/40 hover:bg-rose-50/70'
+                      : s.overloadedMonthsCount > 0
+                      ? 'bg-red-50/20 hover:bg-red-50/45'
+                      : s.isSinglePointOfFailure
+                      ? 'bg-amber-50/25 hover:bg-amber-50/55'
+                      : 'hover:bg-slate-50'
+                  }`}
                 >
                   <td className="py-2.5 px-4 align-middle">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="font-semibold text-slate-900">
                         {s.skill}
                       </span>
+                      {isSelectedSkill && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-fuchsia-700 text-white text-[10px] font-semibold">
+                          Filter
+                        </span>
+                      )}
                       {s.isMissingSkill && (
                         <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200 text-[10px] font-bold">
                           Fehlt (0 Pers.)
@@ -316,10 +366,12 @@ export const SkillGapOverview: React.FC<SkillGapOverviewProps> = ({
                         );
                       })}
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
-        </div>
+          </div>
+        </>
       )}
     </section>
   );

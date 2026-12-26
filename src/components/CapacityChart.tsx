@@ -48,6 +48,7 @@ interface CustomTooltipProps {
   layers: LayerConfig[];
   scenarioView: ScenarioView;
   compareScenarioLabel?: string | null;
+  clickable?: boolean;
 }
 
 const CustomChartTooltip: React.FC<CustomTooltipProps> = ({
@@ -55,7 +56,8 @@ const CustomChartTooltip: React.FC<CustomTooltipProps> = ({
   payload,
   layers,
   scenarioView,
-  compareScenarioLabel
+  compareScenarioLabel,
+  clickable = false
 }) => {
   if (!active || !payload || payload.length === 0) return null;
   const point = payload[0].payload;
@@ -130,6 +132,11 @@ const CustomChartTooltip: React.FC<CustomTooltipProps> = ({
           <div className="mt-1 pt-1 border-t border-red-100 flex items-center justify-between text-red-600 font-semibold">
             <span>Überlastung</span>
             <span>+{formatPt(point.overloadDelta, { fixed: true })}</span>
+          </div>
+        )}
+        {clickable && (
+          <div className="mt-1.5 pt-1.5 border-t border-slate-100 text-[10px] font-semibold text-blue-600">
+            Klicken für Engpass-Details →
           </div>
         )}
       </div>
@@ -265,6 +272,11 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
               Urlaube berücksichtigt
             </span>
           ) : null}
+          {!collapsed && onSelectMonth && (
+            <span className="text-[11px] text-slate-400">
+              Klick auf Balken oder Chip öffnet Monats-Details
+            </span>
+          )}
           {collapsed && overloadedMonths.length > 0 && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-red-700 text-[11px] font-semibold">
               <AlertCircle className="w-3 h-3" />
@@ -487,6 +499,7 @@ export const CapacityChart: React.FC<CapacityChartProps> = ({
                   layers={effectiveLayers}
                   scenarioView={scenarioView}
                   compareScenarioLabel={compareScenarioLabel}
+                  clickable={Boolean(onSelectMonth)}
                 />
               }
               cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}

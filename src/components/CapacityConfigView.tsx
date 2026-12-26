@@ -58,6 +58,7 @@ interface CapacityConfigViewProps {
   projectCountByLayer: Record<string, number>;
   assignedPersonIds: string[];
   initialTab?: ConfigTab;
+  onDirtyChange?: (dirty: boolean) => void;
   onBackToProjects: () => void;
   onSave: (
     updatedDepartments: Department[],
@@ -80,6 +81,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
   projectCountByLayer,
   assignedPersonIds,
   initialTab = 'people',
+  onDirtyChange,
   onBackToProjects,
   onSave
 }) => {
@@ -185,6 +187,26 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
     resetDraftFromProps();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layers, departments, teams, people, holidays]);
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  useEffect(() => {
+    return () => {
+      onDirtyChange?.(false);
+    };
+  }, [onDirtyChange]);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isDirty]);
 
   const draftCapacitySplit = useMemo(() => {
     let internalPt = 0;
@@ -795,9 +817,19 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
                 )}
               </span>
               {isDirty && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold">
-                  Ungespeicherte Änderungen
-                </span>
+                <>
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold">
+                    Ungespeicherte Änderungen
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleSaveAll}
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition-colors"
+                  >
+                    <Check className="w-3 h-3" />
+                    Speichern
+                  </button>
+                </>
               )}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -1015,11 +1047,21 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
         )}
       </div>
 
-      {/* Footer */}
-      <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2.5">
-        <span className="text-xs text-slate-500">
+      {/* Footer (sticky when dirty so Save/Discard remain reachable in long tables) */}
+      <div
+        className={`px-6 py-3.5 border-t flex flex-wrap items-center justify-between gap-2.5 transition-colors ${
+          isDirty
+            ? 'sticky bottom-0 z-20 bg-amber-50/95 backdrop-blur-sm border-amber-200 shadow-[0_-4px_12px_rgba(15,23,42,0.06)]'
+            : 'bg-slate-50 border-slate-200'
+        }`}
+      >
+        <span
+          className={`text-xs ${
+            isDirty ? 'text-amber-900 font-medium' : 'text-slate-500'
+          }`}
+        >
           {isDirty
-            ? 'Änderungen wirken sich nach dem Speichern auf alle Kapazitätscharts und Engpass-Analysen aus.'
+            ? 'Ungespeicherte Änderungen — wirken nach dem Speichern auf alle Charts und Analysen.'
             : 'Alle Kapazitäten sind auf dem aktuellen Stand.'}
         </span>
         <div className="flex items-center gap-2.5">

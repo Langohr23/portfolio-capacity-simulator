@@ -33,7 +33,8 @@ import {
   ProjectDrawerSavePayload,
   ProjectDrawerTab
 } from './components/ProjectDetailDrawer';
-import { ProjectTable } from './components/ProjectTable';
+import { ProjectTable, TableQuickFilter } from './components/ProjectTable';
+import { QuickHelpModal } from './components/QuickHelpModal';
 import {
   ScenarioComparisonPanel,
   ScenarioComparisonRow
@@ -233,6 +234,11 @@ export function App() {
   const [isPresentationFocus, setIsPresentationFocus] = useState(false);
   const [capacityConfigTab, setCapacityConfigTab] =
     useState<ConfigTab>('people');
+  const [capacityConfigDirty, setCapacityConfigDirty] = useState(false);
+  const [helpModalOpen, setHelpModalOpen] = useState(false);
+  const [tableQuickFilter, setTableQuickFilter] =
+    useState<TableQuickFilter>('all');
+  const [tableSearchQuery, setTableSearchQuery] = useState('');
   const [vacationModalPersonId, setVacationModalPersonId] = useState<
     string | null
   >(null);
@@ -295,7 +301,8 @@ export function App() {
     !scenarioModal &&
     !createProjectModal.open &&
     !autoLevelModalOpen &&
-    !bottleneckDrilldown;
+    !bottleneckDrilldown &&
+    !helpModalOpen;
 
   const {
     scenarios,
@@ -820,20 +827,66 @@ export function App() {
     });
   };
 
+  const handleNavigateView = (
+    nextView: AppView,
+    afterSwitch?: () => void
+  ) => {
+    if (
+      activeView === 'capacity-config' &&
+      nextView !== 'capacity-config' &&
+      capacityConfigDirty
+    ) {
+      if (
+        !window.confirm(
+          'Es liegen ungespeicherte Änderungen in „Organisation & Kapazitäten“ vor. Wirklich ohne Speichern wechseln?'
+        )
+      ) {
+        return;
+      }
+      setCapacityConfigDirty(false);
+    }
+    setActiveView(nextView);
+    if (nextView !== 'presentation') {
+      setIsPresentationFocus(false);
+    }
+    afterSwitch?.();
+  };
+
+  const scrollToSection = (sectionId: string) => {
+    window.setTimeout(() => {
+      const el = document.getElementById(sectionId);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 30);
+  };
+
   const handleDeleteScenario = (scenarioId: string) => {
     if (scenarios.length <= 1) return;
-    commitHistory('Variante gelöscht', (prev) => {
-      const next = prev.scenarios.filter((s) => s.id !== scenarioId);
-      if (next.length === 0) return prev;
-      return {
-        scenarios: next,
-        activeScenarioId:
-          prev.activeScenarioId === scenarioId
-            ? next[0].id
-            : prev.activeScenarioId,
-        compareScenarioId:
-          prev.compareScenarioId === scenarioId ? null : prev.compareScenarioId
-      };
+    const deleted = scenarios.find((s) => s.id === scenarioId);
+    commitHistory(
+      deleted ? `Variante „${deleted.name}“ gelöscht` : 'Variante gelöscht',
+      (prev) => {
+        const next = prev.scenarios.filter((s) => s.id !== scenarioId);
+        if (next.length === 0) return prev;
+        return {
+          scenarios: next,
+          activeScenarioId:
+            prev.activeScenarioId === scenarioId
+              ? next[0].id
+              : prev.activeScenarioId,
+          compareScenarioId:
+            prev.compareScenarioId === scenarioId ? null : prev.compareScenarioId
+        };
+      }
+    );
+    setNotification({
+      type: 'success',
+      message: deleted
+        ? `Variante „${deleted.name}“ wurde gelöscht.`
+        : 'Variante wurde gelöscht.',
+      undoAction: () => {
+        undo();
+        setNotification(null);
+      }
     });
   };
 
@@ -1396,6 +1449,7 @@ export function App() {
 
   const handleResetSimulation = () => {
     const targetId = activeScenario?.id ?? activeScenarioId;
+    const scenarioLabel = activeScenario?.name || 'Simuliert';
     commitHistory('Simulation zurückgesetzt', (prev) => ({
       ...prev,
       scenarios: prev.scenarios.map((sc) =>
@@ -1410,6 +1464,14 @@ export function App() {
       )
     }));
     setScenarioView('simulated');
+    setNotification({
+      type: 'success',
+      message: `Alle Änderungen in „${scenarioLabel}“ wurden auf den CSV-Ausgangsstand zurückgesetzt.`,
+      undoAction: () => {
+        undo();
+        setNotification(null);
+      }
+    });
   };
 
   const handleSaveProjectDrawer = (
@@ -2845,12 +2907,7 @@ export function App() {
           {!(activeView === 'presentation' && isPresentationFocus) && (
             <TopControlBar
               activeView={activeView}
-              onChangeView={(view) => {
-                setActiveView(view);
-                if (view !== 'presentation') {
-                  setIsPresentationFocus(false);
-                }
-              }}
+              onChangeView={(view) => handleNavigateView(view)}
               datasetName={datasetName}
               isDemo={isDemo}
               departments={departments}
@@ -2891,10 +2948,8 @@ export function App() {
               onRedo={redo}
               onResetSimulation={handleResetSimulation}
               onClearAllFilters={handleClearAllFilters}
-              onOpenDataTab={() => {
-                setIsPresentationFocus(false);
-                setActiveView('data');
-              }}
+              onOpenDataTab={() => handleNavigateView('data')}
+              onOpenHelp={() => setHelpModalOpen(true)}
             />
           )}
 
@@ -2907,10 +2962,52 @@ export function App() {
             {activeView === 'projects' ? (
               <>
                 {/* Zone 1: Compact KPIs */}
-                <KpiCards kpis={kpis} scenarioView={scenarioView} compact />
+                <KpiCards
+                  kpis={kpis}
+                  scenarioView={scenarioView}
+                  compact
+                  onClickOverloaded={() => scrollToSection('capacity-chart-section')}
+                  onClickPaused={() => {
+                    setProjectPanelTab('scheduled');
+                    const pausedCount =
+                      scenarioView === 'original'
+                        ? kpis.originalPausedProjectsCount ?? 0
+                        : kpis.pausedProjectsCount;
+                    const stoppedCount =
+                      scenarioView === 'original'
+                        ? kpis.originalStoppedProjectsCount ?? 0
+                        : kpis.stoppedProjectsCount;
+                    setTableQuickFilter(
+                      pausedCount > 0
+                        ? 'paused'
+                        : stoppedCount > 0
+                        ? 'stopped'
+                        : 'all'
+                    );
+                    scrollToSection('projects-table-section');
+                  }}
+                  onClickChanges={() => {
+                    if (
+                      kpis.totalConflictsCount > 0 ||
+                      kpis.governanceWarningsCount > 0
+                    ) {
+                      setProjectPanelTab('scheduled');
+                      setTableQuickFilter('conflicts');
+                      scrollToSection('projects-table-section');
+                    } else if (
+                      scenarioView === 'simulated' &&
+                      kpis.modifiedProjectsCount > 0
+                    ) {
+                      handleNavigateView('changes');
+                    }
+                  }}
+                />
 
                 {/* Zone 2: Projects & Backlog */}
-                <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+                <section
+                  id="projects-table-section"
+                  className="scroll-mt-32 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden"
+                >
                   <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
@@ -2982,6 +3079,10 @@ export function App() {
                         setCreateProjectModal({ open: true, duplicateFrom: project })
                       }
                       onDeleteWhatIfProject={handleDeleteWhatIfProject}
+                      quickFilter={tableQuickFilter}
+                      onChangeQuickFilter={setTableQuickFilter}
+                      searchQuery={tableSearchQuery}
+                      onChangeSearchQuery={setTableSearchQuery}
                       embedded
                     />
                   ) : (
@@ -3007,6 +3108,7 @@ export function App() {
                 </section>
 
                 {/* Zone 3: Capacity Chart */}
+                <div id="capacity-chart-section" className="scroll-mt-32">
                 <CapacityChart
                   data={chartSeries}
                   layers={layers}
@@ -3063,6 +3165,7 @@ export function App() {
                     }
                   }}
                 />
+                </div>
 
                 {/* Zone 3: Unified Analysis Tab Container */}
                 <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
@@ -3189,6 +3292,7 @@ export function App() {
                       }
                       timeScale={analysisTimeScale}
                       onChangeTimeScale={setAnalysisTimeScale}
+                      onScrollToTable={() => scrollToSection('projects-table-section')}
                       embedded
                     />
                   ) : analysisTab === 'teams' ? (
@@ -3212,6 +3316,7 @@ export function App() {
                       }
                       timeScale={analysisTimeScale}
                       onChangeTimeScale={setAnalysisTimeScale}
+                      onScrollToTable={() => scrollToSection('projects-table-section')}
                       embedded
                     />
                   ) : analysisTab === 'people' ? (
@@ -3243,6 +3348,7 @@ export function App() {
                       }
                       timeScale={analysisTimeScale}
                       onChangeTimeScale={setAnalysisTimeScale}
+                      onScrollToTable={() => scrollToSection('projects-table-section')}
                       embedded
                     />
                   ) : analysisTab === 'skills' ? (
@@ -3251,6 +3357,28 @@ export function App() {
                       months={months}
                       timeScale={analysisTimeScale}
                       onChangeTimeScale={setAnalysisTimeScale}
+                      activeSkillQuery={tableSearchQuery}
+                      onSelectSkill={(skill) => {
+                        const isSame =
+                          tableSearchQuery.trim().toLowerCase() ===
+                          skill.trim().toLowerCase();
+                        if (isSame) {
+                          setTableSearchQuery('');
+                          setNotification({
+                            type: 'success',
+                            message: `Skill-Filter „${skill}“ aufgehoben.`
+                          });
+                        } else {
+                          setTableSearchQuery(skill);
+                          setTableQuickFilter('all');
+                          setProjectPanelTab('scheduled');
+                          scrollToSection('projects-table-section');
+                          setNotification({
+                            type: 'success',
+                            message: `Projekttabelle nach Skill „${skill}“ gefiltert.`
+                          });
+                        }
+                      }}
                       embedded
                     />
                   ) : (
@@ -3300,6 +3428,12 @@ export function App() {
                 compareScenarioLabel={compareScenario?.name ?? null}
                 compareScenarioColor={compareScenario?.color}
                 onOpenAutoLevel={() => setAutoLevelModalOpen(true)}
+                onOpenProjectDrawer={handleOpenProjectDrawer}
+                onOpenBacklog={() => {
+                  setIsPresentationFocus(false);
+                  setProjectPanelTab('backlog');
+                  setActiveView('projects');
+                }}
                 onOpenPlanningView={() => {
                   setIsPresentationFocus(false);
                   setActiveView('projects');
@@ -3394,6 +3528,7 @@ export function App() {
                 projectCountByLayer={projectCountByLayer}
                 assignedPersonIds={assignedPersonIds}
                 initialTab={capacityConfigTab}
+                onDirtyChange={setCapacityConfigDirty}
                 onBackToProjects={() => setActiveView('projects')}
                 onSave={handleSaveCapacities}
               />
@@ -3696,6 +3831,11 @@ export function App() {
         onClose={() => setScenarioModal(null)}
         onSubmitCreate={handleCreateScenarioVariant}
         onSubmitEdit={handleUpdateScenarioMeta}
+      />
+
+      <QuickHelpModal
+        isOpen={helpModalOpen}
+        onClose={() => setHelpModalOpen(false)}
       />
 
       {notification && (

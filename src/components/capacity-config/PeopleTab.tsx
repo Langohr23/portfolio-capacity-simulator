@@ -1,13 +1,23 @@
-import React from 'react';
-import { Palmtree, Trash2, UserPlus } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Palmtree,
+  Search,
+  Trash2,
+  UserPlus,
+  X
+} from 'lucide-react';
 import {
   Department,
   MonthBucket,
   PersonCapacity,
   ResourceType,
+  ResourceTypeFilter,
   getPersonResourceType
 } from '../../types/portfolio';
 import { getPersonNetCapacity, round1 } from '../../utils/capacityEngine';
+import { formatDateShortDE } from '../../utils/dateUtils';
 import { TeamDraftItem } from './types';
 
 interface PeopleTabProps {
@@ -75,15 +85,136 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
   onAddPerson,
   onOpenPersonVacations
 }) => {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [teamFilter, setTeamFilter] = useState('ALL');
+  const [typeFilter, setTypeFilter] = useState<ResourceTypeFilter>('ALL');
+  const [expandedDetailIds, setExpandedDetailIds] = useState<Set<string>>(
+    new Set()
+  );
+
+  const togglePersonDetails = (personId: string) => {
+    setExpandedDetailIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(personId)) next.delete(personId);
+      else next.add(personId);
+      return next;
+    });
+  };
+
+  const filteredPeople = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return draftPeople.filter((p) => {
+      if (teamFilter !== 'ALL' && p.teamName !== teamFilter) return false;
+      if (typeFilter !== 'ALL' && getPersonResourceType(p) !== typeFilter) {
+        return false;
+      }
+      if (q) {
+        const hay = `${p.name} ${p.teamName} ${p.skills.join(' ')} ${
+          p.vendor || ''
+        }`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [draftPeople, searchQuery, teamFilter, typeFilter]);
+
+  const hasActiveFilter =
+    searchQuery.trim().length > 0 ||
+    teamFilter !== 'ALL' ||
+    typeFilter !== 'ALL';
+
   return (
     <>
+      {/* Compact local display filter */}
+      {draftPeople.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Name, Skill, Dienstleister..."
+                className="pl-8 pr-7 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-400 w-56"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Suche leeren"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400 hover:text-slate-700"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
+            <select
+              value={teamFilter}
+              onChange={(e) => setTeamFilter(e.target.value)}
+              aria-label="Personen nach Team filtern"
+              className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 focus:outline-none focus:border-blue-400"
+            >
+              <option value="ALL">Alle Teams</option>
+              {availableTeamNames.map((tName) => (
+                <option key={tName} value={tName}>
+                  {tName}
+                </option>
+              ))}
+            </select>
+
+            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+              {(
+                [
+                  { id: 'ALL', label: 'Alle' },
+                  { id: 'internal', label: 'Intern' },
+                  { id: 'external', label: 'Extern' }
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTypeFilter(item.id)}
+                  className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                    typeFilter === item.id
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            {hasActiveFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setTeamFilter('ALL');
+                  setTypeFilter('ALL');
+                }}
+                className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 px-1"
+              >
+                Filter zurücksetzen
+              </button>
+            )}
+          </div>
+
+          <span className="text-[11px] text-slate-500 tabular-nums">
+            {filteredPeople.length} von {draftPeople.length} Personen
+          </span>
+        </div>
+      )}
+
       <div className="overflow-x-auto border border-slate-200 rounded-xl">
         <table className="w-full text-left border-collapse text-xs">
           <thead>
             <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               <th className="py-2.5 px-3 min-w-[160px]">Name</th>
-              <th className="py-2.5 px-2 min-w-[175px]">
-                Typ / Zeitraum / Satz
+              <th className="py-2.5 px-2 min-w-[185px]">
+                Typ &amp; Vertragsdetails
               </th>
               <th className="py-2.5 px-3 min-w-[155px]">Team</th>
               <th className="py-2.5 px-3 min-w-[180px]">
@@ -108,8 +239,17 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
                   Noch keine Einzelpersonen angelegt. Fügen Sie unten eine Person hinzu (z. B. 20 Brutto-PT für Vollzeit).
                 </td>
               </tr>
+            ) : filteredPeople.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={9}
+                  className="py-8 text-center text-slate-500 text-xs"
+                >
+                  Keine Personen passen zum aktuellen Anzeige-Filter.
+                </td>
+              </tr>
             ) : (
-              draftPeople.map((person) => {
+              filteredPeople.map((person) => {
                 const net = getPersonNetCapacity(person);
                 const effectiveRunPct = Math.min(
                   100,
@@ -118,6 +258,14 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
                 const projectPct = Math.max(0, 100 - effectiveRunPct);
                 const isAssigned = assignedPersonSet.has(person.id);
                 const isExt = getPersonResourceType(person) === 'external';
+                const detailsExpanded = expandedDetailIds.has(person.id);
+                const hasOptionalMeta =
+                  Boolean(person.startDate) ||
+                  (isExt &&
+                    (Boolean(person.vendor?.trim()) ||
+                      Boolean(person.contractEndDate) ||
+                      (typeof person.dayRate === 'number' &&
+                        person.dayRate > 0)));
                 const pVacSum = round1(
                   months.reduce(
                     (s, m) => s + (person.vacations?.[m.key] ?? 0),
@@ -141,107 +289,165 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
                     </td>
                     <td className="py-2.5 px-2 align-top">
                       <div className="space-y-1.5">
-                        <select
-                          value={isExt ? 'external' : 'internal'}
-                          onChange={(e) => {
-                            const nextType = e.target.value as ResourceType;
-                            onUpdatePerson(person.id, {
-                              resourceType: nextType,
-                              ...(nextType === 'internal'
-                                ? {
-                                    vendor: '',
-                                    contractEndDate: null,
-                                    dayRate: undefined
-                                  }
-                                : {})
-                            });
-                          }}
-                          className={`w-full px-2 py-1 rounded-lg border text-[11px] font-semibold ${
-                            isExt
-                              ? 'border-amber-300 bg-amber-50 text-amber-900'
-                              : 'border-slate-300 bg-white text-slate-700'
-                          }`}
-                        >
-                          <option value="internal">Intern</option>
-                          <option value="external">Extern</option>
-                        </select>
-                        <label className="block space-y-0.5">
-                          <span className="block text-[9px] font-semibold uppercase tracking-wide text-slate-400">
-                            Eintritt (opt.)
-                          </span>
-                          <input
-                            type="date"
-                            value={person.startDate || ''}
-                            onChange={(e) =>
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            value={isExt ? 'external' : 'internal'}
+                            onChange={(e) => {
+                              const nextType = e.target.value as ResourceType;
                               onUpdatePerson(person.id, {
-                                startDate: e.target.value || null
-                              })
-                            }
-                            title="Eintrittsdatum / verfügbar ab (optional)"
-                            aria-label={`Eintrittsdatum für ${person.name}`}
-                            className="w-full px-2 py-1 rounded border border-slate-200 bg-slate-50 text-[10px] text-slate-700"
-                          />
-                        </label>
-                        {isExt && (
-                          <div className="space-y-1.5 pt-0.5">
-                            <input
-                              type="text"
-                              value={person.vendor || ''}
-                              onChange={(e) =>
-                                onUpdatePerson(person.id, {
-                                  vendor: e.target.value
-                                })
+                                resourceType: nextType,
+                                ...(nextType === 'internal'
+                                  ? {
+                                      vendor: '',
+                                      contractEndDate: null,
+                                      dayRate: undefined
+                                    }
+                                  : {})
+                              });
+                              if (nextType === 'external') {
+                                setExpandedDetailIds((prev) => {
+                                  const next = new Set(prev);
+                                  next.add(person.id);
+                                  return next;
+                                });
                               }
-                              placeholder="Dienstleister (opt.)"
-                              className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-[11px] text-slate-800"
-                            />
+                            }}
+                            className={`flex-1 min-w-0 px-2 py-1 rounded-lg border text-[11px] font-semibold ${
+                              isExt
+                                ? 'border-amber-300 bg-amber-50 text-amber-900'
+                                : 'border-slate-300 bg-white text-slate-700'
+                            }`}
+                          >
+                            <option value="internal">Intern</option>
+                            <option value="external">Extern</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => togglePersonDetails(person.id)}
+                            className={`inline-flex items-center gap-0.5 px-1.5 py-1 rounded-lg border text-[10px] font-semibold shrink-0 transition-colors ${
+                              detailsExpanded
+                                ? 'border-blue-300 bg-blue-50 text-blue-700'
+                                : 'border-slate-200 bg-white hover:bg-slate-100 text-slate-600'
+                            }`}
+                            title="Eintritt / Vertragsdetails ein- oder ausklappen"
+                          >
+                            Details
+                            {detailsExpanded ? (
+                              <ChevronUp className="w-3 h-3" />
+                            ) : (
+                              <ChevronDown className="w-3 h-3" />
+                            )}
+                          </button>
+                        </div>
+
+                        {!detailsExpanded && hasOptionalMeta && (
+                          <div className="flex flex-wrap gap-1 text-[10px] text-slate-600 tabular-nums">
+                            {person.startDate && (
+                              <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200">
+                                ab {formatDateShortDE(person.startDate)}
+                              </span>
+                            )}
+                            {isExt && person.vendor?.trim() && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-900 truncate max-w-[140px]">
+                                {person.vendor.trim()}
+                              </span>
+                            )}
+                            {isExt && person.contractEndDate && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-900">
+                                bis {formatDateShortDE(person.contractEndDate)}
+                              </span>
+                            )}
+                            {isExt &&
+                              typeof person.dayRate === 'number' &&
+                              person.dayRate > 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-900 font-semibold">
+                                  {person.dayRate} €/PT
+                                </span>
+                              )}
+                          </div>
+                        )}
+
+                        {detailsExpanded && (
+                          <div className="rounded-lg border border-slate-200 bg-slate-50/80 p-2 space-y-1.5">
                             <label className="block space-y-0.5">
-                              <span className="block text-[9px] font-semibold uppercase tracking-wide text-amber-700/80">
-                                Vertragsende (opt.)
+                              <span className="block text-[9px] font-semibold uppercase tracking-wide text-slate-500">
+                                Eintritt (opt.)
                               </span>
                               <input
                                 type="date"
-                                value={person.contractEndDate || ''}
+                                value={person.startDate || ''}
                                 onChange={(e) =>
                                   onUpdatePerson(person.id, {
-                                    contractEndDate: e.target.value || null
+                                    startDate: e.target.value || null
                                   })
                                 }
-                                title="Vertragsende (optional)"
-                                aria-label={`Vertragsende für ${person.name}`}
-                                className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-[11px] text-slate-800"
+                                title="Eintrittsdatum / verfügbar ab (optional)"
+                                aria-label={`Eintrittsdatum für ${person.name}`}
+                                className="w-full px-2 py-1 rounded border border-slate-200 bg-white text-[10px] text-slate-700"
                               />
                             </label>
-                            <label className="block space-y-0.5">
-                              <span className="block text-[9px] font-semibold uppercase tracking-wide text-amber-700/80">
-                                Tagessatz (lokal)
-                              </span>
-                              <div className="flex items-center gap-1">
+                            {isExt && (
+                              <>
                                 <input
-                                  type="number"
-                                  min={0}
-                                  max={10000}
-                                  step={10}
-                                  value={person.dayRate ?? ''}
-                                  onChange={(e) => {
-                                    const raw = e.target.value.trim();
-                                    const num = Number(raw);
+                                  type="text"
+                                  value={person.vendor || ''}
+                                  onChange={(e) =>
                                     onUpdatePerson(person.id, {
-                                      dayRate:
-                                        raw && isFinite(num) && num >= 0
-                                          ? Math.round(num)
-                                          : undefined
-                                    });
-                                  }}
-                                  placeholder="z.B. 1100"
-                                  title="Optionaler Tagessatz in €/PT (nur lokal, nie im KI-Export)"
-                                  className="w-full px-2 py-1 rounded border border-amber-200 bg-amber-50/40 text-[11px] text-slate-800 tabular-nums"
+                                      vendor: e.target.value
+                                    })
+                                  }
+                                  placeholder="Dienstleister (opt.)"
+                                  className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-[11px] text-slate-800"
                                 />
-                                <span className="text-[10px] font-semibold text-amber-800 shrink-0">
-                                  €/PT
-                                </span>
-                              </div>
-                            </label>
+                                <label className="block space-y-0.5">
+                                  <span className="block text-[9px] font-semibold uppercase tracking-wide text-amber-700/80">
+                                    Vertragsende (opt.)
+                                  </span>
+                                  <input
+                                    type="date"
+                                    value={person.contractEndDate || ''}
+                                    onChange={(e) =>
+                                      onUpdatePerson(person.id, {
+                                        contractEndDate: e.target.value || null
+                                      })
+                                    }
+                                    title="Vertragsende (optional)"
+                                    aria-label={`Vertragsende für ${person.name}`}
+                                    className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-[11px] text-slate-800"
+                                  />
+                                </label>
+                                <label className="block space-y-0.5">
+                                  <span className="block text-[9px] font-semibold uppercase tracking-wide text-amber-700/80">
+                                    Tagessatz (lokal)
+                                  </span>
+                                  <div className="flex items-center gap-1">
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={10000}
+                                      step={10}
+                                      value={person.dayRate ?? ''}
+                                      onChange={(e) => {
+                                        const raw = e.target.value.trim();
+                                        const num = Number(raw);
+                                        onUpdatePerson(person.id, {
+                                          dayRate:
+                                            raw && isFinite(num) && num >= 0
+                                              ? Math.round(num)
+                                              : undefined
+                                        });
+                                      }}
+                                      placeholder="z.B. 1100"
+                                      title="Optionaler Tagessatz in €/PT (nur lokal, nie im KI-Export)"
+                                      className="w-full px-2 py-1 rounded border border-amber-200 bg-amber-50/40 text-[11px] text-slate-800 tabular-nums"
+                                    />
+                                    <span className="text-[10px] font-semibold text-amber-800 shrink-0">
+                                      €/PT
+                                    </span>
+                                  </div>
+                                </label>
+                              </>
+                            )}
                           </div>
                         )}
                       </div>

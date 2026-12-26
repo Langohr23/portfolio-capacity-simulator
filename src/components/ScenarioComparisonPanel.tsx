@@ -52,6 +52,7 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
   embedded = false
 }) => {
   const [expanded, setExpanded] = useState(scenarios.length > 1);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const isExpanded = embedded || expanded;
 
   const canClone = scenarios.length < MAX_SCENARIOS;
@@ -332,15 +333,41 @@ export const ScenarioComparisonPanel: React.FC<ScenarioComparisonPanelProps> = (
                               <Copy className="w-3 h-3" />
                             </button>
                             {scenarios.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => onDeleteScenario(row.id)}
-                                className="p-1 rounded border border-slate-200 bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600"
-                                title="Variante löschen"
-                                aria-label={`Variante ${row.name} löschen`}
-                              >
-                                <Trash2 className="w-3 h-3" />
-                              </button>
+                              confirmDeleteId === row.id ? (
+                                <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-300 bg-rose-50 text-[10px]">
+                                  <span className="font-semibold text-rose-800">
+                                    Löschen?
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setConfirmDeleteId(null);
+                                      onDeleteScenario(row.id);
+                                    }}
+                                    className="px-1.5 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white font-semibold"
+                                  >
+                                    Ja
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(null)}
+                                    className="px-1 py-0.5 rounded hover:bg-rose-200 text-rose-800 font-semibold"
+                                    aria-label="Löschen abbrechen"
+                                  >
+                                    ×
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(row.id)}
+                                  className="p-1 rounded border border-slate-200 bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600"
+                                  title="Variante löschen"
+                                  aria-label={`Variante ${row.name} löschen`}
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              )
                             )}
                           </>
                         )}

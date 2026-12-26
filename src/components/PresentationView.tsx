@@ -57,6 +57,7 @@ import { addDaysISO, formatDateDE, isoToUtcMs } from '../utils/dateUtils';
 import { formatPeakPct, formatPt } from '../utils/formatters';
 import { CapacityChart } from './CapacityChart';
 import { KpiCards } from './KpiCards';
+import { ProjectDrawerTab } from './ProjectDetailDrawer';
 
 type GanttGrouping = 'layer' | 'department' | 'team' | 'priority';
 
@@ -87,6 +88,8 @@ interface PresentationViewProps {
   compareScenarioLabel?: string | null;
   compareScenarioColor?: string;
   onOpenAutoLevel?: () => void;
+  onOpenProjectDrawer?: (project: Project, tab?: ProjectDrawerTab) => void;
+  onOpenBacklog?: () => void;
   onOpenPlanningView: () => void;
 }
 
@@ -125,6 +128,8 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
   compareScenarioLabel,
   compareScenarioColor,
   onOpenAutoLevel,
+  onOpenProjectDrawer,
+  onOpenBacklog,
   onOpenPlanningView
 }) => {
   const [grouping, setGrouping] = useState<GanttGrouping>('layer');
@@ -424,7 +429,7 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
   const overloadedCount = chartSeries.filter((m) => m.isOverloaded).length;
   const colWidthPct = months.length > 0 ? 100 / months.length : 100;
   const showSimControls = enableLiveSim && !isOriginalView;
-  const canDragBars = !isOriginalView && Boolean(onUpdateDates);
+  const canDragBars = showSimControls && Boolean(onUpdateDates);
 
   const measureDependencyArrows = () => {
     if (!showDependencies || !ganttBodyRef.current) {
@@ -830,7 +835,9 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                       <div
                         key={q.quarterKey}
                         style={{ width: `${widthPct}%` }}
-                        className={`px-2 py-2 border-r last:border-r-0 border-slate-200/80 text-center flex flex-col justify-between gap-1 ${
+                        className={`px-2 ${
+                          todayPct !== null ? 'pt-5 pb-2' : 'py-2'
+                        } border-r last:border-r-0 border-slate-200/80 text-center flex flex-col justify-between gap-1 ${
                           q.isOverloaded ? 'bg-red-50' : ''
                         }`}
                         title={`${q.label}: ${q.demand} / ${q.netCapacity} PT (${q.utilizationPct}%)`}
@@ -897,7 +904,9 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                     return (
                       <div
                         key={pt.monthKey}
-                        className={`px-1 py-2 border-r last:border-r-0 border-slate-200/80 text-center flex flex-col justify-between gap-1 ${
+                        className={`px-1 ${
+                          todayPct !== null ? 'pt-5 pb-2' : 'py-2'
+                        } border-r last:border-r-0 border-slate-200/80 text-center flex flex-col justify-between gap-1 ${
                           pt.isOverloaded ? 'bg-red-50' : ''
                         }`}
                         title={`${pt.label}: ${pt.totalDemand} / ${pt.netCapacity} PT (${pt.utilizationPct}%)`}
@@ -1167,16 +1176,33 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                                 What-If
                               </span>
                             )}
-                            <span
-                              className={`text-xs font-semibold truncate ${
-                                !isActive
-                                  ? 'line-through text-slate-500'
-                                  : 'text-slate-900'
-                              }`}
-                              title={p.title}
-                            >
-                              {p.title}
-                            </span>
+                            {onOpenProjectDrawer ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onOpenProjectDrawer(p, 'resources')
+                                }
+                                className={`text-xs font-semibold truncate text-left hover:text-blue-700 hover:underline underline-offset-2 transition-colors ${
+                                  !isActive
+                                    ? 'line-through text-slate-500'
+                                    : 'text-slate-900'
+                                }`}
+                                title={`${p.title} — Klicken für Details`}
+                              >
+                                {p.title}
+                              </button>
+                            ) : (
+                              <span
+                                className={`text-xs font-semibold truncate ${
+                                  !isActive
+                                    ? 'line-through text-slate-500'
+                                    : 'text-slate-900'
+                                }`}
+                                title={p.title}
+                              >
+                                {p.title}
+                              </span>
+                            )}
                             {isMandatory && (
                               <span
                                 className="shrink-0 text-slate-600"
@@ -1586,17 +1612,24 @@ export const PresentationView: React.FC<PresentationViewProps> = ({
                 Heute ({formatDateDE(todayIso)})
               </span>
             )}
-            {canDragBars && (
+            {canDragBars ? (
               <span className="no-print inline-flex items-center gap-1 text-slate-500">
                 ↔ Balken ziehen zum Verschieben
               </span>
+            ) : (
+              !isOriginalView &&
+              Boolean(onUpdateDates) && (
+                <span className="no-print inline-flex items-center gap-1 text-slate-400">
+                  Für Drag &amp; Drop „Live-Simulation“ aktivieren
+                </span>
+              )
             )}
           </div>
 
           {unscheduledCount > 0 && (
             <button
               type="button"
-              onClick={onOpenPlanningView}
+              onClick={onOpenBacklog || onOpenPlanningView}
               className="no-print text-xs font-semibold text-blue-600 hover:text-blue-700"
             >
               +{unscheduledCount} ungeplante Backlog-Projekte →

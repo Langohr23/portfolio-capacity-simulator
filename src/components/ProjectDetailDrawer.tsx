@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -208,11 +208,81 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
 
   // Track revert/reset changes so local drafts never stay stale after reverting
   const [draftResetTick, setDraftResetTick] = useState(0);
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+  const [initialResourcesSig, setInitialResourcesSig] = useState('');
+  const [initialGovernanceSig, setInitialGovernanceSig] = useState('');
+  const [initialScheduleSig, setInitialScheduleSig] = useState('');
+
+  const buildResourcesSig = (params: {
+    map: Record<string, number>;
+    details: Record<string, DraftAssignmentDetail>;
+    teamsList: string[];
+    leadId: string | null;
+    requiredSkills: string[];
+    adjustEffort: boolean;
+  }) => {
+    const mapEntries = Object.keys(params.map)
+      .sort()
+      .map((k) => [k, round1(params.map[k])]);
+    const detailEntries = Object.keys(params.details)
+      .sort()
+      .map((k) => {
+        const d = params.details[k];
+        const mEntries = Object.keys(d.monthlyEffort || {})
+          .sort()
+          .map((mk) => [mk, round1(d.monthlyEffort[mk])]);
+        return [
+          k,
+          d.effortProfile || '',
+          d.startDate || '',
+          d.endDate || '',
+          d.useManualMonths ? 1 : 0,
+          mEntries
+        ];
+      });
+    return JSON.stringify({
+      mapEntries,
+      detailEntries,
+      teams: [...params.teamsList].sort(),
+      leadId: params.leadId ?? null,
+      skills: [...params.requiredSkills].map((s) => s.trim()).filter(Boolean),
+      adjustEffort: params.adjustEffort
+    });
+  };
+
+  const buildGovernanceSig = (params: {
+    layer: PortfolioLayer;
+    mandatoryOverride: 'inherit' | 'mandatory' | 'free';
+    hardDeadline: string;
+    deadlineLabel: string;
+    exclusiveGroup: string;
+    cabReason: string;
+  }) =>
+    JSON.stringify({
+      layer: params.layer,
+      mandatoryOverride: params.mandatoryOverride,
+      hardDeadline: params.hardDeadline.trim(),
+      deadlineLabel: params.deadlineLabel.trim(),
+      exclusiveGroup: params.exclusiveGroup.trim(),
+      cabReason: params.cabReason.trim()
+    });
+
+  const buildScheduleSig = (params: {
+    start: string;
+    end: string;
+    profile: EffortProfile;
+  }) =>
+    JSON.stringify({
+      start: params.start,
+      end: params.end,
+      profile: params.profile
+    });
 
   // Reset full draft when opening a project or switching Read-Only/Original vs Simulated
   useEffect(() => {
     if (isOpen && project) {
       setActiveTab(initialTab);
+      setConfirmDiscardOpen(false);
 
       const srcAssignments = readOnly
         ? project.originalAssignments || []
@@ -253,10 +323,26 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
           };
         }
       });
+      const initTeams = srcTeams.length > 0 ? [...srcTeams] : ['Allgemein'];
+      const initMandatory: 'inherit' | 'mandatory' | 'free' =
+        project.isMandatoryOverride === true
+          ? 'mandatory'
+          : project.isMandatoryOverride === false
+          ? 'free'
+          : 'inherit';
+      const initDeadline = project.hardDeadline || '';
+      const initDeadlineLabel = project.deadlineLabel || '';
+      const initExclusiveGroup = project.exclusiveGroup || '';
+      const initCabReason = readOnly ? '' : project.cabDecisionReason || '';
+      const initProfile: EffortProfile = readOnly
+        ? 'linear'
+        : project.effortProfile ?? 'linear';
+      const initSkills = [...(project.requiredSkills ?? [])];
+
       setDraftMap(next);
       setDraftDetails(nextDetails);
       setExpandedFineIds(new Set());
-      setDraftTeams(srcTeams.length > 0 ? [...srcTeams] : ['Allgemein']);
+      setDraftTeams(initTeams);
       setDraftProjectLeadId(srcLeadId);
       setSearchQuery('');
       setAdjustProjectEffort(false);
@@ -270,23 +356,45 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
       setNewContractEnd('');
 
       setDraftLayer(srcLayer);
-      setDraftMandatoryOverride(
-        project.isMandatoryOverride === true
-          ? 'mandatory'
-          : project.isMandatoryOverride === false
-          ? 'free'
-          : 'inherit'
-      );
-      setDraftHardDeadline(project.hardDeadline || '');
-      setDraftDeadlineLabel(project.deadlineLabel || '');
-      setDraftExclusiveGroup(project.exclusiveGroup || '');
-      setDraftCabReason(readOnly ? '' : project.cabDecisionReason || '');
-      setDraftEffortProfile(readOnly ? 'linear' : project.effortProfile ?? 'linear');
-      setDraftRequiredSkills([...(project.requiredSkills ?? [])]);
+      setDraftMandatoryOverride(initMandatory);
+      setDraftHardDeadline(initDeadline);
+      setDraftDeadlineLabel(initDeadlineLabel);
+      setDraftExclusiveGroup(initExclusiveGroup);
+      setDraftCabReason(initCabReason);
+      setDraftEffortProfile(initProfile);
+      setDraftRequiredSkills(initSkills);
       setSkillInput('');
 
       setSchedStart(srcStart);
       setSchedEnd(srcEnd);
+
+      setInitialResourcesSig(
+        buildResourcesSig({
+          map: next,
+          details: nextDetails,
+          teamsList: initTeams,
+          leadId: srcLeadId,
+          requiredSkills: initSkills,
+          adjustEffort: false
+        })
+      );
+      setInitialGovernanceSig(
+        buildGovernanceSig({
+          layer: srcLayer,
+          mandatoryOverride: initMandatory,
+          hardDeadline: initDeadline,
+          deadlineLabel: initDeadlineLabel,
+          exclusiveGroup: initExclusiveGroup,
+          cabReason: initCabReason
+        })
+      );
+      setInitialScheduleSig(
+        buildScheduleSig({
+          start: srcStart,
+          end: srcEnd,
+          profile: initProfile
+        })
+      );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, project?.id, initialTab, readOnly, draftResetTick]);
@@ -294,11 +402,30 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
   // Keep schedule inputs in sync when live actions update dates (e.g. -1M / +1M / revert)
   useEffect(() => {
     if (isOpen && project) {
-      setSchedStart(
-        (readOnly ? project.originalStartDate : project.startDate) || ''
-      );
-      setSchedEnd((readOnly ? project.originalEndDate : project.endDate) || '');
+      const nextStart =
+        (readOnly ? project.originalStartDate : project.startDate) || '';
+      const nextEnd =
+        (readOnly ? project.originalEndDate : project.endDate) || '';
+      setSchedStart(nextStart);
+      setSchedEnd(nextEnd);
+      setInitialScheduleSig((prev) => {
+        try {
+          const parsed = JSON.parse(prev || '{}') as { profile?: EffortProfile };
+          return buildScheduleSig({
+            start: nextStart,
+            end: nextEnd,
+            profile: parsed.profile ?? (readOnly ? 'linear' : project.effortProfile ?? 'linear')
+          });
+        } catch {
+          return buildScheduleSig({
+            start: nextStart,
+            end: nextEnd,
+            profile: readOnly ? 'linear' : project.effortProfile ?? 'linear'
+          });
+        }
+      });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     isOpen,
     readOnly,
@@ -308,18 +435,99 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
     project?.originalEndDate
   ]);
 
-  // Close on Escape
+  const resourcesDirty = useMemo(
+    () =>
+      !readOnly &&
+      initialResourcesSig !== '' &&
+      buildResourcesSig({
+        map: draftMap,
+        details: draftDetails,
+        teamsList: draftTeams,
+        leadId: draftProjectLeadId,
+        requiredSkills: draftRequiredSkills,
+        adjustEffort: adjustProjectEffort
+      }) !== initialResourcesSig,
+    [
+      readOnly,
+      initialResourcesSig,
+      draftMap,
+      draftDetails,
+      draftTeams,
+      draftProjectLeadId,
+      draftRequiredSkills,
+      adjustProjectEffort
+    ]
+  );
+
+  const governanceDirty = useMemo(
+    () =>
+      !readOnly &&
+      initialGovernanceSig !== '' &&
+      buildGovernanceSig({
+        layer: draftLayer,
+        mandatoryOverride: draftMandatoryOverride,
+        hardDeadline: draftHardDeadline,
+        deadlineLabel: draftDeadlineLabel,
+        exclusiveGroup: draftExclusiveGroup,
+        cabReason: draftCabReason
+      }) !== initialGovernanceSig,
+    [
+      readOnly,
+      initialGovernanceSig,
+      draftLayer,
+      draftMandatoryOverride,
+      draftHardDeadline,
+      draftDeadlineLabel,
+      draftExclusiveGroup,
+      draftCabReason
+    ]
+  );
+
+  const scheduleDirty = useMemo(
+    () =>
+      !readOnly &&
+      initialScheduleSig !== '' &&
+      buildScheduleSig({
+        start: schedStart,
+        end: schedEnd,
+        profile: draftEffortProfile
+      }) !== initialScheduleSig,
+    [readOnly, initialScheduleSig, schedStart, schedEnd, draftEffortProfile]
+  );
+
+  const isDraftDirty = resourcesDirty || governanceDirty || scheduleDirty;
+
+  const isDraftDirtyRef = useRef(false);
+  isDraftDirtyRef.current = isDraftDirty;
+  const confirmDiscardRef = useRef(false);
+  confirmDiscardRef.current = confirmDiscardOpen;
+
+  const requestClose = () => {
+    if (!readOnly && isDraftDirtyRef.current) {
+      setConfirmDiscardOpen(true);
+      return;
+    }
+    setConfirmDiscardOpen(false);
+    onClose();
+  };
+
+  // Close on Escape (respecting dirty guard)
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        if (confirmDiscardRef.current) {
+          setConfirmDiscardOpen(false);
+        } else {
+          requestClose();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, readOnly, onClose]);
 
   const summaryByPersonId = useMemo(() => {
     const map = new Map<string, PersonLoadSummary>();
@@ -768,7 +976,7 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
       className="fixed inset-0 z-40 bg-slate-900/25 backdrop-blur-[1px] flex justify-end"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) {
-          onClose();
+          requestClose();
         }
       }}
     >
@@ -808,7 +1016,7 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
 
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 shrink-0"
               aria-label="Detail-Panel schließen"
             >
@@ -840,6 +1048,12 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
               >
                 {assignedActiveCount > 0 ? assignedActiveCount : 'Offen'}
               </span>
+              {resourcesDirty && (
+                <span
+                  className="w-2 h-2 rounded-full bg-amber-500"
+                  title="Ungespeicherte Änderungen"
+                />
+              )}
             </button>
 
             <button
@@ -855,7 +1069,12 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
             >
               <Shield className="w-3.5 h-3.5" />
               Governance &amp; CAB
-              {hasGovIndicator && (
+              {governanceDirty ? (
+                <span
+                  className="w-2 h-2 rounded-full bg-amber-500"
+                  title="Ungespeicherte Änderungen"
+                />
+              ) : hasGovIndicator ? (
                 <span
                   className={`w-2 h-2 rounded-full ${
                     governanceWarnings.length > 0
@@ -863,7 +1082,7 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
                       : 'bg-blue-500'
                   }`}
                 />
-              )}
+              ) : null}
             </button>
 
             <button
@@ -879,8 +1098,15 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
             >
               <Calendar className="w-3.5 h-3.5" />
               Termine &amp; Status
-              {hasScheduleIndicator && (
-                <span className="w-2 h-2 rounded-full bg-amber-500" />
+              {(scheduleDirty || hasScheduleIndicator) && (
+                <span
+                  className="w-2 h-2 rounded-full bg-amber-500"
+                  title={
+                    scheduleDirty
+                      ? 'Ungespeicherte Änderungen'
+                      : 'Abhängigkeitskonflikt'
+                  }
+                />
               )}
             </button>
           </div>
@@ -1857,9 +2083,14 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
             <div className="space-y-5">
               {/* Status Switcher */}
               <div className="space-y-2">
-                <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                  Projektstatus (sofort wirksam)
-                </span>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    Sofort-Aktionen · Status
+                  </span>
+                  <span className="text-[10px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
+                    Wirkt sofort · mit Strg+Z rückgängig
+                  </span>
+                </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {(
                     [
@@ -1947,29 +2178,28 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
                           <button
                             type="button"
                             onClick={() => onShiftMonths(project.id, -1)}
+                            title="Sofort 1 Monat vorziehen"
                             className="inline-flex items-center px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-semibold text-[11px]"
                           >
                             <ChevronLeft className="w-3 h-3" />
-                            1M
+                            1M (sofort)
                           </button>
                           <button
                             type="button"
                             onClick={() => onShiftMonths(project.id, 1)}
+                            title="Sofort 1 Monat nach hinten schieben"
                             className="inline-flex items-center px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-semibold text-[11px]"
                           >
-                            1M
+                            1M (sofort)
                             <ChevronRight className="w-3 h-3" />
                           </button>
                         </>
                       )}
-                      <button
-                        type="button"
-                        disabled={!schedValid || !schedChanged}
-                        onClick={() => onUpdateDates(project.id, schedStart, schedEnd)}
-                        className="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white font-semibold text-[11px]"
-                      >
-                        Zeitraum übernehmen
-                      </button>
+                      {schedChanged && schedValid && (
+                        <span className="text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-1 rounded-md">
+                          Über „Änderungen speichern“ übernehmen
+                        </span>
+                      )}
                     </div>
                   )}
                 </div>
@@ -2105,36 +2335,83 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2.5 shrink-0">
-          <span className="text-[11px] text-slate-500">
-            {activeTab === 'schedule'
-              ? 'Status wirkt sofort · Zeitraum & Aufwandsprofil werden beim Speichern übernommen.'
-              : 'Ressourcen, Layer, Skill-Bedarf & CAB-Details werden gemeinsam gespeichert.'}
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-3.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700"
-            >
-              {readOnly ? 'Schließen' : 'Abbrechen'}
-            </button>
-            {!readOnly && (
-              <button
-                type="button"
-                onClick={handleSave}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm"
+        <div
+          className={`px-6 py-3.5 border-t shrink-0 transition-colors ${
+            confirmDiscardOpen
+              ? 'bg-amber-50 border-amber-300'
+              : isDraftDirty
+              ? 'bg-amber-50/70 border-amber-200'
+              : 'bg-slate-50 border-slate-200'
+          }`}
+        >
+          {confirmDiscardOpen ? (
+            <div className="flex flex-wrap items-center justify-between gap-2.5 text-xs">
+              <span className="font-semibold text-amber-900 inline-flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                Ungespeicherte Änderungen verwerfen?
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmDiscardOpen(false)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700"
+                >
+                  Weiter bearbeiten
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmDiscardOpen(false);
+                    onClose();
+                  }}
+                  className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-sm"
+                >
+                  Verwerfen &amp; schließen
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2.5">
+              <span
+                className={`text-[11px] ${
+                  isDraftDirty ? 'text-amber-900 font-medium' : 'text-slate-500'
+                }`}
               >
-                {draftEffortProfile !== (project.effortProfile ?? 'linear') && (
-                  <span
-                    className="w-1.5 h-1.5 rounded-full bg-amber-300"
-                    title="Ungespeichertes Aufwandsprofil"
-                  />
+                {readOnly
+                  ? 'Original-Ausgangsstand (schreibgeschützt)'
+                  : schedChanged && !schedValid
+                  ? 'Bitte gültigen Zeitraum wählen (Enddatum ≥ Startdatum).'
+                  : isDraftDirty
+                  ? 'Ungespeicherte Änderungen in diesem Panel — werden gemeinsam gespeichert.'
+                  : 'Keine ungespeicherten Änderungen.'}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={requestClose}
+                  className="px-3.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700"
+                >
+                  {readOnly ? 'Schließen' : 'Abbrechen'}
+                </button>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    disabled={!isDraftDirty || (schedChanged && !schedValid)}
+                    onClick={handleSave}
+                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-sm"
+                  >
+                    {isDraftDirty && (
+                      <span
+                        className="w-1.5 h-1.5 rounded-full bg-amber-300"
+                        title="Ungespeicherte Änderungen"
+                      />
+                    )}
+                    Änderungen speichern
+                  </button>
                 )}
-                Änderungen speichern
-              </button>
-            )}
-          </div>
+              </div>
+            </div>
+          )}
         </div>
       </aside>
     </div>

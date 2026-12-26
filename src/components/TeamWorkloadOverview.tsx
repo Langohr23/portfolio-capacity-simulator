@@ -37,6 +37,7 @@ interface TeamWorkloadOverviewProps {
   onClickMonthCell?: (teamName: string, monthKey: string) => void;
   timeScale?: 'months' | 'quarters';
   onChangeTimeScale?: (scale: 'months' | 'quarters') => void;
+  onScrollToTable?: () => void;
   embedded?: boolean;
 }
 
@@ -50,6 +51,7 @@ export const TeamWorkloadOverview: React.FC<TeamWorkloadOverviewProps> = ({
   onClickMonthCell,
   timeScale: controlledTimeScale,
   onChangeTimeScale,
+  onScrollToTable,
   embedded = false
 }) => {
   const [internalTimeScale, setInternalTimeScale] = useState<
@@ -132,13 +134,24 @@ export const TeamWorkloadOverview: React.FC<TeamWorkloadOverviewProps> = ({
             </button>
           </div>
           {selectedTeam !== 'ALL' && (
-            <button
-              type="button"
-              onClick={() => onSelectTeam('ALL')}
-              className="px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition-colors"
-            >
-              Team-Filter aufheben
-            </button>
+            <>
+              {onScrollToTable && (
+                <button
+                  type="button"
+                  onClick={onScrollToTable}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
+                >
+                  ↑ Zur Tabelle
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onSelectTeam('ALL')}
+                className="px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition-colors"
+              >
+                Team-Filter aufheben
+              </button>
+            </>
           )}
           <button
             type="button"
@@ -166,7 +179,31 @@ export const TeamWorkloadOverview: React.FC<TeamWorkloadOverviewProps> = ({
           </button>
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        <>
+          <div className="px-5 py-1.5 border-b border-slate-100 bg-slate-50/60 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+            <span>
+              Zeile klicken = Team filtern · Zelle klicken = Engpass-Details
+            </span>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-sm bg-emerald-100 border border-emerald-200" />
+                &lt;80 %
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-sm bg-amber-100 border border-amber-200" />
+                80–100 %
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-sm bg-red-100 border border-red-200" />
+                &gt;100 %
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-sm bg-sky-50 ring-1 ring-sky-300" />
+                Urlaub
+              </span>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -419,7 +456,8 @@ export const TeamWorkloadOverview: React.FC<TeamWorkloadOverviewProps> = ({
               })}
             </tbody>
           </table>
-        </div>
+          </div>
+        </>
       )}
     </section>
   );

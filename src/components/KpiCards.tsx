@@ -19,12 +19,18 @@ interface KpiCardsProps {
   kpis: PortfolioKpis;
   scenarioView: ScenarioView;
   compact?: boolean;
+  onClickOverloaded?: () => void;
+  onClickPaused?: () => void;
+  onClickChanges?: () => void;
 }
 
 export const KpiCards: React.FC<KpiCardsProps> = ({
   kpis,
   scenarioView,
-  compact = false
+  compact = false,
+  onClickOverloaded,
+  onClickPaused,
+  onClickChanges
 }) => {
   const isOriginalView = scenarioView === 'original';
   const displayedOverload = isOriginalView
@@ -64,7 +70,42 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
   const iconSize = compact ? 'w-7 h-7' : 'w-8 h-8';
   const valSize = compact ? 'text-xl' : 'text-2xl';
   const mbHead = compact ? 'mb-1' : 'mb-2';
-  const mtSub = compact ? 'mt-1 truncate' : 'mt-1.5';
+  const mtSub = compact ? 'mt-1 leading-snug' : 'mt-1.5 leading-snug';
+  const interactiveCls =
+    'cursor-pointer hover:shadow-md hover:border-blue-300 focus:outline-none focus:ring-2 focus:ring-blue-400/50 transition-all text-left';
+
+  const makeInteractiveProps = (handler?: () => void, title?: string) =>
+    handler
+      ? {
+          role: 'button' as const,
+          tabIndex: 0,
+          title,
+          onClick: handler,
+          onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              handler();
+            }
+          }
+        }
+      : {};
+
+  const conflictsTooltipParts: string[] = [];
+  if (kpis.totalConflictsCount > 0) {
+    conflictsTooltipParts.push(
+      `${kpis.totalConflictsCount} Abhängigkeits-Konflikt${
+        kpis.totalConflictsCount > 1 ? 'e' : ''
+      }`
+    );
+  }
+  if (kpis.governanceWarningsCount > 0) {
+    conflictsTooltipParts.push(
+      `${kpis.governanceWarningsCount} Governance-Hinweis${
+        kpis.governanceWarningsCount > 1 ? 'e' : ''
+      }`
+    );
+  }
+  const conflictsTooltip = conflictsTooltipParts.join(' · ');
 
   return (
     <div
@@ -74,9 +115,13 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
     >
       {/* KPI 1: Überlastete Monate */}
       <div
+        {...makeInteractiveProps(
+          onClickOverloaded,
+          'Klicken, um zum Kapazitäts-Chart zu springen'
+        )}
         className={`rounded-xl border ${cardPad} bg-white shadow-sm ${
           displayedOverload > 0 ? 'border-red-200' : 'border-emerald-200'
-        }`}
+        } ${onClickOverloaded ? interactiveCls : ''}`}
       >
         <div className={`flex items-center justify-between ${mbHead}`}>
           <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
@@ -160,7 +205,15 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
       </div>
 
       {/* KPI 3: Pausierte / Gestoppte Projekte */}
-      <div className={`rounded-xl border border-slate-200 ${cardPad} bg-white shadow-sm`}>
+      <div
+        {...makeInteractiveProps(
+          onClickPaused,
+          'Klicken, um pausierte/gestoppte Projekte in der Tabelle zu filtern'
+        )}
+        className={`rounded-xl border border-slate-200 ${cardPad} bg-white shadow-sm ${
+          onClickPaused ? interactiveCls : ''
+        }`}
+      >
         <div className={`flex items-center justify-between ${mbHead}`}>
           <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
             Pausiert / Gestoppt
@@ -199,11 +252,19 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
 
       {/* KPI 4: Änderungen & Abhängigkeitskonflikte */}
       <div
+        {...makeInteractiveProps(
+          onClickChanges,
+          kpis.totalConflictsCount > 0 || kpis.governanceWarningsCount > 0
+            ? 'Klicken, um Konflikte in der Tabelle zu filtern'
+            : displayedModified > 0
+            ? 'Klicken, um die Änderungs-Checkliste für Jira zu öffnen'
+            : 'Keine offenen Änderungen oder Konflikte'
+        )}
         className={`rounded-xl border ${cardPad} bg-white shadow-sm ${
           kpis.totalConflictsCount > 0 || kpis.governanceWarningsCount > 0
             ? 'border-amber-300'
             : 'border-slate-200'
-        }`}
+        } ${onClickChanges ? interactiveCls : ''}`}
       >
         <div className={`flex items-center justify-between ${mbHead}`}>
           <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
@@ -227,7 +288,10 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
             {isOriginalView ? 'Im Ausgangsstand' : 'Simulierte Anpassungen'}
           </span>
         </div>
-        <p className={`${mtSub} text-xs tabular-nums`}>
+        <p
+          className={`${mtSub} text-xs tabular-nums`}
+          title={conflictsTooltip || undefined}
+        >
           {kpis.totalConflictsCount === 0 &&
           kpis.governanceWarningsCount === 0 ? (
             <span className="text-emerald-700 font-medium">
@@ -236,16 +300,24 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
           ) : (
             <span className="text-amber-700 font-semibold">
               {kpis.totalConflictsCount > 0 &&
-                `${kpis.totalConflictsCount} Abhängigkeits-Konflikt${
-                  kpis.totalConflictsCount > 1 ? 'e' : ''
-                }`}
+                (compact
+                  ? `${kpis.totalConflictsCount} Abh.-Konflikt${
+                      kpis.totalConflictsCount > 1 ? 'e' : ''
+                    }`
+                  : `${kpis.totalConflictsCount} Abhängigkeits-Konflikt${
+                      kpis.totalConflictsCount > 1 ? 'e' : ''
+                    }`)}
               {kpis.totalConflictsCount > 0 &&
                 kpis.governanceWarningsCount > 0 &&
                 ' · '}
               {kpis.governanceWarningsCount > 0 &&
-                `${kpis.governanceWarningsCount} Governance-Hinweis${
-                  kpis.governanceWarningsCount > 1 ? 'e' : ''
-                }`}
+                (compact
+                  ? `${kpis.governanceWarningsCount} Gov.-Hinweis${
+                      kpis.governanceWarningsCount > 1 ? 'e' : ''
+                    }`
+                  : `${kpis.governanceWarningsCount} Governance-Hinweis${
+                      kpis.governanceWarningsCount > 1 ? 'e' : ''
+                    }`)}
             </span>
           )}
         </p>
