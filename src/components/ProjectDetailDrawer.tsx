@@ -176,7 +176,7 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
     null
   );
   const [searchQuery, setSearchQuery] = useState('');
-  const [adjustProjectEffort, setAdjustProjectEffort] = useState(false);
+  const [draftEffortDays, setDraftEffortDays] = useState<number>(0);
 
   // Quick-add person state
   const [showAddForm, setShowAddForm] = useState(false);
@@ -219,7 +219,7 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
     teamsList: string[];
     leadId: string | null;
     requiredSkills: string[];
-    adjustEffort: boolean;
+    effortDays: number;
   }) => {
     const mapEntries = Object.keys(params.map)
       .sort()
@@ -246,7 +246,7 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
       teams: [...params.teamsList].sort(),
       leadId: params.leadId ?? null,
       skills: [...params.requiredSkills].map((s) => s.trim()).filter(Boolean),
-      adjustEffort: params.adjustEffort
+      effortDays: round1(params.effortDays)
     });
   };
 
@@ -339,13 +339,16 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
         : project.effortProfile ?? 'linear';
       const initSkills = [...(project.requiredSkills ?? [])];
 
+      const initEffort = readOnly
+        ? project.originalEffortDays ?? project.effortDays
+        : project.effortDays;
       setDraftMap(next);
       setDraftDetails(nextDetails);
       setExpandedFineIds(new Set());
       setDraftTeams(initTeams);
       setDraftProjectLeadId(srcLeadId);
       setSearchQuery('');
-      setAdjustProjectEffort(false);
+      setDraftEffortDays(initEffort);
       setShowAddForm(false);
       setNewName('');
       setNewTeam(srcTeams[0] || teams[0]?.teamName || 'Allgemein');
@@ -375,7 +378,7 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
           teamsList: initTeams,
           leadId: srcLeadId,
           requiredSkills: initSkills,
-          adjustEffort: false
+          effortDays: initEffort
         })
       );
       setInitialGovernanceSig(
@@ -445,7 +448,7 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
         teamsList: draftTeams,
         leadId: draftProjectLeadId,
         requiredSkills: draftRequiredSkills,
-        adjustEffort: adjustProjectEffort
+        effortDays: draftEffortDays
       }) !== initialResourcesSig,
     [
       readOnly,
@@ -455,7 +458,7 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
       draftTeams,
       draftProjectLeadId,
       draftRequiredSkills,
-      adjustProjectEffort
+      draftEffortDays
     ]
   );
 
@@ -634,7 +637,7 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
   const displayLayerId = readOnly ? project.originalLayer : project.layer;
   const displayEffortDays = readOnly
     ? project.originalEffortDays ?? project.effortDays
-    : project.effortDays;
+    : draftEffortDays;
   const displayStatus = readOnly ? project.originalStatus : project.status;
   const displayStartDate = readOnly ? project.originalStartDate : project.startDate;
   const displayEndDate = readOnly ? project.originalEndDate : project.endDate;
@@ -678,10 +681,10 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
       const currentSum = round1(
         Object.values(prev).reduce((s, v) => s + Math.max(0, v || 0), 0)
       );
-      const remaining = Math.max(0, round1(project.effortDays - currentSum));
+      const remaining = Math.max(0, round1(draftEffortDays - currentSum));
       const initialShare =
         existingSelectedCount === 0
-          ? project.effortDays
+          ? draftEffortDays
           : remaining > 0
           ? remaining
           : 10;
@@ -786,11 +789,49 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
   const handleSplitEvenly = () => {
     if (selectedIds.length === 0) return;
     const count = selectedIds.length;
-    const base = round1(project.effortDays / count);
-    const remainder = round1(project.effortDays - base * count);
+    const targetEffort = Math.max(0, round1(draftEffortDays));
+    const base = round1(targetEffort / count);
+    const remainder = round1(targetEffort - base * count);
     const next: Record<string, number> = {};
     selectedIds.forEach((id, idx) => {
       next[id] = idx === 0 ? Math.max(0, round1(base + remainder)) : base;
+    });
+    setDraftMap(next);
+    setDraftDetails((prev) => {
+      const nextDet = { ...prev };
+      selectedIds.forEach((id) => {
+        if (nextDet[id]?.useManualMonths) {
+          nextDet[id] = {
+            ...nextDet[id],
+            useManualMonths: false,
+            monthlyEffort: {}
+          };
+        }
+      });
+      return nextDet;
+    });
+  };
+
+  const handleScalePeopleToEffort = () => {
+    if (selectedIds.length === 0) return;
+    if (assignedTotal <= 0) {
+      handleSplitEvenly();
+      return;
+    }
+    const targetEffort = Math.max(0, round1(draftEffortDays));
+    const next: Record<string, number> = {};
+    let runningSum = 0;
+    selectedIds.forEach((id, idx) => {
+      if (idx === selectedIds.length - 1) {
+        next[id] = Math.max(0, round1(targetEffort - runningSum));
+      } else {
+        const share = Math.max(
+          0,
+          round1(((draftMap[id] || 0) / assignedTotal) * targetEffort)
+        );
+        next[id] = share;
+        runningSum = round1(runningSum + share);
+      }
     });
     setDraftMap(next);
     setDraftDetails((prev) => {
@@ -838,6 +879,7 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
     setDraftDetails(nextDetails);
     setExpandedFineIds(new Set());
     setDraftProjectLeadId(project.originalProjectLeadId ?? null);
+    setDraftEffortDays(project.originalEffortDays ?? project.effortDays);
   };
 
   const handleCreateQuickPerson = () => {
@@ -864,12 +906,12 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
     const currentSum = round1(
       Object.values(draftMap).reduce((s, v) => s + Math.max(0, v || 0), 0)
     );
-    const remaining = Math.max(0, round1(project.effortDays - currentSum));
+    const remaining = Math.max(0, round1(draftEffortDays - currentSum));
     setDraftMap((prev) => ({
       ...prev,
       [newPerson.id]:
         Object.keys(prev).length === 0
-          ? project.effortDays
+          ? draftEffortDays
           : remaining > 0
           ? remaining
           : 10
@@ -941,7 +983,9 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
     onSave(project.id, {
       assignments,
       updatedEffortDays:
-        adjustProjectEffort && assignedTotal > 0 ? assignedTotal : undefined,
+        round1(draftEffortDays) !== round1(project.effortDays)
+          ? Math.max(0, round1(draftEffortDays))
+          : undefined,
       updatedTeams: draftTeams,
       updatedProjectLeadId: draftProjectLeadId,
       layer: draftLayer || project.layer,
@@ -1119,6 +1163,35 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
               {/* Allocation Summary & Quick Actions */}
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
                 <div className="flex items-center gap-2 flex-wrap">
+                  {!readOnly && (
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-xs">
+                      <span className="font-semibold text-slate-600">
+                        Gesamtaufwand:
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={0.5}
+                        value={draftEffortDays}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          setDraftEffortDays(
+                            Number.isFinite(v) ? Math.max(0, round1(v)) : 0
+                          );
+                        }}
+                        aria-label="Gesamtaufwand in PT"
+                        className="w-20 px-2 py-0.5 rounded border border-slate-300 text-xs font-bold text-slate-900 tabular-nums focus:outline-none focus:border-blue-500"
+                      />
+                      <span className="text-slate-500 font-medium">PT</span>
+                      {project.originalEffortDays !== undefined &&
+                        round1(draftEffortDays) !== round1(project.originalEffortDays) && (
+                          <span className="text-[11px] text-slate-400 tabular-nums">
+                            (Orig: {project.originalEffortDays})
+                          </span>
+                        )}
+                    </div>
+                  )}
+
                   <span
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold tabular-nums border ${
                       isBalanced
@@ -1141,16 +1214,25 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
                     )}
                   </span>
 
-                  {!readOnly && diffPt < -0.1 && (
-                    <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={adjustProjectEffort}
-                        onChange={(e) => setAdjustProjectEffort(e.target.checked)}
-                        className="rounded border-slate-300 text-blue-600"
-                      />
-                      <span>Aufwand auf {assignedTotal} PT anpassen</span>
-                    </label>
+                  {!readOnly && assignedTotal > 0 && !isBalanced && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setDraftEffortDays(assignedTotal)}
+                        className="px-2 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-[11px] font-semibold text-blue-800 transition-colors"
+                        title="Übernimmt die Summe der Personen-Aufwände als neuen Projekt-Gesamtaufwand"
+                      >
+                        Gesamtaufwand = {assignedTotal} PT
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleScalePeopleToEffort}
+                        className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700 transition-colors"
+                        title="Skaliert die Personen-Aufwände proportional auf den Gesamtaufwand"
+                      >
+                        Personen auf {draftEffortDays} PT skalieren
+                      </button>
+                    </div>
                   )}
                 </div>
 
