@@ -485,7 +485,7 @@ export const CapacityConfigView: React.FC<CapacityConfigViewProps> = ({
       teamName,
       skills,
       grossCapacityPerMonth: Math.max(0, newPersonGross),
-      runPct: isExternal ? 10 : 40,
+      runPct: isExternal ? 10 : 50,
       resourceType: newPersonType,
       startDate: newPersonStartDate.trim() || null,
       vendor: isExternal ? newPersonVendor.trim() : '',

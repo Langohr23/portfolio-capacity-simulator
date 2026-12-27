@@ -332,7 +332,7 @@ export function parseCapacitiesJson(rawText: string): CapacitiesParseResult {
     const runPct =
       typeof rawPerson.runPct === 'number' && isFinite(rawPerson.runPct)
         ? clampPct(rawPerson.runPct)
-        : 40;
+        : 50;
 
     const rawResType =
       typeof rawPerson.resourceType === 'string'

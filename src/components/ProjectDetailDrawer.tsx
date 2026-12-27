@@ -854,7 +854,7 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
       teamName: newTeam.trim() || project.teams[0] || 'Allgemein',
       skills,
       grossCapacityPerMonth: Math.max(0, newGross),
-      runPct: isExternal ? 10 : 40,
+      runPct: isExternal ? 10 : 50,
       resourceType: newType,
       vendor: isExternal ? newVendor.trim() : '',
       contractEndDate: isExternal && newContractEnd ? newContractEnd : null

@@ -1235,7 +1235,7 @@ export function buildProjectsFromCsv(
               teamName: teams[0] || 'Allgemein',
               skills: [],
               grossCapacityPerMonth: 20,
-              runPct: 40,
+              runPct: 50,
               resourceType: 'internal',
               vendor: '',
               contractEndDate: null
@@ -1295,7 +1295,7 @@ export function buildProjectsFromCsv(
               teamName: teams[0] || 'Allgemein',
               skills: [],
               grossCapacityPerMonth: 20,
-              runPct: 40,
+              runPct: 50,
               resourceType: 'internal',
               vendor: '',
               contractEndDate: null

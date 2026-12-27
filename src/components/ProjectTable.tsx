@@ -10,6 +10,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Eye,
+  EyeOff,
   Flag,
   GitBranch,
   HelpCircle,
@@ -111,6 +113,29 @@ interface ProjectTableProps {
   embedded?: boolean;
 }
 
+const SHOW_COMPLETED_STORAGE_KEY = 'portfolio_table_show_completed_v1';
+
+function loadShowCompleted(): boolean {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage.getItem(SHOW_COMPLETED_STORAGE_KEY) === 'true';
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return false;
+}
+
+function saveShowCompleted(value: boolean): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(SHOW_COMPLETED_STORAGE_KEY, String(value));
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 export const ProjectTable: React.FC<ProjectTableProps> = ({
   projects,
   layers,
@@ -159,6 +184,9 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
   const [sortField, setSortField] = useState<SortField>('score');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
   const [density, setDensity] = useState<'compact' | 'detailed'>('compact');
+  const [showCompleted, setShowCompleted] = useState<boolean>(() =>
+    loadShowCompleted()
+  );
   const [openMenuProjectId, setOpenMenuProjectId] = useState<string | null>(
     null
   );
@@ -270,6 +298,9 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
         if (!hay.includes(q)) return false;
       }
       const rowStatus = scenarioView === 'original' ? p.originalStatus : p.status;
+      if (!showCompleted && quickFilter !== 'completed' && rowStatus === 'completed') {
+        return false;
+      }
       if (quickFilter === 'modified' && !isProjectModified(p)) return false;
       if (
         quickFilter === 'conflicts' &&
@@ -339,7 +370,8 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
     selectedTeam,
     selectedPersonId,
     selectedResourceType,
-    scenarioView
+    scenarioView,
+    showCompleted
   ]);
 
   const counts = useMemo(() => {
@@ -350,14 +382,20 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
     let completed = 0;
     for (const p of projects) {
       const rowStatus = scenarioView === 'original' ? p.originalStatus : p.status;
+      if (rowStatus === 'completed') {
+        completed++;
+        if (!showCompleted) continue;
+      }
       if (isProjectModified(p)) modified++;
       if (conflictsMap.has(p.id) || governanceWarningsMap.has(p.id)) conflicts++;
       if (rowStatus === 'paused') paused++;
       if (rowStatus === 'stopped') stopped++;
-      if (rowStatus === 'completed') completed++;
     }
-    return { modified, conflicts, paused, stopped, completed };
-  }, [projects, conflictsMap, governanceWarningsMap, scenarioView]);
+    const visibleTotal = showCompleted
+      ? projects.length
+      : projects.length - completed;
+    return { modified, conflicts, paused, stopped, completed, visibleTotal };
+  }, [projects, conflictsMap, governanceWarningsMap, scenarioView, showCompleted]);
 
   const computeBarStyle = (
     startIso: string | null,
@@ -490,7 +528,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
           <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
             {(
               [
-                { id: 'all', label: `Alle (${projects.length})` },
+                { id: 'all', label: `Alle (${counts.visibleTotal})` },
                 { id: 'modified', label: `Geändert (${counts.modified})` },
                 { id: 'conflicts', label: `Konflikte (${counts.conflicts})` },
                 { id: 'paused', label: `Pausiert (${counts.paused})` },
@@ -502,7 +540,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                       }
                     ]
                   : []),
-                ...(counts.completed > 0
+                ...(showCompleted && counts.completed > 0
                   ? [
                       {
                         id: 'completed' as const,
@@ -526,6 +564,38 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
               </button>
             ))}
           </div>
+
+          {counts.completed > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                const next = !showCompleted;
+                setShowCompleted(next);
+                saveShowCompleted(next);
+                if (!next && quickFilter === 'completed') {
+                  setQuickFilter('all');
+                }
+              }}
+              aria-pressed={showCompleted}
+              title={
+                showCompleted
+                  ? 'Abgeschlossene Projekte in der Tabelle ausblenden'
+                  : 'Abgeschlossene Projekte in der Tabelle einblenden'
+              }
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                showCompleted
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              }`}
+            >
+              {showCompleted ? (
+                <Eye className="w-3.5 h-3.5" />
+              ) : (
+                <EyeOff className="w-3.5 h-3.5 text-slate-400" />
+              )}
+              <span>Abgeschlossene ({counts.completed})</span>
+            </button>
+          )}
         </div>
       </div>
 
