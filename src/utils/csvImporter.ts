@@ -1128,7 +1128,11 @@ export function buildProjectsFromCsv(
         rowReasons.push('missing_dates');
         rowDetails.push('Kein Zielstart-/Zielenddatum → Ungeplantes Backlog');
       }
-    } else if (parsedStart === null || parsedEnd === null) {
+    } else if (
+      (parsedStart === null || parsedEnd === null) &&
+      !hasInvalidStart &&
+      !hasInvalidEnd
+    ) {
       rowReasons.push('incomplete_dates');
       rowDetails.push(
         parsedStart
