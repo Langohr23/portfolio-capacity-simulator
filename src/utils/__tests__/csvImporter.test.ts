@@ -5,8 +5,10 @@ import {
   cleanStructureTitle,
   convertEffortToDays,
   detectDelimiter,
+  extractDistinctStatuses,
   parseCsvRaw,
   parseLocaleNumber,
+  parsePersonNames,
   parsePriorityScore
 } from '../csvImporter';
 import { parseFlexibleDate } from '../dateUtils';
@@ -90,5 +92,90 @@ describe('csvImporter & date parsing', () => {
     expect(built.projects[0].effortDays).toBe(20);
     expect(built.projects[0].score).toBe(95);
     expect(built.projects[0].startDate).toBe('2027-01-01');
+    expect(built.report.totalRows).toBe(2);
+    expect(built.report.importedCount).toBe(1);
+    expect(built.report.filteredCount).toBe(1);
+    expect(built.report.reasonCounts.issue_type_filtered).toBe(1);
+  });
+
+  it('preserves "Nachname, Vorname" as a single person in quoted comma CSV and semicolon CSV', () => {
+    expect(parsePersonNames('Müller, Hans')).toEqual({
+      names: ['Müller, Hans'],
+      lastFirstCount: 1
+    });
+    expect(parsePersonNames('Lukas Klein, Timo Schulz')).toEqual({
+      names: ['Lukas Klein', 'Timo Schulz'],
+      lastFirstCount: 0
+    });
+    expect(parsePersonNames('Müller, Hans; Schmidt, Anna')).toEqual({
+      names: ['Müller, Hans', 'Schmidt, Anna'],
+      lastFirstCount: 2
+    });
+
+    const commaCsv = [
+      'Key,Summary,Bearbeiter,Projektleiter,Zielstartdatum,Zielenddatum,Aufwand',
+      'P-10,Projekt Alpha,"Müller, Hans","Schmidt, Anna",01.03.2027,30.06.2027,40',
+      'P-11,Projekt Beta,"Klein, Lukas",Elena Wagner,2027-04-01 09:00,2027-05-15T17:00:00Z,25'
+    ].join('\n');
+
+    const parsed = parseCsvRaw(commaCsv);
+    expect(parsed.detectedDelimiter).toBe(',');
+    const mapping = autoMapColumns(parsed.headers);
+    expect(mapping.startDate).toBe('Zielstartdatum');
+    expect(mapping.endDate).toBe('Zielenddatum');
+
+    const built = buildProjectsFromCsv(parsed.rows, mapping, {
+      effortUnit: 'days',
+      multiTeamStrategy: 'split',
+      allowedIssueTypes: null
+    });
+
+    expect(built.projects).toHaveLength(2);
+    expect(built.people.map((p) => p.name)).toEqual([
+      'Elena Wagner',
+      'Klein, Lukas',
+      'Müller, Hans',
+      'Schmidt, Anna'
+    ]);
+    expect(built.projects[0].assignments).toHaveLength(1);
+    expect(built.projects[0].assignments[0].effortDays).toBe(40);
+    expect(built.report.lastFirstNamesCount).toBe(3);
+  });
+
+  it('parses extended Jira date formats and reports status/date/effort anomalies', () => {
+    expect(parseFlexibleDate('05.03.27')).toBe('2027-03-05');
+    expect(parseFlexibleDate('05.03.2027, 14:30')).toBe('2027-03-05');
+    expect(parseFlexibleDate('15/Jan/2027')).toBe('2027-01-15');
+    expect(parseFlexibleDate('15.Mär.27')).toBe('2027-03-15');
+
+    const csv = [
+      'Vorgangsschlüssel;Zusammenfassung;Status;Zielstartdatum;Zielenddatum;Aufwand',
+      'P-1;Aktiv mit Startdatum ohne Ende;In Bearbeitung;01.04.2027;;50',
+      'P-2;Erledigtes Projekt;Fertig;01.01.2027;31.01.2027;30',
+      'P-3;Ungültiges Datum & 0 Aufwand;Offen;99.99.2027;15.05.2027;0'
+    ].join('\n');
+
+    const parsed = parseCsvRaw(csv);
+    const mapping = autoMapColumns(parsed.headers);
+    const statuses = extractDistinctStatuses(parsed.rows, mapping.status);
+    expect(statuses.find((s) => s.rawStatus === 'Fertig')?.normalized).toBe(
+      'completed'
+    );
+
+    const built = buildProjectsFromCsv(parsed.rows, mapping, {
+      effortUnit: 'days',
+      multiTeamStrategy: 'split',
+      allowedIssueTypes: null,
+      allowedRawStatuses: ['In Bearbeitung', 'Offen']
+    });
+
+    expect(built.projects).toHaveLength(2);
+    expect(built.projects[0].startDate).toBe('2027-04-01');
+    expect(built.projects[0].endDate).toBeNull();
+    expect(built.report.filteredCount).toBe(1);
+    expect(built.report.reasonCounts.status_filtered).toBe(1);
+    expect(built.report.reasonCounts.incomplete_dates).toBe(1);
+    expect(built.report.reasonCounts.invalid_date).toBe(1);
+    expect(built.report.reasonCounts.zero_effort).toBe(1);
   });
 });

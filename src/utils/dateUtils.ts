@@ -62,9 +62,39 @@ export function parseIsoParts(
   return { year, month, day };
 }
 
+const MONTH_ABBR_MAP: Record<string, number> = {
+  jan: 1,
+  feb: 2,
+  mar: 3,
+  mär: 3,
+  maer: 3,
+  mrz: 3,
+  apr: 4,
+  may: 5,
+  mai: 5,
+  jun: 6,
+  juni: 6,
+  jul: 7,
+  juli: 7,
+  aug: 8,
+  sep: 9,
+  sept: 9,
+  oct: 10,
+  okt: 10,
+  nov: 11,
+  dec: 12,
+  dez: 12
+};
+
+function expandTwoDigitYear(yy: number): number {
+  return yy >= 70 ? 1900 + yy : 2000 + yy;
+}
+
 /**
- * Parses German (DD.MM.YYYY, D.M.YYYY) and ISO/English (YYYY-MM-DD, YYYY/MM/DD, ISO timestamps)
- * date strings and returns canonical YYYY-MM-DD or null if invalid/empty.
+ * Parses German (DD.MM.YYYY, D.M.YYYY, DD.MM.YY), Jira English/German month-name
+ * (DD/MMM/YYYY, DD/MMM/YY, DD.MMM.YYYY), slash (DD/MM/YYYY), and ISO/English
+ * (YYYY-MM-DD, YYYY/MM/DD, ISO timestamps) date strings and returns canonical
+ * YYYY-MM-DD or null if invalid/empty.
  */
 export function parseFlexibleDate(raw: string | null | undefined): string | null {
   if (!raw) return null;
@@ -73,24 +103,57 @@ export function parseFlexibleDate(raw: string | null | undefined): string | null
     return null;
   }
 
-  // Strip optional time portion after space or 'T' if date part is recognizable
-  const deMatch = /^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\s.*)?$/.exec(trimmed);
+  // German DD.MM.YYYY or DD.MM.YY (with optional time after space or comma)
+  const deMatch = /^(\d{1,2})\.(\d{1,2})\.(\d{2}|\d{4})(?:[\s,].*)?$/.exec(trimmed);
   if (deMatch) {
     const day = Number(deMatch[1]);
     const month = Number(deMatch[2]);
-    const year = Number(deMatch[3]);
+    const rawYear = Number(deMatch[3]);
+    const year = deMatch[3].length === 2 ? expandTwoDigitYear(rawYear) : rawYear;
     return isValidCalendarDate(year, month, day)
       ? toIsoDate(year, month, day)
       : null;
   }
 
-  const isoMatch = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s].*)?$/.exec(
+  // ISO YYYY-MM-DD or YYYY/MM/DD (with optional time after T, space, or comma)
+  const isoMatch = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s,].*)?$/.exec(
     trimmed
   );
   if (isoMatch) {
     const year = Number(isoMatch[1]);
     const month = Number(isoMatch[2]);
     const day = Number(isoMatch[3]);
+    return isValidCalendarDate(year, month, day)
+      ? toIsoDate(year, month, day)
+      : null;
+  }
+
+  // Jira month-name format: 15/Jan/27, 15/Jan/2027, 15.Mär.2027, 15-Dez-2027
+  const namedMonthMatch =
+    /^(\d{1,2})[./-]([A-Za-zÄÖÜäöü]{3,4})[./-](\d{2}|\d{4})(?:[\s,].*)?$/.exec(
+      trimmed
+    );
+  if (namedMonthMatch) {
+    const day = Number(namedMonthMatch[1]);
+    const monthKey = namedMonthMatch[2].toLowerCase();
+    const month = MONTH_ABBR_MAP[monthKey];
+    const rawYear = Number(namedMonthMatch[3]);
+    const year =
+      namedMonthMatch[3].length === 2 ? expandTwoDigitYear(rawYear) : rawYear;
+    if (!month) return null;
+    return isValidCalendarDate(year, month, day)
+      ? toIsoDate(year, month, day)
+      : null;
+  }
+
+  // European slash/dash DD/MM/YYYY or DD-MM-YYYY (with optional time)
+  const dmyMatch = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:[\s,].*)?$/.exec(
+    trimmed
+  );
+  if (dmyMatch) {
+    const day = Number(dmyMatch[1]);
+    const month = Number(dmyMatch[2]);
+    const year = Number(dmyMatch[3]);
     return isValidCalendarDate(year, month, day)
       ? toIsoDate(year, month, day)
       : null;

@@ -26,11 +26,14 @@ import {
   autoMapColumns,
   buildProjectsFromCsv,
   convertEffortToDays,
+  CsvImportReport,
   extractDistinctIssueTypes,
+  extractDistinctStatuses,
   generateSampleJiraCsv,
   parseCsvRaw,
   parseLocaleNumber
 } from '../utils/csvImporter';
+import { CsvImportReportPanel } from './CsvImportReportPanel';
 import {
   CsvImportMode,
   CsvMergeResult,
@@ -106,12 +109,12 @@ const TARGET_FIELDS: Array<{
   {
     key: 'assignee',
     label: 'Person / Bearbeiter (opt.)',
-    hint: 'Einzelne oder kommagetrennte Personen'
+    hint: '„Nachname, Vorname“ bleibt 1 Person'
   },
   {
     key: 'projectLead',
     label: 'Projektleiter (optional)',
-    hint: 'Verantwortliche Person (ohne Doppelzählung PT)'
+    hint: '„Nachname, Vorname“ ohne Doppelzählung'
   },
   {
     key: 'requiredSkills',
@@ -121,12 +124,12 @@ const TARGET_FIELDS: Array<{
   {
     key: 'startDate',
     label: 'StartDate',
-    hint: 'DD.MM.YYYY oder YYYY-MM-DD'
+    hint: 'Zielstartdatum, DD.MM.YYYY / YYYY-MM-DD'
   },
   {
     key: 'endDate',
     label: 'EndDate',
-    hint: 'DD.MM.YYYY oder YYYY-MM-DD'
+    hint: 'Zielenddatum, DD.MM.YYYY / YYYY-MM-DD'
   },
   {
     key: 'hardDeadline',
@@ -241,6 +244,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     string | null
   >(null);
   const [selectedIssueTypes, setSelectedIssueTypes] = useState<string[]>([]);
+  const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
   const [keepUnreferencedExisting, setKeepUnreferencedExisting] =
     useState(false);
   const canDeltaMerge = !isDemo && existingProjects.length > 0;
@@ -315,6 +319,10 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
       } else {
         setSelectedIssueTypes([]);
       }
+
+      // Initialize Status filter (include all statuses by default so nothing vanishes silently)
+      const statuses = extractDistinctStatuses(parsed.rows, autoMap.status);
+      setSelectedStatuses(statuses.map((s) => s.rawStatus));
     } catch {
       setErrorMsg('Fehler beim Lesen der CSV-Datei.');
     }
@@ -361,6 +369,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
         });
         setDetectedAssigneeHeader(null);
         setSelectedIssueTypes([]);
+        setSelectedStatuses([]);
         setErrorMsg(null);
       }
     }
@@ -388,6 +397,19 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     () => extractDistinctIssueTypes(rows, mapping.issueType),
     [rows, mapping.issueType]
   );
+
+  const distinctStatuses = useMemo(
+    () => extractDistinctStatuses(rows, mapping.status),
+    [rows, mapping.status]
+  );
+
+  useEffect(() => {
+    if (distinctStatuses.length > 0) {
+      setSelectedStatuses(distinctStatuses.map((s) => s.rawStatus));
+    } else {
+      setSelectedStatuses([]);
+    }
+  }, [distinctStatuses]);
 
   useEffect(() => {
     if (distinctIssueTypes.length > 0) {
@@ -420,9 +442,24 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     [isDemo, existingPeople]
   );
 
-  const previewBuild = useMemo(() => {
+  const previewBuild = useMemo((): {
+    total: number;
+    scheduled: number;
+    unscheduled: number;
+    teamsCount: number;
+    peopleCount: number;
+    mergePreview?: CsvMergeResult | null;
+    report: CsvImportReport | null;
+  } => {
     if (rows.length === 0 || !mapping.title) {
-      return { total: 0, scheduled: 0, unscheduled: 0, teamsCount: 0, peopleCount: 0 };
+      return {
+        total: 0,
+        scheduled: 0,
+        unscheduled: 0,
+        teamsCount: 0,
+        peopleCount: 0,
+        report: null
+      };
     }
     const res = buildProjectsFromCsv(
       rows,
@@ -433,6 +470,10 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
         allowedIssueTypes:
           mapping.issueType && distinctIssueTypes.length > 0
             ? selectedIssueTypes
+            : null,
+        allowedRawStatuses:
+          mapping.status && distinctStatuses.length > 0
+            ? selectedStatuses
             : null,
         keepUnreferencedExisting:
           !isDemo && (keepUnreferencedExisting || importMode === 'merge')
@@ -464,7 +505,8 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
       unscheduled: res.projects.length - scheduled,
       teamsCount: res.teams.length,
       peopleCount: res.people.length,
-      mergePreview
+      mergePreview,
+      report: res.report
     };
   }, [
     rows,
@@ -472,6 +514,9 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
     effortUnit,
     multiTeamStrategy,
     selectedIssueTypes,
+    selectedStatuses,
+    distinctIssueTypes.length,
+    distinctStatuses.length,
     isDemo,
     keepUnreferencedExisting,
     canDeltaMerge,
@@ -509,6 +554,10 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
         allowedIssueTypes:
           mapping.issueType && distinctIssueTypes.length > 0
             ? selectedIssueTypes
+            : null,
+        allowedRawStatuses:
+          mapping.status && distinctStatuses.length > 0
+            ? selectedStatuses
             : null,
         keepUnreferencedExisting:
           !isDemo && (keepUnreferencedExisting || importMode === 'merge')
@@ -1101,6 +1150,99 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                     })}
                   </div>
                 </div>
+              )}
+
+              {/* Status Filter */}
+              {distinctStatuses.length > 0 && (
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-2">
+                    <div>
+                      <h4 className="text-xs font-bold text-slate-900">
+                        Status-Filter (alle Status standardmäßig sichtbar)
+                      </h4>
+                      <p className="text-[11px] text-slate-600">
+                        Abgeschlossene oder gestoppte Vorgänge können optional vom Import ausgeschlossen werden.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedStatuses(
+                            distinctStatuses
+                              .filter(
+                                (s) =>
+                                  s.normalized !== 'completed' &&
+                                  s.normalized !== 'stopped'
+                              )
+                              .map((s) => s.rawStatus)
+                          )
+                        }
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700"
+                      >
+                        Abgeschlossene/Gestoppte ausblenden
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedStatuses(
+                            distinctStatuses.map((s) => s.rawStatus)
+                          )
+                        }
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700"
+                      >
+                        Alle
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {distinctStatuses.map(({ rawStatus, normalized, count }) => {
+                      const checked = selectedStatuses.includes(rawStatus);
+                      return (
+                        <label
+                          key={rawStatus}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs cursor-pointer select-none ${
+                            checked
+                              ? 'bg-white border-slate-400 text-slate-900 font-semibold'
+                              : 'bg-slate-100 border-slate-200 text-slate-500'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedStatuses((prev) => [...prev, rawStatus]);
+                              } else {
+                                setSelectedStatuses((prev) =>
+                                  prev.filter((s) => s !== rawStatus)
+                                );
+                              }
+                            }}
+                            className="rounded border-slate-300 text-blue-600"
+                          />
+                          <span>{rawStatus}</span>
+                          {(normalized === 'completed' || normalized === 'stopped') && (
+                            <span className="px-1 py-0.2 rounded bg-slate-100 text-slate-600 text-[10px] font-medium">
+                              {normalized === 'completed' ? 'Erledigt' : 'Gestoppt'}
+                            </span>
+                          )}
+                          <span className="text-[11px] text-slate-400 tabular-nums">
+                            ({count})
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Import Report */}
+              {previewBuild.report && (
+                <CsvImportReportPanel
+                  report={previewBuild.report}
+                  fileName={fileName}
+                />
               )}
 
               {/* 5-Row Raw Preview */}

@@ -490,6 +490,12 @@ const FIELD_ALIASES: Record<MappingFieldKey, string[]> = {
     'spezialthemen'
   ],
   startDate: [
+    'zielstartdatum',
+    'ziel-startdatum',
+    'ziel startdatum',
+    'zielstart',
+    'target start date',
+    'target start',
     'start date',
     'startdate',
     'startdatum',
@@ -497,10 +503,15 @@ const FIELD_ALIASES: Record<MappingFieldKey, string[]> = {
     'beginn',
     'planned start',
     'geplanter start',
-    'target start',
     'from'
   ],
   endDate: [
+    'zielenddatum',
+    'ziel-enddatum',
+    'ziel enddatum',
+    'zielende',
+    'target end date',
+    'target end',
     'end date',
     'enddate',
     'enddatum',
@@ -509,7 +520,6 @@ const FIELD_ALIASES: Record<MappingFieldKey, string[]> = {
     'duedate',
     'fälligkeitsdatum',
     'faelligkeitsdatum',
-    'target end',
     'planned end',
     'geplantes ende',
     'bis'
@@ -610,7 +620,13 @@ function scoreHeaderMatch(header: string, aliases: string[]): number {
 
   for (const rawAlias of aliases) {
     const alias = normalizeHeader(rawAlias);
-    if (h === alias) return 100;
+    if (h === alias) {
+      // Prefer explicit target/ziel date columns if both generic and target columns exist
+      if (alias.includes('ziel') || alias.includes('target')) {
+        return 102;
+      }
+      return 100;
+    }
     if (h.includes(alias) || alias.includes(h)) {
       const ratio = Math.min(h.length, alias.length) / Math.max(h.length, alias.length);
       best = Math.max(best, 72 + Math.round(ratio * 22));
@@ -694,10 +710,143 @@ export function extractDistinctIssueTypes(
     .sort((a, b) => b.count - a.count);
 }
 
+export function extractDistinctStatuses(
+  rows: Record<string, string>[],
+  statusColumn: string | null
+): Array<{ rawStatus: string; normalized: ProjectStatus; count: number }> {
+  if (!statusColumn) return [];
+  const counts = new Map<string, { normalized: ProjectStatus; count: number }>();
+  for (const row of rows) {
+    const raw = (row[statusColumn] || '').trim() || '(Leer)';
+    const existing = counts.get(raw);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      counts.set(raw, {
+        normalized: raw === '(Leer)' ? 'active' : normalizeProjectStatus(raw),
+        count: 1
+      });
+    }
+  }
+  return Array.from(counts.entries())
+    .map(([rawStatus, info]) => ({
+      rawStatus,
+      normalized: info.normalized,
+      count: info.count
+    }))
+    .sort((a, b) => b.count - a.count);
+}
+
+export interface ParsedPersonNamesResult {
+  names: string[];
+  lastFirstCount: number;
+}
+
+/**
+ * Parses person names from a CSV cell while preserving "Nachname, Vorname" as a single person.
+ * Multiple people may be separated by ';', '/', '|', newline, or by ',' ONLY when each side
+ * clearly represents a multi-word full name (e.g. "Lukas Klein, Timo Schulz").
+ */
+export function parsePersonNames(raw: string | null | undefined): ParsedPersonNamesResult {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return { names: [], lastFirstCount: 0 };
+
+  const segments = trimmed
+    .split(/[;/|\r\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const names: string[] = [];
+  let lastFirstCount = 0;
+
+  for (const seg of segments) {
+    if (!seg.includes(',')) {
+      names.push(seg);
+      continue;
+    }
+
+    const parts = seg
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean);
+
+    if (parts.length === 2) {
+      const leftWords = parts[0].split(/\s+/).filter(Boolean).length;
+      const rightWords = parts[1].split(/\s+/).filter(Boolean).length;
+
+      // "Nachname, Vorname" (or "von Berg, Hans" / "Müller, Hans Peter"):
+      // at least one side is a single word, so do NOT split at the comma.
+      if (leftWords === 1 || rightWords === 1) {
+        names.push(`${parts[0]}, ${parts[1]}`);
+        lastFirstCount += 1;
+      } else {
+        // Both sides have 2+ words -> likely "Vorname1 Nachname1, Vorname2 Nachname2"
+        names.push(parts[0], parts[1]);
+      }
+    } else if (parts.length > 2) {
+      const allMultiWord = parts.every(
+        (p) => p.split(/\s+/).filter(Boolean).length >= 2
+      );
+      if (allMultiWord) {
+        names.push(...parts);
+      } else {
+        names.push(seg);
+      }
+    } else if (parts.length === 1) {
+      names.push(parts[0]);
+    }
+  }
+
+  return { names, lastFirstCount };
+}
+
+export type CsvImportRowOutcome = 'imported' | 'filtered' | 'warning';
+
+export type CsvImportReasonCode =
+  | 'issue_type_filtered'
+  | 'status_filtered'
+  | 'missing_dates'
+  | 'incomplete_dates'
+  | 'invalid_date'
+  | 'end_before_start'
+  | 'zero_effort'
+  | 'missing_key'
+  | 'missing_title'
+  | 'duplicate_key'
+  | 'status_inactive';
+
+export interface CsvImportReportEntry {
+  rowNumber: number;
+  key: string;
+  rawKey: string;
+  title: string;
+  issueType: string;
+  rawStatus: string;
+  normalizedStatus: ProjectStatus;
+  outcome: CsvImportRowOutcome;
+  reasons: CsvImportReasonCode[];
+  details: string[];
+}
+
+export interface CsvImportReport {
+  totalRows: number;
+  importedCount: number;
+  scheduledCount: number;
+  unscheduledCount: number;
+  filteredCount: number;
+  warningCount: number;
+  lastFirstNamesCount: number;
+  newTeamsCount: number;
+  newPeopleCount: number;
+  reasonCounts: Record<CsvImportReasonCode, number>;
+  entries: CsvImportReportEntry[];
+}
+
 export interface BuildProjectsOptions {
   effortUnit: EffortUnit;
   multiTeamStrategy: MultiTeamStrategy;
   allowedIssueTypes: string[] | null;
+  allowedRawStatuses?: string[] | null;
   keepUnreferencedExisting?: boolean;
 }
 
@@ -728,6 +877,7 @@ export function buildProjectsFromCsv(
   departments: Department[];
   teams: TeamCapacity[];
   people: PersonCapacity[];
+  report: CsvImportReport;
 } {
   const layersList: LayerConfig[] = (
     existingLayers.length > 0 ? existingLayers : DEFAULT_LAYERS
@@ -793,12 +943,38 @@ export function buildProjectsFromCsv(
   const discoveredTeamNames = new Set<string>();
   const projects: Project[] = [];
 
+  const reasonCounts: Record<CsvImportReasonCode, number> = {
+    issue_type_filtered: 0,
+    status_filtered: 0,
+    missing_dates: 0,
+    incomplete_dates: 0,
+    invalid_date: 0,
+    end_before_start: 0,
+    zero_effort: 0,
+    missing_key: 0,
+    missing_title: 0,
+    duplicate_key: 0,
+    status_inactive: 0
+  };
+  const reportEntries: CsvImportReportEntry[] = [];
+  const seenKeysUpper = new Set<string>();
+  let lastFirstNamesCount = 0;
+  let filteredCount = 0;
+  let warningCount = 0;
+  let scheduledCount = 0;
+  let unscheduledCount = 0;
+  let newPeopleCount = 0;
+
   // Pre-scan all included rows for team names so existing people keep their home team
   // regardless of row order in the CSV.
   rows.forEach((row) => {
     if (mapping.issueType && options.allowedIssueTypes) {
       const rowType = (row[mapping.issueType] || '').trim() || '(Leer)';
       if (!options.allowedIssueTypes.includes(rowType)) return;
+    }
+    if (mapping.status && options.allowedRawStatuses) {
+      const rowStatus = (row[mapping.status] || '').trim() || '(Leer)';
+      if (!options.allowedRawStatuses.includes(rowStatus)) return;
     }
     const rawTeam = mapping.team ? (row[mapping.team] || '').trim() : '';
     let teams = rawTeam
@@ -815,17 +991,81 @@ export function buildProjectsFromCsv(
   });
 
   rows.forEach((row, index) => {
+    const rowNumber = index + 2; // 1-based CSV line number (header = line 1)
+    const rawIssueType = mapping.issueType
+      ? (row[mapping.issueType] || '').trim() || '(Leer)'
+      : '';
+    const rawStatusStr = mapping.status
+      ? (row[mapping.status] || '').trim() || '(Leer)'
+      : '';
+    const importedStatus = mapping.status
+      ? normalizeProjectStatus(rawStatusStr === '(Leer)' ? '' : rawStatusStr)
+      : 'active';
+
+    const rawTitle = mapping.title ? row[mapping.title] || '' : '';
+    const cleanedTitle = cleanStructureTitle(rawTitle);
+    const title = cleanedTitle || `Unbenanntes Vorhaben ${index + 1}`;
+    const rawKey = mapping.key ? (row[mapping.key] || '').trim() : '';
+    const key = rawKey || `PRJ-${index + 1}`;
+
     if (mapping.issueType && options.allowedIssueTypes) {
-      const rowType = (row[mapping.issueType] || '').trim() || '(Leer)';
-      if (!options.allowedIssueTypes.includes(rowType)) {
+      if (!options.allowedIssueTypes.includes(rawIssueType)) {
+        filteredCount += 1;
+        reasonCounts.issue_type_filtered += 1;
+        reportEntries.push({
+          rowNumber,
+          key,
+          rawKey,
+          title,
+          issueType: rawIssueType,
+          rawStatus: rawStatusStr,
+          normalizedStatus: importedStatus,
+          outcome: 'filtered',
+          reasons: ['issue_type_filtered'],
+          details: [`Vorgangstyp „${rawIssueType}“ im Filter abgewählt`]
+        });
         return;
       }
     }
 
-    const rawTitle = mapping.title ? row[mapping.title] || '' : '';
-    const title = cleanStructureTitle(rawTitle) || `Unbenanntes Vorhaben ${index + 1}`;
-    const rawKey = mapping.key ? (row[mapping.key] || '').trim() : '';
-    const key = rawKey || `PRJ-${index + 1}`;
+    if (mapping.status && options.allowedRawStatuses) {
+      if (!options.allowedRawStatuses.includes(rawStatusStr)) {
+        filteredCount += 1;
+        reasonCounts.status_filtered += 1;
+        reportEntries.push({
+          rowNumber,
+          key,
+          rawKey,
+          title,
+          issueType: rawIssueType,
+          rawStatus: rawStatusStr,
+          normalizedStatus: importedStatus,
+          outcome: 'filtered',
+          reasons: ['status_filtered'],
+          details: [`Status „${rawStatusStr}“ (${importedStatus}) im Filter abgewählt`]
+        });
+        return;
+      }
+    }
+
+    const rowReasons: CsvImportReasonCode[] = [];
+    const rowDetails: string[] = [];
+
+    if (mapping.key && !rawKey) {
+      rowReasons.push('missing_key');
+      rowDetails.push(`Kein Key vorhanden (Ersatz: ${key})`);
+    }
+    if (!cleanedTitle) {
+      rowReasons.push('missing_title');
+      rowDetails.push('Kein Titel/Zusammenfassung vorhanden');
+    }
+
+    const keyUpper = key.toUpperCase();
+    if (rawKey && seenKeysUpper.has(keyUpper)) {
+      rowReasons.push('duplicate_key');
+      rowDetails.push(`Doppelter Key „${rawKey}“ in der CSV`);
+    }
+    seenKeysUpper.add(keyUpper);
 
     const rawTeam = mapping.team ? (row[mapping.team] || '').trim() : '';
     let teams = rawTeam
@@ -856,21 +1096,65 @@ export function buildProjectsFromCsv(
       }
     }
 
-    const parsedStart = mapping.startDate
-      ? parseFlexibleDate(row[mapping.startDate])
-      : null;
-    const parsedEnd = mapping.endDate
-      ? parseFlexibleDate(row[mapping.endDate])
-      : null;
+    const rawStartStr = mapping.startDate
+      ? (row[mapping.startDate] || '').trim()
+      : '';
+    const rawEndStr = mapping.endDate ? (row[mapping.endDate] || '').trim() : '';
+    const parsedStart = mapping.startDate ? parseFlexibleDate(rawStartStr) : null;
+    const parsedEnd = mapping.endDate ? parseFlexibleDate(rawEndStr) : null;
+
+    const isPlaceholderDate = (s: string) =>
+      !s || s === '-' || s.toLowerCase() === 'null';
+    const hasInvalidStart = !isPlaceholderDate(rawStartStr) && parsedStart === null;
+    const hasInvalidEnd = !isPlaceholderDate(rawEndStr) && parsedEnd === null;
+    const endBeforeStart =
+      parsedStart !== null && parsedEnd !== null && parsedEnd < parsedStart;
+
+    if (hasInvalidStart || hasInvalidEnd) {
+      rowReasons.push('invalid_date');
+      const parts: string[] = [];
+      if (hasInvalidStart) parts.push(`Start „${rawStartStr}“`);
+      if (hasInvalidEnd) parts.push(`Ende „${rawEndStr}“`);
+      rowDetails.push(`Ungültiges Datumsformat (${parts.join(', ')})`);
+    }
+
+    if (endBeforeStart) {
+      rowReasons.push('end_before_start');
+      rowDetails.push(
+        `Enddatum (${parsedEnd}) liegt vor Startdatum (${parsedStart})`
+      );
+    } else if (parsedStart === null && parsedEnd === null) {
+      if (!hasInvalidStart && !hasInvalidEnd) {
+        rowReasons.push('missing_dates');
+        rowDetails.push('Kein Zielstart-/Zielenddatum → Ungeplantes Backlog');
+      }
+    } else if (parsedStart === null || parsedEnd === null) {
+      rowReasons.push('incomplete_dates');
+      rowDetails.push(
+        parsedStart
+          ? 'Nur Startdatum vorhanden (Enddatum fehlt) → Backlog'
+          : 'Nur Enddatum vorhanden (Startdatum fehlt) → Backlog'
+      );
+    }
 
     const validRange =
-      parsedStart !== null && parsedEnd !== null && parsedEnd >= parsedStart;
+      parsedStart !== null && parsedEnd !== null && !endBeforeStart;
 
-    const startDate = validRange ? parsedStart : null;
-    const endDate = validRange ? parsedEnd : null;
+    const startDate = endBeforeStart ? null : parsedStart;
+    const endDate = endBeforeStart ? null : parsedEnd;
+
+    if (validRange) {
+      scheduledCount += 1;
+    } else {
+      unscheduledCount += 1;
+    }
 
     const rawEffort = mapping.effort ? parseLocaleNumber(row[mapping.effort]) : 0;
     const effortDays = convertEffortToDays(rawEffort, options.effortUnit);
+    if (effortDays <= 0) {
+      rowReasons.push('zero_effort');
+      rowDetails.push('Aufwand fehlt oder beträgt 0 PT');
+    }
 
     const score = mapping.score ? parsePriorityScore(row[mapping.score]) : null;
 
@@ -901,12 +1185,9 @@ export function buildProjectsFromCsv(
     const rawAssignee = mapping.assignee
       ? (row[mapping.assignee] || '').trim()
       : '';
-    const assigneeNames = rawAssignee
-      ? rawAssignee
-          .split(/[,;/]+/)
-          .map((n) => n.trim())
-          .filter(Boolean)
-      : [];
+    const parsedAssignees = parsePersonNames(rawAssignee);
+    lastFirstNamesCount += parsedAssignees.lastFirstCount;
+    const assigneeNames = parsedAssignees.names;
 
     const uniqueAssigneeNames: string[] = [];
     const seenRowAssignees = new Set<string>();
@@ -943,6 +1224,7 @@ export function buildProjectsFromCsv(
               suffix += 1;
             }
             usedPersonIds.add(candidateId);
+            newPeopleCount += 1;
             person = {
               id: candidateId,
               name: aName,
@@ -976,10 +1258,11 @@ export function buildProjectsFromCsv(
 
     let projectLeadId: string | null = null;
     if (mapping.projectLead && row[mapping.projectLead]) {
-      const leadName = String(row[mapping.projectLead])
-        .split(/[,;/]+/)
-        .map((n) => n.trim())
-        .filter(Boolean)[0];
+      const parsedLead = parsePersonNames(String(row[mapping.projectLead]));
+      if (mapping.projectLead !== mapping.assignee) {
+        lastFirstNamesCount += parsedLead.lastFirstCount;
+      }
+      const leadName = parsedLead.names[0];
       if (leadName) {
         const lowLead = leadName.toLowerCase();
         let leadPerson = peopleByName.get(lowLead);
@@ -1001,6 +1284,7 @@ export function buildProjectsFromCsv(
               suffix += 1;
             }
             usedPersonIds.add(candidateId);
+            newPeopleCount += 1;
             leadPerson = {
               id: candidateId,
               name: leadName,
@@ -1019,9 +1303,14 @@ export function buildProjectsFromCsv(
       }
     }
 
-    const importedStatus = mapping.status
-      ? normalizeProjectStatus(row[mapping.status])
-      : 'active';
+    if (importedStatus === 'completed' || importedStatus === 'stopped') {
+      rowReasons.push('status_inactive');
+      rowDetails.push(
+        `Status „${rawStatusStr || importedStatus}“ → ${
+          importedStatus === 'completed' ? 'Abgeschlossen' : 'Gestoppt'
+        } (kein aktiver Kapazitätsbedarf)`
+      );
+    }
 
     const hardDeadline = mapping.hardDeadline
       ? parseFlexibleDate(row[mapping.hardDeadline])
@@ -1040,6 +1329,27 @@ export function buildProjectsFromCsv(
           )
         )
       : [];
+
+    rowReasons.forEach((r) => {
+      reasonCounts[r] += 1;
+    });
+
+    if (rowReasons.length > 0) {
+      warningCount += 1;
+    }
+
+    reportEntries.push({
+      rowNumber,
+      key,
+      rawKey,
+      title,
+      issueType: rawIssueType,
+      rawStatus: rawStatusStr,
+      normalizedStatus: importedStatus,
+      outcome: rowReasons.length > 0 ? 'warning' : 'imported',
+      reasons: rowReasons,
+      details: rowDetails
+    });
 
     projects.push({
       id: `${key}-${index}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1081,6 +1391,7 @@ export function buildProjectsFromCsv(
   const discoveredTeamSetLower = new Set<string>();
   discoveredTeamNames.forEach((name) => discoveredTeamSetLower.add(name.toLowerCase()));
 
+  let newTeamsCount = 0;
   const mergedTeamsMap = new Map<string, TeamCapacity>();
   discoveredTeamNames.forEach((name) => {
     const lowName = name.toLowerCase();
@@ -1093,6 +1404,7 @@ export function buildProjectsFromCsv(
         departmentId: csvDeptId ?? existing.departmentId ?? null
       });
     } else {
+      newTeamsCount += 1;
       mergedTeamsMap.set(lowName, {
         teamName: name,
         departmentId: csvDeptId,
@@ -1148,7 +1460,20 @@ export function buildProjectsFromCsv(
     ),
     people: Array.from(peopleByName.values()).sort((a, b) =>
       a.name.localeCompare(b.name, 'de')
-    )
+    ),
+    report: {
+      totalRows: rows.length,
+      importedCount: projects.length,
+      scheduledCount,
+      unscheduledCount,
+      filteredCount,
+      warningCount,
+      lastFirstNamesCount,
+      newTeamsCount,
+      newPeopleCount,
+      reasonCounts,
+      entries: reportEntries
+    }
   };
 }
 
