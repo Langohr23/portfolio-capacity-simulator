@@ -2018,10 +2018,13 @@ export function calculatePersonLoadSummaries(
         (sum, a) => sum + (a.effortDays > 0 ? a.effortDays : 0),
         0
       );
+      const isLead = getProjectLeadIdForMode(project, mode) === person.id;
 
-      if (personEffort <= 0) continue;
+      if (personEffort <= 0 && !isLead) continue;
 
       activeProjectsCount += 1;
+      if (personEffort <= 0) continue;
+
       totalAssignedEffortPt += personEffort;
 
       for (const a of personAssignments) {
