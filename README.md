@@ -98,8 +98,8 @@ Der Workflow [release.yml](.github/workflows/release.yml) baut `dist/portfolio-c
 - **Per Git-Tag:**
 
   ```powershell
-  git tag v1.6.0
-  git push origin v1.6.0
+  git tag v1.6.1
+  git push origin v1.6.1
   ```
 
 - **Manuell:** In GitHub unter **Actions → Release Single-File HTML → Run workflow** auslösen.
